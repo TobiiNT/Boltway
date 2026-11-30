@@ -889,6 +889,79 @@ public sealed partial class RejectionLoggingTests
     /// </remarks>
     private static readonly Dictionary<ReasonCode, string> CoveredByAnotherFixture = new()
     {
+        // Federated client credentials. One fixture for all of them - a fake issuer's key pair, a
+        // JWKS behind the stub fetcher, a trust entry and an owner account - and each test there
+        // asserts the reason in the log as well as invalid_client on the wire, because the wire is
+        // identical for every one of them.
+        [ReasonCode.FederatedCredentialsDisabled] =
+            "FederatedClientCredentialsTests.With_the_capability_off_a_federated_client_is_refused.",
+
+        [ReasonCode.FederatedCredentialsNotConfigured] =
+            "FederatedClientCredentialsTests.A_federation_only_client_with_no_trusted_issuer_is_refused.",
+
+        [ReasonCode.FederatedCredentialsGrantNotPermitted] =
+            "FederatedClientCredentialsTests.A_federated_credential_for_another_grant_is_refused, and A_federated_credential_at_revocation_is_refused.",
+
+        [ReasonCode.FederatedCredentialsRequired] =
+            "FederatedClientCredentialsTests.A_federation_only_client_cannot_use_a_secret, and A_federation_only_client_cannot_present_nothing.",
+
+        [ReasonCode.FederatedClientNotConfidential] =
+            "FederatedClientCredentialsTests.A_public_client_with_a_trusted_issuer_is_refused.",
+
+        [ReasonCode.FederatedAssertionMalformed] =
+            "FederatedClientCredentialsTests.A_malformed_assertion_is_refused.",
+
+        [ReasonCode.FederatedIssuerNotTrusted] =
+            "FederatedClientCredentialsTests.A_token_from_another_issuer_is_refused, and A_federation_only_client_cannot_use_a_self_signed_assertion.",
+
+        [ReasonCode.FederatedAlgorithmRefused] =
+            "FederatedClientCredentialsTests.An_unsigned_token_is_refused, and A_symmetric_token_is_refused.",
+
+        [ReasonCode.FederatedTokenTypeRefused] =
+            "FederatedClientCredentialsTests.An_access_token_from_the_issuer_is_refused.",
+
+        [ReasonCode.FederatedIssuerKeysUnavailable] =
+            "FederatedClientCredentialsTests.An_issuer_whose_keys_cannot_be_fetched_is_refused.",
+
+        [ReasonCode.FederatedSigningKeyUnknown] =
+            "FederatedClientCredentialsTests.An_unknown_key_id_is_refused_and_the_refresh_is_bounded.",
+
+        [ReasonCode.FederatedSignatureInvalid] =
+            "FederatedClientCredentialsTests.A_token_signed_by_a_stranger_is_refused.",
+
+        [ReasonCode.FederatedAudienceMismatch] =
+            "FederatedClientCredentialsTests.A_token_for_another_audience_is_refused, and A_token_for_this_server_and_another_is_refused.",
+
+        [ReasonCode.FederatedAssertionExpired] =
+            "FederatedClientCredentialsTests.An_expired_token_is_refused.",
+
+        [ReasonCode.FederatedAssertionNotYetValid] =
+            "FederatedClientCredentialsTests.A_token_not_yet_valid_is_refused.",
+
+        [ReasonCode.FederatedExpiryMissing] =
+            "FederatedClientCredentialsTests.A_token_with_no_expiry_is_refused.",
+
+        [ReasonCode.FederatedIssuedAtMissing] =
+            "FederatedClientCredentialsTests.A_token_with_no_issued_at_is_refused.",
+
+        [ReasonCode.FederatedLifetimeTooLong] =
+            "FederatedClientCredentialsTests.A_token_with_too_long_a_lifetime_is_refused, and A_token_backdated_into_the_lifetime_is_still_refused.",
+
+        [ReasonCode.FederatedJwtIdUnusable] =
+            "FederatedClientCredentialsTests.A_token_with_no_jti_is_refused.",
+
+        [ReasonCode.FederatedAssertionReplayed] =
+            "FederatedClientCredentialsTests.The_same_token_twice_is_refused, and A_token_spent_by_one_client_is_refused_for_another.",
+
+        [ReasonCode.FederatedClaimMissing] =
+            "FederatedClientCredentialsTests.A_token_missing_a_required_claim_is_refused, and A_token_missing_the_allowlisted_claim_is_refused.",
+
+        [ReasonCode.FederatedClaimMismatch] =
+            "FederatedClientCredentialsTests.A_token_for_another_subject_of_the_same_issuer_is_refused, Claim_matching_is_exact, and A_required_claim_that_is_not_a_string_does_not_match.",
+
+        [ReasonCode.FederatedClaimValueNotAllowed] =
+            "FederatedClientCredentialsTests.A_value_outside_the_allowlist_is_refused, and An_allowlisted_claim_that_is_not_a_string_is_not_allowed.",
+
         [ReasonCode.TokenParameterMissing] =
             "IntrospectionEndpointTests.An_authenticated_caller_that_sends_no_token_is_told_so_and_it_is_logged_once. "
             + "Needs a fixture with IntrospectionEnabled and a confidential client holding a secret, "
@@ -1198,6 +1271,13 @@ public sealed partial class RejectionLoggingTests
     /// </remarks>
     private static readonly Dictionary<ReasonCode, string> UnreachableOverHttp = new()
     {
+        [ReasonCode.FederatedAssertionInvalid] =
+            "The fallback arm of FederatedClientAssertionAuthenticator.Classify, for a validator "
+            + "exception it does not map. Every exception a request can provoke there is mapped - "
+            + "signature, unknown key, algorithm, audience - and issuer validation cannot fail "
+            + "because the issuer was matched before the validator ran. It exists so an exception "
+            + "type added by a library upgrade is refused under a name rather than misfiled.",
+
         [ReasonCode.RedirectUriRegistrationUnusable] =
             "Needs an IClientResolver returning a default(RegisteredRedirectUri) as a client's only "
             + "registration. The struct is public and the list is unvalidated, so it is constructible "

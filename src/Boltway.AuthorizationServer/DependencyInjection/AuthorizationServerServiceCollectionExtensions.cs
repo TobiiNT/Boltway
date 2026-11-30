@@ -142,15 +142,34 @@ public static class AuthorizationServerServiceCollectionExtensions
         // private_key_jwt only. A deployment that never lists it pays for none of this: no key
         // cache, no assertion verifier, and no dependency on the replay store - which is why the
         // resolution below is GetService rather than GetRequiredService.
-        if (options.TokenEndpointAuthMethods.Contains(ClientAuthMethod.PrivateKeyJwt))
+        //
+        // Federated client credentials share the key cache and the replay store, and register under
+        // the same condition shape: off means none of it exists.
+        var federated = options.FederatedClientCredentials.Enabled;
+
+        if (options.TokenEndpointAuthMethods.Contains(ClientAuthMethod.PrivateKeyJwt) || federated)
         {
             services.TryAddSingleton(new ClientKeySourceOptions());
-            services.TryAddSingleton(new ClientAssertionOptions());
 
             services.TryAddSingleton(sp => new ClientKeySource(
                 sp.GetRequiredService<ISafeHttpFetcher>(),
                 sp.GetRequiredService<TimeProvider>(),
                 sp.GetRequiredService<ClientKeySourceOptions>()));
+        }
+
+        if (federated)
+        {
+            services.TryAddScoped(sp => new FederatedClientAssertionAuthenticator(
+                sp.GetRequiredService<ClientKeySource>(),
+                sp.GetRequiredService<Abstractions.Stores.IClientAssertionReplayStore>(),
+                options,
+                sp.GetRequiredService<TimeProvider>(),
+                sp.GetService<ILogger<FederatedClientAssertionAuthenticator>>()));
+        }
+
+        if (options.TokenEndpointAuthMethods.Contains(ClientAuthMethod.PrivateKeyJwt))
+        {
+            services.TryAddSingleton(new ClientAssertionOptions());
 
             services.TryAddScoped(sp => new ClientAssertionAuthenticator(
                 sp.GetRequiredService<ClientKeySource>(),
@@ -164,7 +183,8 @@ public static class AuthorizationServerServiceCollectionExtensions
             [.. sp.GetServices<IClientResolver>()],
             sp.GetRequiredService<IClientSecretStore>(),
             [.. options.TokenEndpointAuthMethods],
-            sp.GetService<ClientAssertionAuthenticator>()));
+            sp.GetService<ClientAssertionAuthenticator>(),
+            sp.GetService<FederatedClientAssertionAuthenticator>()));
 
         // GetService for the claims mapper, and that is the whole opt-in: no mapper registered
         // means an access token carrying nothing about the subject but its identifier, which is
@@ -579,32 +599,51 @@ public static class AuthorizationServerServiceCollectionExtensions
     {
         var options = services.GetRequiredService<AuthorizationServerOptions>();
 
-        if (!options.TokenEndpointAuthMethods.Contains(ClientAuthMethod.PrivateKeyJwt))
-        {
-            return;
-        }
-
         List<string> missing = [];
 
-        if (services.GetService<Abstractions.Stores.IClientAssertionReplayStore>() is null)
+        if (options.TokenEndpointAuthMethods.Contains(ClientAuthMethod.PrivateKeyJwt))
         {
-            missing.Add(
-                "TokenEndpointAuthMethods contains private_key_jwt and no IClientAssertionReplayStore "
-                + "is registered. RFC 7523 assertions would be verified and never remembered, so any "
-                + "captured assertion could be presented again until it expired. Both storage packages "
-                + "register one — AddBoltwayInMemoryStores() for development, "
-                + "AddBoltwayPostgreSqlStores(...) for a deployment — or drop private_key_jwt from "
-                + "the list.");
+            if (services.GetService<Abstractions.Stores.IClientAssertionReplayStore>() is null)
+            {
+                missing.Add(
+                    "TokenEndpointAuthMethods contains private_key_jwt and no IClientAssertionReplayStore "
+                    + "is registered. RFC 7523 assertions would be verified and never remembered, so any "
+                    + "captured assertion could be presented again until it expired. Both storage packages "
+                    + "register one — AddBoltwayInMemoryStores() for development, "
+                    + "AddBoltwayPostgreSqlStores(...) for a deployment — or drop private_key_jwt from "
+                    + "the list.");
+            }
+
+            if (services.GetService<ISafeHttpFetcher>() is null)
+            {
+                missing.Add(
+                    "TokenEndpointAuthMethods contains private_key_jwt and no ISafeHttpFetcher is "
+                    + "registered. A client's signing keys are fetched from the jwks_uri in its own "
+                    + "metadata, which is a URL this server does not control, so it goes through the "
+                    + "guarded fetcher and nothing else. The CIMD profile registers one; a host that "
+                    + "replaced it must register its own.");
+            }
         }
 
-        if (services.GetService<ISafeHttpFetcher>() is null)
+        // The same two seams, for the same two reasons, named separately so the message says which
+        // switch asked for them. A federated token is single-use only if somewhere remembers it.
+        if (options.FederatedClientCredentials.Enabled)
         {
-            missing.Add(
-                "TokenEndpointAuthMethods contains private_key_jwt and no ISafeHttpFetcher is "
-                + "registered. A client's signing keys are fetched from the jwks_uri in its own "
-                + "metadata, which is a URL this server does not control, so it goes through the "
-                + "guarded fetcher and nothing else. The CIMD profile registers one; a host that "
-                + "replaced it must register its own.");
+            if (services.GetService<Abstractions.Stores.IClientAssertionReplayStore>() is null)
+            {
+                missing.Add(
+                    "FederatedClientCredentials.Enabled is true and no IClientAssertionReplayStore is "
+                    + "registered. A federated token would be verified and never remembered, so it could "
+                    + "be presented again until it expired. Both storage packages register one.");
+            }
+
+            if (services.GetService<ISafeHttpFetcher>() is null)
+            {
+                missing.Add(
+                    "FederatedClientCredentials.Enabled is true and no ISafeHttpFetcher is registered. "
+                    + "A trusted issuer's keys are fetched through the guarded fetcher and nothing else. "
+                    + "The CIMD profile registers one; a host that replaced it must register its own.");
+            }
         }
 
         if (missing.Count > 0)

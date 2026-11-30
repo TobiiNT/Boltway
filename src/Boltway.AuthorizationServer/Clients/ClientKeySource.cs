@@ -118,7 +118,7 @@ public sealed class ClientKeySource(ISafeHttpFetcher fetcher, TimeProvider time,
     {
         ArgumentNullException.ThrowIfNull(client);
 
-        if (!AbsoluteHttpsUrl.TryCreate(client.JwksUri, out var jwksUri))
+        if (!AbsoluteHttpsUrl.TryCreate(client.JwksUri, out _))
         {
             // CimdDocument refuses a private_key_jwt client with no jwks_uri, so reaching here means
             // a client registered by some other route. Reported rather than thrown: it is a
@@ -126,7 +126,37 @@ public sealed class ClientKeySource(ISafeHttpFetcher fetcher, TimeProvider time,
             return new ClientKeys([], "This client is registered for 'private_key_jwt' with no usable 'jwks_uri'.");
         }
 
-        var key = jwksUri.Value;
+        return await GetAsync(client.JwksUri!, refreshBecauseKeyUnknown, cancellationToken);
+    }
+
+    /// <summary>
+    /// The keys published at this URL, with the same cache, refresh floor and stale tolerance.
+    /// </summary>
+    /// <param name="jwksUri">An absolute https URL.</param>
+    /// <param name="refreshBecauseKeyUnknown">As on the client overload.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <remarks>
+    /// <para>
+    /// For a federated credential's issuer, whose key set URL the deployment configured rather than
+    /// a client. It goes through the same guarded fetcher all the same: configured is not the same
+    /// as internal, and the RFC 6890 check is what stops a typo in configuration becoming a request
+    /// to a metadata endpoint.
+    /// </para>
+    /// <para>
+    /// One cache for both callers, keyed by URL. The entries are bounded by
+    /// <see cref="ClientKeySourceOptions.MaxCachedClients"/>, so a burst of CIMD clients can evict a
+    /// trusted issuer's set; the cost of that is one refetch, which the refresh floor bounds.
+    /// </para>
+    /// </remarks>
+    public async Task<ClientKeys> GetAsync(
+        string jwksUri, bool refreshBecauseKeyUnknown, CancellationToken cancellationToken)
+    {
+        if (!AbsoluteHttpsUrl.TryCreate(jwksUri, out var jwksUriValue))
+        {
+            return new ClientKeys([], "The key set URL is not an absolute https URL.");
+        }
+
+        var key = jwksUriValue.Value;
         var now = _time.GetUtcNow();
 
         if (_cache.TryGetValue(key, out var cached))
@@ -150,7 +180,7 @@ public sealed class ClientKeySource(ISafeHttpFetcher fetcher, TimeProvider time,
         }
 
         var outcome = await _fetcher.FetchAsync(
-            new SafeFetchRequest(jwksUri, FetchPurpose.JwksUri, _options.MaxDocumentBytes),
+            new SafeFetchRequest(jwksUriValue, FetchPurpose.JwksUri, _options.MaxDocumentBytes),
             cancellationToken);
 
         if (outcome is not FetchOutcome.Ok ok)

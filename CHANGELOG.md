@@ -24,6 +24,30 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
 
 ### Added
 
+- **Federated client credentials, built and off.** A service account authenticates at `/token` with
+  a short-lived JWT from an external issuer the deployment trusts for it - a CI system's per-run
+  identity token - instead of a stored secret: `client_assertion_type` jwt-bearer, the external
+  token as `client_assertion`, `grant_type=client_credentials` only, and the token issued is exactly
+  what the account's secret would obtain. Turned on by
+  `AuthorizationServerOptions.FederatedClientCredentials` (`Enabled`, `Clients`, `Audience`,
+  `MaxTokenLifetime`, `ClockSkew`, `AllowedAlgorithms`), and in the host image by `FEDERATED_CLIENTS`
+  with `FEDERATED_AUDIENCE`, `FEDERATED_MAX_TOKEN_LIFETIME` and `FEDERATED_ALGORITHMS`. Every trusted
+  issuer needs at least one exact claim constraint and is refused at startup without one. Nothing is
+  advertised in the discovery document. `spec/REQUIREMENTS.md` §12; the decision record is
+  `docs/decisions/federated-client-credentials-2026-11.md`. New public surface:
+  `FederatedClientCredentialsOptions`, `FederatedClientTrust`, `TrustedIssuer`,
+  `FederatedClientAssertionAuthenticator`, `FederatedIdentity`,
+  `ClientAuthentication.Authenticated.Federation`,
+  `ClientAuthenticationContext.AllowsFederatedCredentials`, `ConfiguredClient.FederatedCredentialsOnly`,
+  `Rfc9068ValidationParameters.ForFederatedCredential` and `.FederatedAlgorithms` in
+  `Boltway.OAuth.Tokens`, a `ClientKeySource.GetAsync` overload taking a key set URL, a `ClientAuthenticator` constructor
+  taking the federated verifier (the four-argument one is kept), `ClientAuthMethod.FederatedClientAssertion`
+  and twenty-four `ReasonCode` values named `Federated*`.
+
+- **A `CLIENTS` entry with an owner and no `secretSha256` is accepted when `FEDERATED_CLIENTS` names
+  it**, as a federation-only service account: confidential, and unable to authenticate any other
+  way. Without that it is refused exactly as before.
+
 - **`ClientRecord.RefreshTokenExpiryIsFixed` and `ConfiguredClient.RefreshTokenExpiryIsFixed`**,
   set in the host image as `"refreshTokenExpiryIsFixed": true` on a `CLIENTS` entry. OAuth 2.1 -17
   §9.3.2 forbids a browser-based application's rotated refresh token from outliving the first one,

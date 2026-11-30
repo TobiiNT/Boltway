@@ -552,14 +552,73 @@ builder.Services.AddSingleton<IResourceRegistry>(ConfiguredResourceRegistry.Crea
 // set and none to forget.
 var serviceAccounts = false;
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Federated client credentials: a service account with no stored secret
+// ─────────────────────────────────────────────────────────────────────────────
+//
+//   FEDERATED_CLIENTS='{"ci-deployer":{"issuers":[{"issuer":"https://issuer.example.com",
+//       "jwksUri":"https://issuer.example.com/jwks",
+//       "claims":{"sub":"repo:example/app:ref:refs/heads/main"},
+//       "allowedValuesClaim":"environment","allowedValues":["production","staging"]}]}}'
+//   FEDERATED_AUDIENCE=…              (optional; ISSUER if unset)
+//   FEDERATED_MAX_TOKEN_LIFETIME=10m  (optional; at most 1h)
+//   FEDERATED_ALGORITHMS='RS256 ES256' (optional; asymmetric only)
+//
+// Setting FEDERATED_CLIENTS is what turns the capability on; unset, none of it exists. Each key is
+// a service account's client id, and each issuer is one whose short-lived tokens that account may
+// present at /token instead of a secret - the case being a CI system minting a token per run, so
+// that no long-lived secret is stored in it at all.
+//
+// A CLIENTS entry named here with no secretSha256 becomes federation-only: confidential, and
+// unable to authenticate any other way. One with a secret keeps it, and may use either. A key
+// that is not in CLIENTS must be a service account in the clients table.
+//
+// Read strictly: a member this image does not know is refused rather than ignored, because a
+// misspelled `claims` would otherwise be an issuer trusted with no constraint at all. The library
+// refuses that too, and a refusal naming the typo is the more useful of the two.
+List<FederatedClientTrust> federatedTrust = [];
+
+if (config["FEDERATED_CLIENTS"] is { Length: > 0 } federatedJson)
+{
+    var strict = new JsonSerializerOptions(JsonSerializerOptions.Web)
+    {
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+    };
+
+    Dictionary<string, FederatedClientEntry> federated;
+
+    try
+    {
+        federated = JsonSerializer.Deserialize<Dictionary<string, FederatedClientEntry>>(federatedJson, strict)
+            ?? throw new InvalidOperationException("FEDERATED_CLIENTS is not a JSON object.");
+    }
+    catch (JsonException ex)
+    {
+        throw new InvalidOperationException($"FEDERATED_CLIENTS is not valid: {ex.Message}", ex);
+    }
+
+    federatedTrust = [.. federated.Select(ParseFederatedClient)];
+}
+
+var federatedIds = federatedTrust.Select(t => t.ClientId).ToHashSet(StringComparer.Ordinal);
+
 if (config["CLIENTS"] is { Length: > 0 } clientsJson)
 {
     var configured = JsonSerializer.Deserialize<Dictionary<string, ClientEntry>>(
         clientsJson, JsonSerializerOptions.Web)
         ?? throw new InvalidOperationException("CLIENTS is not a JSON object.");
 
-    var clients = configured.Select(ParseClient).ToArray();
+    var clients = configured.Select(entry => ParseClient(entry, federatedIds)).ToArray();
     serviceAccounts = clients.Any(c => c.Owner is not null);
+
+    // A federated credential is accepted for client_credentials only, which needs an owner, so a
+    // CLIENTS entry trusted for federation without one could never obtain a token through it.
+    foreach (var client in clients.Where(c => c.Owner is null && federatedIds.Contains(c.ClientId.Value)))
+    {
+        throw new InvalidOperationException(
+            $"FEDERATED_CLIENTS names `{client.ClientId.Value}`, which CLIENTS registers with no owner. "
+            + "Federated credentials authenticate a service account; set owner and scopes on it.");
+    }
 
     builder.Services.AddConfiguredClients(clients);
 }
@@ -805,6 +864,33 @@ if (Flag(config, "REMEMBER_CONSENT", @default: false))
 builder.Services.AddBoltwayAuthorizationServer(options =>
 {
     options.Issuer = issuer;
+
+    // Federated client credentials, parsed above. Validated by the library against its own rules -
+    // a constraint-free issuer, a symmetric algorithm, a lifetime past an hour - and every problem
+    // is reported in one message at startup.
+    if (federatedTrust.Count > 0)
+    {
+        var federation = options.FederatedClientCredentials;
+        federation.Enabled = true;
+
+        foreach (var trust in federatedTrust)
+        {
+            federation.Clients.Add(trust);
+        }
+
+        if (config["FEDERATED_AUDIENCE"] is { Length: > 0 } federatedAudience) federation.Audience = federatedAudience;
+        if (Duration(config, "FEDERATED_MAX_TOKEN_LIFETIME") is { } federatedLifetime) federation.MaxTokenLifetime = federatedLifetime;
+
+        if (config["FEDERATED_ALGORITHMS"] is { Length: > 0 } federatedAlgorithms)
+        {
+            federation.AllowedAlgorithms.Clear();
+
+            foreach (var algorithm in federatedAlgorithms.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                federation.AllowedAlgorithms.Add(algorithm);
+            }
+        }
+    }
 
     // Settable in the library since it was written, and settable from this image only now. A
     // consumer referencing the package could tune any of these; a consumer running the container -
@@ -2275,9 +2361,10 @@ static SmtpSecurity ParseSmtpSecurity(string? value)
 
 // Every refusal names the client, because a deployment configuring several has to be told which
 // line to fix - the whole reason RESOURCES' errors name their key too.
-static ConfiguredClient ParseClient(KeyValuePair<string, ClientEntry> entry)
+static ConfiguredClient ParseClient(KeyValuePair<string, ClientEntry> entry, IReadOnlySet<string> federatedIds)
 {
     var (id, value) = entry;
+    var federationOnly = federatedIds.Contains(id) && value.SecretSha256 is not { Length: > 0 };
 
     if (!ClientIdentifier.TryParseFromRequest(id, out var clientId))
     {
@@ -2406,12 +2493,12 @@ static ConfiguredClient ParseClient(KeyValuePair<string, ClientEntry> entry)
 
     // Validated here rather than left to AddConfiguredClients, so the message names the CLIENTS
     // entry a person can edit instead of a client id they then have to go and find.
-    if (secret is null)
+    if (secret is null && !federationOnly)
     {
         throw new InvalidOperationException(
             $"CLIENTS entry `{id}` names an owner but has no secretSha256. A client that acts as an "
             + "account must authenticate, or anybody who knows its id can be issued that account's "
-            + "token. Mint one with `new-client-secret`.");
+            + "token. Mint one with `new-client-secret`, or trust an issuer for it in FEDERATED_CLIENTS.");
     }
 
     if (!ScopeSet.TryParse(value.Scopes ?? string.Empty, out var scopes, out var scopeError)
@@ -2427,7 +2514,40 @@ static ConfiguredClient ParseClient(KeyValuePair<string, ClientEntry> entry)
     {
         Owner = SubjectId.FromStorage(owner),
         Scopes = scopes,
+        FederatedCredentialsOnly = federationOnly,
     };
+}
+
+// One FEDERATED_CLIENTS entry. Shape only: what the values mean - https issuers, at least one
+// constraint, no reserved claim - is the library's to validate, and it reports all of it at once.
+static FederatedClientTrust ParseFederatedClient(KeyValuePair<string, FederatedClientEntry> entry)
+{
+    var (id, value) = entry;
+    var trust = new FederatedClientTrust { ClientId = id };
+
+    foreach (var issuer in value.Issuers ?? [])
+    {
+        var trusted = new TrustedIssuer
+        {
+            Issuer = issuer.Issuer ?? string.Empty,
+            JwksUri = issuer.JwksUri ?? string.Empty,
+            AllowedValuesClaim = issuer.AllowedValuesClaim,
+        };
+
+        foreach (var (claim, expected) in issuer.Claims ?? [])
+        {
+            trusted.RequiredClaims[claim] = expected;
+        }
+
+        foreach (var allowed in issuer.AllowedValues ?? [])
+        {
+            trusted.AllowedValues.Add(allowed);
+        }
+
+        trust.Issuers.Add(trusted);
+    }
+
+    return trust;
 }
 
 static ScopeSet ParseScopes(string resource, string? wire)
@@ -2511,6 +2631,30 @@ internal sealed class RoleSeedEntry
     /// <summary>Space separated, in the resource server's vocabulary. Absent is a role that stands
     /// for nothing yet.</summary>
     public string? Permissions { get; set; }
+}
+
+/// <summary>One entry in FEDERATED_CLIENTS: the issuers one service account may present.</summary>
+internal sealed class FederatedClientEntry
+{
+    public List<FederatedIssuerEntry>? Issuers { get; set; }
+}
+
+/// <summary>One trusted issuer, and what its tokens must say. Every constraint must match exactly.</summary>
+internal sealed class FederatedIssuerEntry
+{
+    /// <summary>Exactly as the token's <c>iss</c> spells it.</summary>
+    public string? Issuer { get; set; }
+
+    /// <summary>Where the issuer publishes its keys. Discovery is not performed.</summary>
+    public string? JwksUri { get; set; }
+
+    /// <summary>Claim name to exact string value. Raw comparison: no case folding, no prefix, no pattern.</summary>
+    public Dictionary<string, string>? Claims { get; set; }
+
+    /// <summary>Optionally, one claim whose value must be one of <see cref="AllowedValues"/>.</summary>
+    public string? AllowedValuesClaim { get; set; }
+
+    public List<string>? AllowedValues { get; set; }
 }
 
 /// <summary>One entry in CLIENTS. See "Clients this deployment registered by hand".</summary>

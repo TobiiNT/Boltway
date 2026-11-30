@@ -512,7 +512,11 @@ internal sealed class ClientRow
 /// </remarks>
 internal sealed class ClientAssertionRow
 {
-    /// <summary>The client the assertion authenticated - its <c>iss</c> and <c>sub</c>.</summary>
+    /// <summary>
+    /// The namespace the <c>jti</c> is unique in: the client for <c>private_key_jwt</c>, a value
+    /// derived from the external issuer for a federated credential. See
+    /// <c>IClientAssertionReplayStore.TryClaimAsync</c>.
+    /// </summary>
     public required string ClientId { get; set; }
 
     /// <summary>The assertion's <c>jti</c>, verbatim.</summary>

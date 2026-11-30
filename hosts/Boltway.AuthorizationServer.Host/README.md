@@ -26,6 +26,10 @@ scale event, which is a data-loss bug wearing a default's clothing.
 | `REFRESH_TOKEN_DERIVATION_KEY` | **required.** 32 random bytes, base64. Every refresh token is derived from it, so a value that differs between restarts or replicas silently breaks all of them. |
 | `RESOURCES` | **required.** `{"https://connector.example.com/mcp":{"name":"…","scopes":"docs:read docs:write email"}}`. The URL is the audience, compared byte for byte. Add `email` to a resource's scopes to release the caller's address to it - see below. |
 | `CLIENTS` | Clients registered by hand: `{"<client_id>":{"name":"…","redirectUris":"https://app.example.com/signin-oidc","secretSha256":"…"}}`. Optional - a client identifying itself by a metadata URL needs no entry. **This is where the admin UI is registered**, and where a resource server that calls `/introspect` (`"introspectionOnly":true`) or a service account (`"owner":"<subject>"`, `"scopes":"…"`) is. A browser application with no secret and only `https` redirect URIs may carry `"redirectProvesIdentity":true`, so that with `REMEMBER_CONSENT` it is not asked to consent on every authorization - refused at startup on anything else. The same application should also carry `"refreshTokenExpiryIsFixed":true`: OAuth 2.1 -17 §9.3.2 forbids a browser-based application's rotated refresh token from outliving the first one, and without it each rotation starts a fresh `REFRESH_TOKEN_LIFETIME` - refused at startup on a service account, which is issued no refresh token. `secretSha256` is base64 of SHA-256 of the secret, so it is not itself a credential; mint the pair with `new-client-secret`. See below. |
+| `FEDERATED_CLIENTS` | Federated client credentials, **off unless set.** `{"<client_id>":{"issuers":[{"issuer":"https://issuer.example.com","jwksUri":"https://issuer.example.com/jwks","claims":{"sub":"…"},"allowedValuesClaim":"environment","allowedValues":["production"]}]}}`. A service account presents a short-lived token from one of its issuers at `/token` instead of a secret. Every issuer needs at least one claim constraint; matching is exact. A `CLIENTS` entry named here without `secretSha256` becomes federation-only. Read strictly - an unknown member is refused. See below. |
+| `FEDERATED_AUDIENCE` | Optional, read only with `FEDERATED_CLIENTS`. The exact `aud` a federated token must carry, and nothing beside it. `ISSUER` if unset. |
+| `FEDERATED_MAX_TOKEN_LIFETIME` | Optional, read only with `FEDERATED_CLIENTS`. `10m` if unset, at most `1h`. Same spelling as the other durations. A federated token whose `exp - iat`, or whose remaining time, exceeds it is refused. |
+| `FEDERATED_ALGORITHMS` | Optional, read only with `FEDERATED_CLIENTS`. Space separated, replacing the default `RS256 ES256`; asymmetric only - `none` and every `HS*` are refused at startup. |
 | `DATABASE_URL` | Postgres. A `postgres://` URL is accepted and converted. GSS encryption is not attempted unless a key/value string or `PGGSSENCMODE` names a mode - this image has no Kerberos library to attempt it with. |
 | `SQLITE_PATH` | A file. **Development only** - see below. One of these two is required. |
 | `SCOPE_DESCRIPTIONS` | `{"docs:read":"Read the knowledge base."}` - shown verbatim on the consent page. |
@@ -226,6 +230,36 @@ the page itself has to remain the client's hostname, which is what N-14 is about
 The stylesheet lives at `/app/wwwroot/css/authorization.css` in the image. A deployment with its
 own design mounts a volume over `/app/wwwroot/css` and points `UI_STYLESHEETS` at what it put
 there - no rebuild and no fork.
+
+### `FEDERATED_CLIENTS`: a service account with no secret to store
+
+For a CI system, or anything else, that is handed a short-lived identity token per run by an issuer
+of its own. The run sends that token to `/token` as a client assertion and gets the service
+account's access token, so the CI system holds no long-lived secret of this server's at all:
+
+```bash
+curl -s https://auth.example.com/token \
+  -d grant_type=client_credentials -d client_id=ci-deployer \
+  -d client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer \
+  --data-urlencode "client_assertion=$ID_TOKEN" \
+  -d resource=https://connector.example.com/mcp
+```
+
+The token it gets is the one the account's secret would have got: same owner, same scopes, same
+lifetime. Federation changes how the client proves itself, never what it receives.
+
+**The constraint is the security boundary, not the issuer.** A CI platform signs every tenant's
+tokens with the same keys, so an issuer trusted with no constraint would let any of its users
+authenticate as this account - which is why startup refuses one. Constrain `sub`, which on most
+such platforms names a repository and a ref, and add what else narrows it. Values are compared as
+raw strings: no case folding, no prefix, no pattern. A deployment that needs several branches lists
+them with `allowedValuesClaim`.
+
+What this image does **not** do: discover an issuer's keys from its metadata (give `jwksUri`), or
+accept a token for anything but `client_credentials`. Nothing is advertised in the discovery
+document for it; no registered metadata value names this method. A federated token is single-use
+through the client-assertion replay store, so read the first row of
+[Before the second replica](#before-the-second-replica) before running two.
 
 ### `SQLITE_PATH` is for development, and the host says so at startup
 
@@ -604,12 +638,12 @@ of the table is that the answer is written down before that changes.
 
 | Per process | *n* replicas cost | What to do |
 |---|---|---|
-| **Client-assertion replay store**, when it is the in-memory one | **The property, not a bound.** Each replica holds its own set, so one captured assertion authenticates once *per replica* | Use `AddBoltwayPostgreSqlStores`. This is the only row where *n* > 1 breaks a security guarantee rather than loosening a budget, and startup cannot detect it - it checks that a store is registered, not that it is shared |
+| **Client-assertion replay store**, when it is the in-memory one | **The property, not a bound.** Each replica holds its own set, so one captured assertion authenticates once *per replica* - and with `FEDERATED_CLIENTS` set, so does one federated token, which is single-use only through this store | Use `AddBoltwayPostgreSqlStores`. This is the only row where *n* > 1 breaks a security guarantee rather than loosening a budget, and startup cannot detect it - it checks that a store is registered, not that it is shared |
 | `POST /login` throttle | *n* × the attempts before backoff, per account and per source | Accept, or put a shared limiter in front. Note `LoginThrottleOptions.ClientKey` if the proxy does not populate `RemoteIpAddress` |
 | `/forgot` recovery throttle, when `PasswordRecoveryEnabled` is on | *n* × the reset mail one address can be made to receive - the abuse here is aimed at a person's mailbox rather than at this server | Accept, or front it. Off by default, so this row applies only to a deployment that turned the flow on |
 | `/authorize`'s CIMD fetch budget and its negative-result breaker | *n* × the outbound fetches one `client_id` can provoke | Accept: the per-host limiter below is the bound that protects the stranger |
 | `SafeHttpFetcher` per-host budget (60/min) | *n* × 60/min against any one origin | Accept, or front it. LESSONS #9's conduct point lives here |
-| `ClientKeySource` cache, its memory of a failed fetch, and its unknown-`kid` refresh floor | *n* × the refetch rate against a client's `jwks_uri`; *n* independent staleness windows | Accept |
+| `ClientKeySource` cache, its memory of a failed fetch, and its unknown-`kid` refresh floor | *n* × the refetch rate against a client's `jwks_uri`, and against a trusted federated issuer's; *n* independent staleness windows, so a key an issuer retired can verify on one replica for up to `MaximumCacheLifetime` plus `StaleTolerance` after another has dropped it | Accept |
 | `CimdClientResolver` cache | *n* × the fetches, and *n* windows in which a retired client document is still trusted | Accept |
 | `JwksKeySource` cache (resource server) | *n* × the fetches against the authorization server's own JWKS | Accept |
 | `UpstreamEndpointClient` per-host budget (federation) | *n* × the requests to an upstream identity provider | Accept |

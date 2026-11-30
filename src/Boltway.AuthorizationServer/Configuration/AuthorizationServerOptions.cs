@@ -572,6 +572,16 @@ public sealed class AuthorizationServerOptions
     /// </remarks>
     public InteractionOptions Interaction { get; } = new();
 
+    /// <summary>
+    /// Federated client credentials, off by default. See <see cref="FederatedClientCredentialsOptions"/>.
+    /// </summary>
+    /// <remarks>
+    /// Nested here for the reason <see cref="ExternalLogin"/> is, and turned on by its own
+    /// <c>Enabled</c> rather than by an entry in <see cref="TokenEndpointAuthMethods"/>: that list is
+    /// the advertised one, and no registered metadata value names this method.
+    /// </remarks>
+    public FederatedClientCredentialsOptions FederatedClientCredentials { get; } = new();
+
     /// <summary>Whether <see cref="Freeze"/> has run.</summary>
     public bool IsFrozen { get; private set; }
 
@@ -600,6 +610,7 @@ public sealed class AuthorizationServerOptions
         _uiLocalesSupported = new ReadOnlyCollection<string>([.. _uiLocalesSupported]);
         _tokenEndpointAuthMethods = new ReadOnlyCollection<ClientAuthMethod>([.. _tokenEndpointAuthMethods]);
         Interaction.Freeze();
+        FederatedClientCredentials.Freeze();
 
         IsFrozen = true;
     }
@@ -639,6 +650,11 @@ public sealed class AuthorizationServerOptions
         if (!Interaction.TryValidate(out var interaction))
         {
             found.AddRange(interaction);
+        }
+
+        if (!FederatedClientCredentials.TryValidate(Issuer, GrantTypesSupported, out var federated))
+        {
+            found.AddRange(federated);
         }
 
         errors = found;
@@ -705,6 +721,19 @@ public sealed class AuthorizationServerOptions
         if (duplicateGrants.Count > 0)
         {
             errors.Add($"Grant types are configured more than once: {string.Join(", ", duplicateGrants)}.");
+        }
+
+        // Not advertisable, so not listable. Everything in TokenEndpointAuthMethods reaches
+        // token_endpoint_auth_methods_supported, and no registered value names a federated
+        // credential: publishing an invented one would be a claim no client could act on, and
+        // publishing `private_key_jwt` for it would be a false one.
+        if (TokenEndpointAuthMethods.Contains(ClientAuthMethod.FederatedClientAssertion))
+        {
+            errors.Add(
+                "TokenEndpointAuthMethods contains FederatedClientAssertion, which is not an "
+                + "advertisable method. Turn federated client credentials on with "
+                + "FederatedClientCredentials.Enabled instead; the metadata document says nothing "
+                + "about them either way.");
         }
 
         if (TokenEndpointAuthMethods.Count == 0)

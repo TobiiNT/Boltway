@@ -143,8 +143,14 @@ public static class TokenEndpoint
 
         var authenticator = services.GetRequiredService<ClientAuthenticator>();
 
+        // Federated credentials are a way for a service account to prove itself and nothing more,
+        // so this is the one place that says yes, and only for the one grant a service account uses.
         var authentication = await authenticator.AuthenticateAsync(
-            new ClientAuthenticationContext(parameters, http.Request.Headers.Authorization), cancellationToken);
+            new ClientAuthenticationContext(parameters, http.Request.Headers.Authorization)
+            {
+                AllowsFederatedCredentials = string.Equals(grantType, "client_credentials", StringComparison.Ordinal),
+            },
+            cancellationToken);
 
         if (authentication is ClientAuthentication.Failed failure)
         {

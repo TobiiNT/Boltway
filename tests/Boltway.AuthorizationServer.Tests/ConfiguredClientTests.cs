@@ -115,6 +115,55 @@ public sealed class ConfiguredClientTests
         Assert.Contains("no secret", error.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A federation-only service account has no secret and is still confidential, registered for
+    /// the federated method - never resolved as a public client presenting nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_federation_only_service_account_is_confidential_and_has_no_secret_method()
+    {
+        var configured = Nightly(secret: null) with { FederatedCredentialsOnly = true };
+        var resolution = await ResolverFor(configured).ResolveAsync(configured.ClientId, CancellationToken.None);
+
+        var client = resolution.Client;
+        Assert.NotNull(client);
+
+        Assert.Equal(ClientType.Confidential, client.ClientType);
+        Assert.Equal(ClientAuthMethod.FederatedClientAssertion, client.TokenEndpointAuthMethod);
+        Assert.Equal(["client_credentials"], client.GrantTypes);
+    }
+
+    /// <summary>The flag lifts the no-secret refusal for a service account, and only with an owner.</summary>
+    [Fact]
+    public void A_federation_only_service_account_without_a_secret_is_accepted()
+    {
+        var services = new ServiceCollection();
+
+        services.AddConfiguredClients([Nightly(secret: null) with { FederatedCredentialsOnly = true }]);
+
+        Assert.Contains(services, d => d.ServiceType == typeof(IClientResolver));
+    }
+
+    /// <summary>Federation-only with a secret is a contradiction, refused rather than resolved one way.</summary>
+    [Fact]
+    public void A_federation_only_client_with_a_secret_is_refused()
+    {
+        var error = Assert.Throws<InvalidOperationException>(
+            () => new ServiceCollection().AddConfiguredClients([Nightly() with { FederatedCredentialsOnly = true }]));
+
+        Assert.Contains("has a secret", error.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Federation-only with no owner could never obtain a token.</summary>
+    [Fact]
+    public void A_federation_only_client_without_an_owner_is_refused()
+    {
+        var error = Assert.Throws<InvalidOperationException>(
+            () => new ServiceCollection().AddConfiguredClients([Admin(secret: null) with { FederatedCredentialsOnly = true }]));
+
+        Assert.Contains("names no owner", error.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>A service account with no scopes could never obtain a token, so it is refused.</summary>
     [Fact]
     public void A_service_account_without_scopes_is_refused()
