@@ -413,6 +413,92 @@ public static class Rfc9068ValidationParameters
         };
     }
 
+    /// <summary>
+    /// Parameters for a federated client credential: a token an external issuer minted, presented by
+    /// a client as its assertion.
+    /// </summary>
+    /// <param name="issuer">The trusted issuer, exactly as its tokens' <c>iss</c> spells it.</param>
+    /// <param name="audience">The one audience this server accepts for such a token.</param>
+    /// <param name="signingKeys">The issuer's asymmetric keys, from the key set the deployment configured.</param>
+    /// <param name="algorithms">The configured allowlist. Every entry must be asymmetric.</param>
+    /// <remarks>
+    /// <para>
+    /// <b>Built here, and not by the caller, for the reason this file exists:</b> one construction
+    /// site, so one place to read to know what is accepted. It differs from
+    /// <see cref="ForClientAssertion"/> in three ways, each deliberate. The issuer is a third party
+    /// rather than the client. The audience is exactly one value, because every second spelling
+    /// accepted is one more audience under which another server's token would pass here. And the algorithms are the deployment's list, refused here if any is not
+    /// asymmetric, so a symmetric name cannot reach the validator by any route.
+    /// </para>
+    /// <para>
+    /// <b>Lifetime is not validated here.</b> The caller checks <c>exp</c>, <c>nbf</c> and <c>iat</c>
+    /// against its injected clock, because the validator reads the system clock and
+    /// <see cref="TokenValidationParameters"/> exposes no public clock in the version this builds
+    /// against (8.23.0, checked 2026-11-30). Validating here too would judge one token by two clocks.
+    /// </para>
+    /// <para>
+    /// <b>An access token is refused by <c>typ</c></b> (RFC 9068 §4): any other declared type, or
+    /// none, is accepted, because an external issuer's identity tokens are typed by that issuer and
+    /// this server has no list of what it uses.
+    /// </para>
+    /// </remarks>
+    public static TokenValidationParameters ForFederatedCredential(
+        string issuer,
+        string audience,
+        IEnumerable<SecurityKey> signingKeys,
+        IReadOnlyList<string> algorithms)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(issuer);
+        ArgumentException.ThrowIfNullOrEmpty(audience);
+        ArgumentNullException.ThrowIfNull(signingKeys);
+        ArgumentNullException.ThrowIfNull(algorithms);
+
+        if (algorithms.Count == 0 || algorithms.Any(a => !FederatedAlgorithms.Contains(a, StringComparer.Ordinal)))
+        {
+            throw new ArgumentException(
+                "A federated credential is verified with asymmetric algorithms only ("
+                + string.Join(", ", FederatedAlgorithms) + "); got: " + string.Join(", ", algorithms) + ".",
+                nameof(algorithms));
+        }
+
+        return new TokenValidationParameters
+        {
+            ValidAlgorithms = [.. algorithms],
+
+            ValidateIssuer = true,
+            ValidIssuer = issuer,
+
+            ValidateAudience = true,
+            ValidAudience = audience,
+            AudienceValidator = null,
+            IgnoreTrailingSlashWhenValidatingAudience = false,
+
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKeys = signingKeys,
+            TryAllIssuerSigningKeys = true,
+
+            ValidateLifetime = false,
+            RequireExpirationTime = false,
+            RequireSignedTokens = true,
+
+            TypeValidator = FederatedCredentialType,
+        };
+    }
+
+    /// <summary>The algorithms a federated credential may be verified with. All asymmetric.</summary>
+    public static IReadOnlyList<string> FederatedAlgorithms { get; } =
+        ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512"];
+
+    private static string FederatedCredentialType(string type, SecurityToken securityToken, TokenValidationParameters validationParameters) =>
+        string.Equals(type, "at+jwt", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(type, "application/at+jwt", StringComparison.OrdinalIgnoreCase)
+            ? throw new SecurityTokenInvalidTypeException(
+                $"A federated credential's 'typ' is '{type}', which is an access token (RFC 9068 section 4).")
+            {
+                InvalidType = type,
+            }
+            : type;
+
     /// <summary>The <c>typ</c> values a client assertion may carry, besides none. See <see cref="ForClientAssertion"/>.</summary>
     private static readonly string[] ClientAssertionTypes = ["JWT", "client-authentication+jwt", "application/client-authentication+jwt"];
 

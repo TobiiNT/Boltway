@@ -52,6 +52,31 @@ public enum ClientAuthMethod
     /// asked for the stronger option.
     /// </remarks>
     PrivateKeyJwt = 3,
+
+    /// <summary>
+    /// A short-lived JWT issued by an external issuer the deployment trusts for this client.
+    /// Federated client credentials; off unless <c>FederatedClientCredentials.Enabled</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Two roles, both narrower than the other values.</b> As a client's <i>registered</i> method
+    /// it means "this confidential client has no secret and no key of its own, and authenticates
+    /// only with a federated credential" - so the rule that a client may use only the method it
+    /// registered is what keeps a secret, a <c>private_key_jwt</c> assertion and <c>none</c> away from
+    /// it. As the method an authentication <i>reports</i>, it is what any client with a trusted
+    /// issuer configured authenticated with when it presented that issuer's token, whatever it
+    /// registered.
+    /// </para>
+    /// <para>
+    /// <b>Never advertised and never self-declared.</b> No registered
+    /// <c>token_endpoint_auth_method</c> value names this (searched 2026-11-30 and not found, which is
+    /// not the same as absent), so the metadata document carries no value for it and options
+    /// validation refuses it in <c>TokenEndpointAuthMethods</c>. A client that describes itself - a
+    /// CIMD document - cannot select it, because the document is read by wire name and this has
+    /// none: the issuers a client may present are the deployment's decision, never the client's.
+    /// </para>
+    /// </remarks>
+    FederatedClientAssertion = 4,
 }
 
 /// <summary>

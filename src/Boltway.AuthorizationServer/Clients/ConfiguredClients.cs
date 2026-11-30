@@ -23,7 +23,32 @@ public sealed record ConfiguredClient(
     Sha256Hash? SecretHash)
 {
     /// <summary>Whether it can keep a secret.</summary>
-    public ClientType ClientType => SecretHash is null ? ClientType.Public : ClientType.Confidential;
+    /// <remarks>
+    /// A client with no secret is public, unless it authenticates with a federated credential: that
+    /// is a credential too, only one it is handed per run rather than one it keeps.
+    /// </remarks>
+    public ClientType ClientType =>
+        SecretHash is null && !FederatedCredentialsOnly ? ClientType.Public : ClientType.Confidential;
+
+    /// <summary>
+    /// Whether this client has no secret and authenticates only with a federated credential.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>The flag exists so that "no secret" cannot mean "public".</b> A service account with no
+    /// secret hash would otherwise resolve as a public client, which the authenticator correctly
+    /// accepts presenting nothing - and <c>client_credentials</c> would then mint its owner's token for
+    /// anybody who knows the id. Set, the client is confidential and its registered method is
+    /// <c>ClientAuthMethod.FederatedClientAssertion</c>, so a secret, a self-signed assertion and
+    /// nothing at all are each refused, by the rule that a client uses only the method it registered.
+    /// </para>
+    /// <para>
+    /// The issuers it trusts are configured in <c>FederatedClientCredentials.Clients</c>, not here. A
+    /// client <i>with</i> a secret and a trusted issuer is not federation-only and does not set this;
+    /// it may use either, because each was configured for it separately.
+    /// </para>
+    /// </remarks>
+    public bool FederatedCredentialsOnly { get; init; }
 
     /// <summary>
     /// The account this client acts as, or <see langword="null"/> for an ordinary client.
@@ -159,9 +184,11 @@ public sealed class ConfiguredClientResolver(IReadOnlyDictionary<string, Configu
             // here" is the only way it cannot disagree with the truth.
             ClientId = ClientIdentifier.ForPreRegistered(value),
             ClientType = configured.ClientType,
-            TokenEndpointAuthMethod = configured.SecretHash is null
-                ? ClientAuthMethod.None
-                : ClientAuthMethod.ClientSecretBasic,
+            TokenEndpointAuthMethod = configured.FederatedCredentialsOnly
+                ? ClientAuthMethod.FederatedClientAssertion
+                : configured.SecretHash is null
+                    ? ClientAuthMethod.None
+                    : ClientAuthMethod.ClientSecretBasic,
             RedirectUris = configured.RedirectUris,
             GrantTypes = configured.GrantTypes,
             ResponseTypes = Responses,
@@ -243,13 +270,14 @@ public static class ConfiguredClientServiceCollectionExtensions
         foreach (var client in clients)
         {
             RefuseUnprovableRedirectClaim(client);
+            RefuseInconsistentFederation(client);
 
             if (client.Owner is null)
             {
                 continue;
             }
 
-            if (client.SecretHash is null)
+            if (client.SecretHash is null && !client.FederatedCredentialsOnly)
             {
                 throw new InvalidOperationException(
                     $"Client '{client.ClientId.Value}' names an owner but has no secret. A client that "
@@ -290,6 +318,39 @@ public static class ConfiguredClientServiceCollectionExtensions
     /// user's machine can claim, which is exactly what the flag says this one is not.
     /// </para>
     /// </remarks>
+    /// <summary>
+    /// Refuse <see cref="ConfiguredClient.FederatedCredentialsOnly"/> on a client it cannot describe.
+    /// </summary>
+    /// <remarks>
+    /// A federated credential is accepted for <c>client_credentials</c> only, so a federation-only
+    /// client without an owner could never obtain a token; and one with a secret is not
+    /// federation-only, which is a contradiction a reader of the configuration would resolve one way
+    /// and this server the other.
+    /// </remarks>
+    private static void RefuseInconsistentFederation(ConfiguredClient client)
+    {
+        if (!client.FederatedCredentialsOnly)
+        {
+            return;
+        }
+
+        if (client.SecretHash is not null)
+        {
+            throw new InvalidOperationException(
+                $"Client '{client.ClientId.Value}' is marked federated-credentials-only and has a secret. "
+                + "Remove the secret, or drop the flag: a client with both a secret and a trusted issuer "
+                + "may use either, and needs no flag for it.");
+        }
+
+        if (client.Owner is null)
+        {
+            throw new InvalidOperationException(
+                $"Client '{client.ClientId.Value}' is marked federated-credentials-only and names no owner. "
+                + "A federated credential is accepted for client_credentials only, which needs an owner, "
+                + "so this client could never obtain a token.");
+        }
+    }
+
     private static void RefuseUnprovableRedirectClaim(ConfiguredClient client)
     {
         if (!client.RedirectProvesIdentity)

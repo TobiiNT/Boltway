@@ -50,6 +50,199 @@ public sealed class OptionsValidationTests
     }
 
     /// <summary>A valid configuration validates, so every negative case below means something.</summary>
+    // ─────────────────────────────────────────────────────────────────────────
+    // Federated client credentials
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /// <summary>The configuration the federation tests run, switched on and complete.</summary>
+    private static void Federated(AuthorizationServerOptions o, Action<TrustedIssuer>? issuer = null)
+    {
+        o.GrantTypesSupported.Add("client_credentials");
+        o.FederatedClientCredentials.Enabled = true;
+
+        var trust = new FederatedClientTrust { ClientId = "ci-deployer" };
+        var trusted = new TrustedIssuer { Issuer = "https://issuer.example.com", JwksUri = "https://issuer.example.com/jwks" };
+        trusted.RequiredClaims["sub"] = "repo:example/app:ref:refs/heads/main";
+        issuer?.Invoke(trusted);
+        trust.Issuers.Add(trusted);
+        o.FederatedClientCredentials.Clients.Add(trust);
+    }
+
+    /// <summary>The control every refusal below differs from by one setting.</summary>
+    [Fact]
+    public void A_complete_federated_configuration_validates()
+    {
+        Assert.Empty(ErrorsFrom(o => Federated(o)));
+    }
+
+    /// <summary>Off is the default, and the default has nothing to complain about.</summary>
+    [Fact]
+    public void Federated_credentials_are_off_by_default()
+    {
+        Assert.False(Build.Options(_ => { }).FederatedClientCredentials.Enabled);
+    }
+
+    /// <summary>
+    /// An issuer trusted with no constraint is refused: every tenant of a shared issuer could then
+    /// authenticate as this client.
+    /// </summary>
+    [Fact]
+    public void An_issuer_with_no_constraint_is_refused()
+    {
+        var errors = ErrorsFrom(o => Federated(o, i => i.RequiredClaims.Clear()));
+
+        Assert.Contains(errors, e => e.Contains("has no claim constraint", StringComparison.Ordinal));
+    }
+
+    /// <summary>An allowlist alone is a constraint; the rule is "at least one", not "a sub".</summary>
+    [Fact]
+    public void An_allowlist_alone_is_a_constraint()
+    {
+        Assert.Empty(ErrorsFrom(o => Federated(o, i =>
+        {
+            i.RequiredClaims.Clear();
+            i.AllowedValuesClaim = "environment";
+            i.AllowedValues.Add("production");
+        })));
+    }
+
+    /// <summary>Switched on with nobody to serve is half a configuration.</summary>
+    [Fact]
+    public void Enabled_with_no_client_is_refused()
+    {
+        var errors = ErrorsFrom(o =>
+        {
+            o.GrantTypesSupported.Add("client_credentials");
+            o.FederatedClientCredentials.Enabled = true;
+        });
+
+        Assert.Contains(errors, e => e.Contains("no client is configured", StringComparison.Ordinal));
+    }
+
+    /// <summary>Switched on without the one grant it serves.</summary>
+    [Fact]
+    public void Enabled_without_client_credentials_is_refused()
+    {
+        var errors = ErrorsFrom(o =>
+        {
+            Federated(o);
+            o.GrantTypesSupported.Remove("client_credentials");
+        });
+
+        Assert.Contains(errors, e => e.Contains("'client_credentials' is not in GrantTypesSupported", StringComparison.Ordinal));
+    }
+
+    /// <summary><c>none</c> and every HMAC are refused as configured algorithms.</summary>
+    [Theory]
+    [InlineData("none")]
+    [InlineData("HS256")]
+    [InlineData("HS512")]
+    public void A_non_asymmetric_algorithm_is_refused(string algorithm)
+    {
+        var errors = ErrorsFrom(o =>
+        {
+            Federated(o);
+            o.FederatedClientCredentials.AllowedAlgorithms.Add(algorithm);
+        });
+
+        Assert.Contains(errors, e => e.Contains($"contains '{algorithm}'", StringComparison.Ordinal));
+    }
+
+    /// <summary>The lifetime ceiling cannot be raised past an hour.</summary>
+    [Fact]
+    public void A_lifetime_past_the_ceiling_is_refused()
+    {
+        var errors = ErrorsFrom(o =>
+        {
+            Federated(o);
+            o.FederatedClientCredentials.MaxTokenLifetime = TimeSpan.FromHours(2);
+        });
+
+        Assert.Contains(errors, e => e.Contains("MaxTokenLifetime", StringComparison.Ordinal));
+    }
+
+    /// <summary>This server's own tokens are never somebody else's client credential.</summary>
+    [Fact]
+    public void Trusting_this_servers_own_issuer_is_refused()
+    {
+        var errors = ErrorsFrom(o => Federated(o, i => i.Issuer = Build.Issuer));
+
+        Assert.Contains(errors, e => e.Contains("this server's own issuer", StringComparison.Ordinal));
+    }
+
+    /// <summary>A <c>*</c> reads as a wildcard and is not one; refused rather than silently literal.</summary>
+    [Fact]
+    public void A_wildcard_looking_value_is_refused()
+    {
+        var errors = ErrorsFrom(o => Federated(o, i => i.RequiredClaims["sub"] = "repo:example/*"));
+
+        Assert.Contains(errors, e => e.Contains("'*' is not a wildcard", StringComparison.Ordinal));
+    }
+
+    /// <summary>The claims other checks own cannot be constrained here.</summary>
+    [Theory]
+    [InlineData("aud")]
+    [InlineData("iss")]
+    [InlineData("exp")]
+    [InlineData("jti")]
+    public void A_reserved_claim_cannot_be_constrained(string claim)
+    {
+        var errors = ErrorsFrom(o => Federated(o, i => i.RequiredClaims[claim] = "x"));
+
+        Assert.Contains(errors, e => e.Contains($"'{claim}' cannot be constrained", StringComparison.Ordinal));
+    }
+
+    /// <summary>No key set URL is half an issuer: discovery is not performed.</summary>
+    [Fact]
+    public void An_issuer_with_no_key_set_url_is_refused()
+    {
+        var errors = ErrorsFrom(o => Federated(o, i => i.JwksUri = string.Empty));
+
+        Assert.Contains(errors, e => e.Contains("JwksUri must be an absolute https URL", StringComparison.Ordinal));
+    }
+
+    /// <summary>The federated method is not advertisable, so it is not listable.</summary>
+    [Fact]
+    public void The_federated_method_cannot_be_listed_as_an_advertised_one()
+    {
+        var errors = ErrorsFrom(o => o.TokenEndpointAuthMethods.Add(ClientAuthMethod.FederatedClientAssertion));
+
+        Assert.Contains(errors, e => e.Contains("not an advertisable method", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A half-specified federated configuration is reported whole: every problem in one message.
+    /// </summary>
+    [Fact]
+    public void Every_federated_problem_is_reported_at_once()
+    {
+        var errors = ErrorsFrom(o =>
+        {
+            Federated(o, i =>
+            {
+                i.RequiredClaims.Clear();
+                i.JwksUri = "http://issuer.example.com/jwks";
+            });
+            o.GrantTypesSupported.Remove("client_credentials");
+            o.FederatedClientCredentials.AllowedAlgorithms.Add("HS256");
+        });
+
+        Assert.True(errors.Count >= 4, string.Join(Environment.NewLine, errors));
+    }
+
+    /// <summary>Entries are validated while the switch is off, so turning it on cannot surprise.</summary>
+    [Fact]
+    public void A_broken_entry_is_refused_even_while_off()
+    {
+        var errors = ErrorsFrom(o =>
+        {
+            Federated(o, i => i.RequiredClaims.Clear());
+            o.FederatedClientCredentials.Enabled = false;
+        });
+
+        Assert.Contains(errors, e => e.Contains("has no claim constraint", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void The_default_configuration_validates()
     {

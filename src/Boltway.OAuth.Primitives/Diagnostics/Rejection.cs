@@ -584,6 +584,102 @@ public enum ReasonCode
     /// operator reading the log needs to know they are looking at somebody else's outage.
     /// </remarks>
     ClientAssertionKeysUnavailable,
+
+    // ── /token, federated client credentials ────────────────────────────────
+    //
+    // One code per check, unlike the private_key_jwt block above, and on purpose. The wire is the
+    // same - `invalid_client`, "Client authentication failed." - so nothing here is a map handed to
+    // the caller. The difference is who reads the log: a deployment wiring a CI system to this for
+    // the first time is debugging a token it did not mint, against constraints it wrote by hand, and
+    // "the assertion did not verify" leaves it guessing which of a dozen things it got wrong.
+
+    /// <summary>A client registered for federated credentials while the capability is off.</summary>
+    FederatedCredentialsDisabled,
+
+    /// <summary>A client registered for federated credentials has no trusted issuer configured.</summary>
+    FederatedCredentialsNotConfigured,
+
+    /// <summary>
+    /// A federated credential was presented for something other than <c>client_credentials</c>.
+    /// </summary>
+    /// <remarks>
+    /// Refused before the token is read, so a request that could never succeed spends no key fetch.
+    /// Federation changes how a service account proves itself, and nothing else: it is not a way to
+    /// redeem a code, refresh, revoke or introspect.
+    /// </remarks>
+    FederatedCredentialsGrantNotPermitted,
+
+    /// <summary>
+    /// A client that authenticates only with a federated credential presented something else.
+    /// </summary>
+    FederatedCredentialsRequired,
+
+    /// <summary>A trusted issuer is configured for a public client.</summary>
+    FederatedClientNotConfidential,
+
+    /// <summary>The <c>client_assertion</c> is not a parseable JWT.</summary>
+    FederatedAssertionMalformed,
+
+    /// <summary>The token's <c>iss</c> is not one this client trusts.</summary>
+    FederatedIssuerNotTrusted,
+
+    /// <summary>
+    /// The token's <c>alg</c> is not on the asymmetric allowlist: <c>none</c>, an HMAC, or unlisted.
+    /// </summary>
+    FederatedAlgorithmRefused,
+
+    /// <summary>The token's <c>typ</c> says it is an access token. RFC 9068 §4.</summary>
+    FederatedTokenTypeRefused,
+
+    /// <summary>The trusted issuer's key set could not be fetched or held no usable key.</summary>
+    FederatedIssuerKeysUnavailable,
+
+    /// <summary>The token names a key the issuer's set does not hold, even after a refresh.</summary>
+    FederatedSigningKeyUnknown,
+
+    /// <summary>The token's signature does not verify against the issuer's keys.</summary>
+    FederatedSignatureInvalid,
+
+    /// <summary>The token's <c>aud</c> is not exactly this server's configured audience.</summary>
+    FederatedAudienceMismatch,
+
+    /// <summary>The token has expired.</summary>
+    FederatedAssertionExpired,
+
+    /// <summary>The token's <c>nbf</c> is in the future.</summary>
+    FederatedAssertionNotYetValid,
+
+    /// <summary>The token carries no <c>exp</c>.</summary>
+    FederatedExpiryMissing,
+
+    /// <summary>The token carries no <c>iat</c>, so its lifetime cannot be bounded.</summary>
+    FederatedIssuedAtMissing,
+
+    /// <summary>The token's lifetime is longer than this server accepts.</summary>
+    FederatedLifetimeTooLong,
+
+    /// <summary>The token has no usable <c>jti</c>, so it could not be made single-use.</summary>
+    FederatedJwtIdUnusable,
+
+    /// <summary>The token has been presented before.</summary>
+    FederatedAssertionReplayed,
+
+    /// <summary>A claim the trusted issuer's constraints require is absent.</summary>
+    FederatedClaimMissing,
+
+    /// <summary>A required claim is present with a different value, or is not a string.</summary>
+    FederatedClaimMismatch,
+
+    /// <summary>The allowlisted claim carries a value outside its allowlist.</summary>
+    FederatedClaimValueNotAllowed,
+
+    /// <summary>The token failed a validation step none of the codes above names.</summary>
+    /// <remarks>
+    /// The fallback for an exception type the validator raises that this server does not map. Its
+    /// detail carries the exception's type name; seeing this code in a log is a reason to add a
+    /// specific one rather than a reason to read it as any of the others.
+    /// </remarks>
+    FederatedAssertionInvalid,
 }
 
 /// <summary>

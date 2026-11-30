@@ -11,7 +11,17 @@ namespace Boltway.AuthorizationServer.Token;
 /// <summary>What the token endpoint knows before it has decided who the client is.</summary>
 /// <param name="Parameters">The form body.</param>
 /// <param name="AuthorizationHeader">The raw <c>Authorization</c> header, or <see langword="null"/>.</param>
-public sealed record ClientAuthenticationContext(OAuthParameters Parameters, string? AuthorizationHeader);
+public sealed record ClientAuthenticationContext(OAuthParameters Parameters, string? AuthorizationHeader)
+{
+    /// <summary>Whether this request may be authenticated with a federated credential.</summary>
+    /// <remarks>
+    /// <see langword="false"/> unless the caller says otherwise, and only the token endpoint does, for
+    /// <c>grant_type=client_credentials</c>. A default of "no" means a surface that authenticates
+    /// clients and was never taught about federation - <c>/revoke</c>, <c>/introspect</c>, whatever is
+    /// added next - refuses a federated credential rather than accepting one by omission.
+    /// </remarks>
+    public bool AllowsFederatedCredentials { get; init; }
+}
 
 /// <summary>The outcome of authenticating a client.</summary>
 public abstract record ClientAuthentication
@@ -42,6 +52,16 @@ public abstract record ClientAuthentication
         /// value is never read.
         /// </remarks>
         public static string ChallengeScheme => "Basic";
+
+        /// <summary>
+        /// The external issuer and subject, when <see cref="Method"/> is
+        /// <see cref="ClientAuthMethod.FederatedClientAssertion"/>; otherwise <see langword="null"/>.
+        /// </summary>
+        /// <remarks>
+        /// Carried for attribution only. Nothing downstream reads it to decide what to issue: the
+        /// token is what the client's service account would receive by any other method.
+        /// </remarks>
+        public FederatedIdentity? Federation { get; init; }
     }
 
     /// <summary>It is not.</summary>
@@ -93,8 +113,23 @@ public sealed class ClientAuthenticator(
     IReadOnlyList<IClientResolver> resolvers,
     IClientSecretStore secrets,
     IReadOnlyList<ClientAuthMethod> enabledMethods,
-    ClientAssertionAuthenticator? assertions = null)
+    ClientAssertionAuthenticator? assertions = null,
+    FederatedClientAssertionAuthenticator? federated = null)
 {
+    /// <summary>The constructor this type had before federated credentials existed.</summary>
+    /// <remarks>
+    /// Kept so an assembly compiled against it still binds. The last parameter is not optional here,
+    /// only on the primary constructor, so a call with three arguments has one candidate.
+    /// </remarks>
+    public ClientAuthenticator(
+        IReadOnlyList<IClientResolver> resolvers,
+        IClientSecretStore secrets,
+        IReadOnlyList<ClientAuthMethod> enabledMethods,
+        ClientAssertionAuthenticator? assertions)
+        : this(resolvers, secrets, enabledMethods, assertions, federated: null)
+    {
+    }
+
     private readonly IReadOnlyList<IClientResolver> _resolvers = resolvers ?? throw new ArgumentNullException(nameof(resolvers));
     private readonly IClientSecretStore _secrets = secrets ?? throw new ArgumentNullException(nameof(secrets));
     private readonly IReadOnlyList<ClientAuthMethod> _enabled = enabledMethods ?? throw new ArgumentNullException(nameof(enabledMethods));
@@ -111,6 +146,11 @@ public sealed class ClientAuthenticator(
     /// type by hand. Answering rather than throwing keeps that a refused request instead of a 500.
     /// </remarks>
     private readonly ClientAssertionAuthenticator? _assertions = assertions;
+
+    /// <summary>
+    /// The federated-credential verifier, or <see langword="null"/> when the capability is off.
+    /// </summary>
+    private readonly FederatedClientAssertionAuthenticator? _federated = federated;
 
     /// <summary>Identify and authenticate the client.</summary>
     public async ValueTask<ClientAuthentication> AuthenticateAsync(
@@ -220,6 +260,37 @@ public sealed class ClientAuthenticator(
         }
 
         var registered = client.TokenEndpointAuthMethod;
+
+        // ───────── federated credentials, before the registered-method checks ─────────
+        //
+        // Before them because a federated credential is not one of the advertised methods, so
+        // "registered for a method this server does not offer" would refuse it for the wrong reason.
+        //
+        // Two ways in, and both are configuration rather than anything the client sent. A client
+        // registered for federation only goes nowhere else, so a secret or a self-signed assertion
+        // from it is refused there. A client registered for something else, with an issuer trusted
+        // for it, goes there only when it presents an assertion whose `iss` is not itself - an
+        // assertion it signed as itself is private_key_jwt's, and stays so.
+        if (registered is ClientAuthMethod.FederatedClientAssertion)
+        {
+            return _federated is not null
+                ? await _federated.AuthenticateAsync(client, context, cancellationToken)
+                : new ClientAuthentication.Failed(
+                    Rejection.Of(
+                        ReasonCode.FederatedCredentialsDisabled,
+                        OAuthErrorCode.InvalidClient,
+                        "Client authentication failed.",
+                        $"client_id={clientId.Value}; registered for federated credentials, which are off"),
+                    basic);
+        }
+
+        if (hasAssertion
+            && _federated is not null
+            && _federated.Trusts(client.ClientId)
+            && FederatedClientAssertionAuthenticator.NamesAnotherIssuer(context.Parameters, client.ClientId))
+        {
+            return await _federated.AuthenticateAsync(client, context, cancellationToken);
+        }
 
         if (!_enabled.Contains(registered))
         {

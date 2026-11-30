@@ -100,6 +100,11 @@ public sealed partial class MetadataHonestyTests : IAsyncLifetime
 
                     services.AddScoped<IUserSession>(_ => new TestUserSession(null));
 
+                    // Consulted only by the two assertion-based methods, and required at map time by
+                    // either one. Registered for every host here so that turning one on is a change
+                    // to the options and nothing else - which is what an operator changes.
+                    services.AddSingleton<IClientAssertionReplayStore>(new InMemoryClientAssertionReplayStore());
+
                     // Required at Map time even though nothing here serves /login: local passwords
                     // are the only authentication this server has, so RequiredAtMapTime lists
                     // IUserStore and IPasswordHasher unconditionally. The shipped implementations,
@@ -268,6 +273,76 @@ public sealed partial class MetadataHonestyTests : IAsyncLifetime
                 + "A client that reads the document and uses it is refused by a server that "
                 + "invited it.");
         }
+    }
+
+    /// <summary>
+    /// Federated client credentials, switched on, change nothing the document says - and in
+    /// particular do not make it claim <c>private_key_jwt</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>This is N-06 for a capability with no registered metadata value.</b> A federated
+    /// credential travels as an RFC 7523 client assertion, so the tempting advertisement is
+    /// <c>private_key_jwt</c> and its signing algorithms - and that would tell every CIMD client that
+    /// declares <c>private_key_jwt</c> it can authenticate with its own key, on a server that will
+    /// refuse it with <c>ClientAuthMethodNotOffered</c>. Nothing else says "federated credentials
+    /// accepted" in a form a client acts on, and none is needed: a client cannot discover its way
+    /// into federation, because the trust is configured for it in advance.
+    /// </para>
+    /// <para>
+    /// So the honest document is the same document, byte for byte, and both hosts here advertise
+    /// <c>client_credentials</c> so that the only difference between them is the switch. The sweep
+    /// and the grant probe then run against the switched-on host as well, because a capability that
+    /// changes nothing in the document can still add a route the document does not know about.
+    /// </para>
+    /// </remarks>
+    [Fact]
+    public async Task Federated_client_credentials_change_nothing_the_document_advertises()
+    {
+        static void Grant(AuthorizationServerOptions o) => o.GrantTypesSupported.Add("client_credentials");
+
+        using var off = await StartAsync(Grant);
+        using var on = await StartAsync(o =>
+        {
+            Grant(o);
+            o.FederatedClientCredentials.Enabled = true;
+
+            var trust = new FederatedClientTrust { ClientId = "ci-deployer" };
+            var issuer = new TrustedIssuer { Issuer = "https://issuer.example.com", JwksUri = "https://issuer.example.com/jwks" };
+            issuer.RequiredClaims["sub"] = "repo:example/app:ref:refs/heads/main";
+            trust.Issuers.Add(issuer);
+            o.FederatedClientCredentials.Clients.Add(trust);
+        });
+
+        var offClient = off.GetTestClient();
+        var onClient = on.GetTestClient();
+
+        foreach (var path in new[] { "/.well-known/oauth-authorization-server", "/.well-known/openid-configuration" })
+        {
+            var withoutFederation = await offClient.GetStringAsync(path);
+            var withFederation = await onClient.GetStringAsync(path);
+
+            Assert.Equal(withoutFederation, withFederation);
+
+            using var document = JsonDocument.Parse(withFederation);
+            var methods = document.RootElement.GetProperty("token_endpoint_auth_methods_supported")
+                .EnumerateArray().Select(m => m.GetString()).ToList();
+
+            Assert.DoesNotContain("private_key_jwt", methods);
+            Assert.False(document.RootElement.TryGetProperty("token_endpoint_auth_signing_alg_values_supported", out _));
+        }
+
+        var (_, unrouted) = await SweepAsync(onClient);
+        Assert.Empty(unrouted);
+
+        using var attempt = await onClient.PostAsync("/token", new FormUrlEncodedContent(
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["grant_type"] = "client_credentials" }));
+        using var body = JsonDocument.Parse(await attempt.Content.ReadAsStringAsync());
+
+        Assert.NotEqual("unsupported_grant_type", body.RootElement.GetProperty("error").GetString());
+
+        await off.StopAsync();
+        await on.StopAsync();
     }
 
     /// <summary>

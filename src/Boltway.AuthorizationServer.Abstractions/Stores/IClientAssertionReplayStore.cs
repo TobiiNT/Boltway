@@ -22,13 +22,15 @@ namespace Boltway.AuthorizationServer.Abstractions.Stores;
 /// <c>"1"</c> - lock every other client out of that value permanently.
 /// </para>
 /// <para>
-/// <b>Why this store exists at all, stated plainly, because the honest answer is narrower than it
-/// looks.</b> A replayed assertion authenticates the client a second time; it does not by itself get
-/// anybody a token, because the token endpoint still needs an authorization code bound to that
-/// client and its PKCE verifier, or a live refresh token. So what this closes is the window in which
-/// a captured assertion is a reusable client credential rather than a single-use one - worth having,
-/// and not the only thing standing between an attacker and a token. RFC 7523 §3 states it as a MAY
-/// for the same reason.
+/// <b>Why this store exists at all, and where it is the only guard.</b> A replayed assertion
+/// authenticates the client a second time. For the code and refresh grants that does not by itself
+/// get anybody a token - the endpoint still needs an authorization code bound to that client and its
+/// PKCE verifier, or a live refresh token - so there it closes the window in which a captured
+/// assertion is a reusable credential, and RFC 7523 §3 states it as a MAY. <b>For
+/// <c>client_credentials</c> it is the whole of it</b>: authenticating is the grant, so a replayed
+/// assertion, and above all a replayed federated credential, is an access token. This said
+/// otherwise until federated client credentials made the case unmissable; it was already false for a
+/// <c>private_key_jwt</c> service account.
 /// </para>
 /// <para>
 /// <b>Rows are deleted, not retained.</b> Unlike a redeemed authorization code - kept so that a
@@ -43,7 +45,13 @@ public interface IClientAssertionReplayStore
     /// <summary>
     /// Record this assertion as used, if it has not been used before.
     /// </summary>
-    /// <param name="clientId">The client the assertion authenticates - its <c>iss</c> and <c>sub</c>.</param>
+    /// <param name="clientId">
+    /// The namespace the <c>jti</c> is unique in, which is the assertion's issuer. For
+    /// <c>private_key_jwt</c> that is the client, its <c>iss</c> and <c>sub</c>. For a federated
+    /// credential it is a value derived from the external issuer that no request <c>client_id</c> can
+    /// equal, so one token is single-use whichever client presents it. An implementation stores it
+    /// verbatim and compares it ordinally either way; it is a key, not a client to resolve.
+    /// </param>
     /// <param name="jwtId">The assertion's <c>jti</c>, verbatim.</param>
     /// <param name="expiresAt">
     /// The assertion's <c>exp</c>. The row need not outlive it: after that instant the validator
