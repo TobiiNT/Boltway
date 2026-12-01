@@ -783,6 +783,242 @@ public sealed class ServiceAccountEndToEndTests
         Assert.Equal("invalid_target", body.GetProperty("error").GetString());
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // changing what it may do, without issuing it again
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private static Task<HttpResponseMessage> SetScopesAsync(FlowFixture server, params string[] scopes) =>
+        server.Client.PatchAsJsonAsync(
+            $"/admin/users/{Handle}/service-account", new PatchServiceAccountRequest { Scopes = scopes });
+
+    private static TestResourceRegistry Docs() =>
+        new TestResourceRegistry().Add(Build.Resource, "docs:read docs:write");
+
+    /// <summary>
+    /// Changing the scopes keeps the client id and the key it authenticates with.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>The only way to change a service account's scopes used to be to issue it again.</b>
+    /// <c>POST</c> a second time stores the scopes in the body and mints a new credential, so
+    /// granting a running service one more scope meant redeploying it with a new value - and from
+    /// the console, where the rotate button re-sends the scopes it found, it meant deleting the
+    /// service account and creating it over.
+    /// </para>
+    /// <para>
+    /// The same key before and after is the assertion. A token request with the value issued at
+    /// creation succeeds after the change and carries the new scopes, which is only true if the
+    /// stored digest was left alone.
+    /// </para>
+    /// </remarks>
+    [Fact]
+    public async Task Changing_the_scopes_keeps_the_id_and_the_key()
+    {
+        await using var server = await StartAsync(registry: Docs());
+        await CreateAccountAsync(server);
+
+        var (clientId, issued) = await CreateServiceAccountAsync(server, "docs:read");
+
+        using (var before = await TokenAsync(server, clientId, issued))
+        {
+            await ShouldBeAsync(before, HttpStatusCode.OK);
+
+            var was = await before.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("docs:read", was.GetProperty("scope").GetString());
+        }
+
+        using var changed = await SetScopesAsync(server, "docs:read", "docs:write");
+
+        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+
+        using var after = await TokenAsync(server, clientId, issued);
+
+        await ShouldBeAsync(after, HttpStatusCode.OK);
+
+        var body = await after.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("docs:read docs:write", body.GetProperty("scope").GetString());
+
+        // And the account it reports is the one that was there: same id, new scopes.
+        var read = await server.Client.GetFromJsonAsync<JsonElement>($"/admin/users/{Handle}/service-account");
+
+        Assert.Equal(clientId, read.GetProperty("client_id").GetString());
+        Assert.Equal(
+            ["docs:read", "docs:write"],
+            read.GetProperty("scopes").EnumerateArray().Select(s => s.GetString()!).ToArray());
+    }
+
+    /// <summary>
+    /// Narrowing takes a scope away from the next token.
+    /// </summary>
+    /// <remarks>
+    /// The control for the test above. A change that only ever added would pass that one, and the
+    /// reason an operator opens this form is as often to take something back as to grant it.
+    /// </remarks>
+    [Fact]
+    public async Task Narrowing_the_scopes_narrows_the_next_token()
+    {
+        await using var server = await StartAsync(registry: Docs());
+        await CreateAccountAsync(server);
+
+        var (clientId, issued) = await CreateServiceAccountAsync(server, "docs:read", "docs:write");
+
+        using var changed = await SetScopesAsync(server, "docs:read");
+
+        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+
+        using var after = await TokenAsync(server, clientId, issued);
+
+        await ShouldBeAsync(after, HttpStatusCode.OK);
+
+        var body = await after.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("docs:read", body.GetProperty("scope").GetString());
+    }
+
+    /// <summary>
+    /// The audience follows the scopes, to the resource they name now and away from the one they
+    /// named before.
+    /// </summary>
+    /// <remarks>
+    /// The stale-audience defect documented above on the recreate path, asked of this path: the
+    /// grant row is written on first use and keyed by (client, owner), both of which a scope
+    /// change keeps. A token is requested before the change on purpose, because that is what
+    /// writes the row.
+    /// </remarks>
+    [Fact]
+    public async Task Changing_the_scopes_moves_the_audience_with_them()
+    {
+        await using var server = await StartAsync(registry: new TestResourceRegistry()
+            .Add(Build.Resource, "docs:read docs:write")
+            .Add(Build.OtherResource, "users:read users:write"));
+
+        await CreateAccountAsync(server);
+
+        var (clientId, issued) = await CreateServiceAccountAsync(server, "users:read", "users:write");
+
+        using (var first = await TokenAsync(server, clientId, issued, ("resource", Build.OtherResource)))
+        {
+            await ShouldBeAsync(first, HttpStatusCode.OK);
+        }
+
+        using var changed = await SetScopesAsync(server, "docs:read", "docs:write");
+
+        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+
+        using var token = await TokenAsync(server, clientId, issued, ("resource", Build.Resource));
+
+        await ShouldBeAsync(token, HttpStatusCode.OK);
+
+        using var stale = await TokenAsync(server, clientId, issued, ("resource", Build.OtherResource));
+
+        await ShouldBeAsync(stale, HttpStatusCode.BadRequest);
+    }
+
+    /// <summary>
+    /// An empty scope set is refused, and the scopes it held are still the ones it holds.
+    /// </summary>
+    /// <remarks>
+    /// The same refusal creation makes and for the same reason: the grant refuses an empty set at
+    /// the token endpoint, so storing one would turn a working credential into one that can never
+    /// obtain a token. The second half is the part worth asserting - a refusal that had already
+    /// written is the shape this file's patch endpoint once had for roles.
+    /// </remarks>
+    [Fact]
+    public async Task Changing_to_no_scopes_is_refused_and_changes_nothing()
+    {
+        await using var server = await StartAsync(registry: Docs());
+        await CreateAccountAsync(server);
+
+        var (clientId, issued) = await CreateServiceAccountAsync(server, "docs:read");
+
+        using var refused = await SetScopesAsync(server);
+
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+
+        using var after = await TokenAsync(server, clientId, issued);
+
+        await ShouldBeAsync(after, HttpStatusCode.OK);
+
+        var body = await after.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("docs:read", body.GetProperty("scope").GetString());
+    }
+
+    /// <summary>There has to be a service account to change.</summary>
+    /// <remarks>
+    /// <c>404</c>, and nothing is created: a scope change that conjured a credential would be a
+    /// way to mint one whose value nobody was ever shown.
+    /// </remarks>
+    [Fact]
+    public async Task Changing_the_scopes_of_an_account_with_no_service_account_is_not_found()
+    {
+        await using var server = await StartAsync(registry: Docs());
+        await CreateAccountAsync(server);
+
+        using var missing = await SetScopesAsync(server, "docs:read");
+
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+
+        // Read as text rather than as JSON. The endpoint answers 200 for an account that holds
+        // none, and what its body is - the literal `null`, or nothing at all - is a serializer
+        // detail this test must not turn into a contract. What it must not be is a client.
+        using var read = await server.Client.GetAsync($"/admin/users/{Handle}/service-account");
+
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        Assert.DoesNotContain("client_id", await read.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A disabled service account stays disabled through a scope change.
+    /// </summary>
+    /// <remarks>
+    /// The change re-stores the client, and a re-store that forgot the switch would turn a
+    /// credential somebody had stopped back on as a side effect of editing it.
+    /// </remarks>
+    [Fact]
+    public async Task Changing_the_scopes_does_not_turn_a_disabled_service_account_back_on()
+    {
+        await using var server = await StartAsync(registry: Docs());
+        await CreateAccountAsync(server);
+
+        var (clientId, issued) = await CreateServiceAccountAsync(server, "docs:read");
+
+        await server.Client.PatchAsJsonAsync(
+            $"/admin/users/{Handle}/service-account", new PatchServiceAccountRequest(Enabled: false));
+
+        using var changed = await SetScopesAsync(server, "docs:read", "docs:write");
+
+        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+
+        using (var stillOff = await TokenAsync(server, clientId, issued))
+        {
+            Assert.NotEqual(HttpStatusCode.OK, stillOff.StatusCode);
+        }
+
+        // And it comes back on with the new scopes, so the change was not lost while it was off.
+        await server.Client.PatchAsJsonAsync(
+            $"/admin/users/{Handle}/service-account", new PatchServiceAccountRequest(Enabled: true));
+
+        using var on = await TokenAsync(server, clientId, issued);
+
+        await ShouldBeAsync(on, HttpStatusCode.OK);
+
+        var body = await on.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("docs:read docs:write", body.GetProperty("scope").GetString());
+    }
+
+    /// <summary>A body that names neither field is refused, as it always was.</summary>
+    [Fact]
+    public async Task A_patch_that_names_nothing_is_refused()
+    {
+        await using var server = await StartAsync(registry: Docs());
+        await CreateAccountAsync(server);
+        await CreateServiceAccountAsync(server, "docs:read");
+
+        using var empty = await server.Client.PatchAsJsonAsync(
+            $"/admin/users/{Handle}/service-account", new PatchServiceAccountRequest());
+
+        Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
+    }
+
     /// <summary>
     /// A service account never reaches <c>/authorize</c>, whatever it sends.
     /// </summary>

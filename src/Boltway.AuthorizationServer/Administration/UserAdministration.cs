@@ -1109,8 +1109,13 @@ public sealed class UserAdministration(
     /// <para>
     /// <b>Calling it again rotates the secret rather than refusing.</b> The plaintext exists once,
     /// so "I lost it" has to have an answer, and the honest one is a new secret rather than an
-    /// escrowed copy. The client id, the owner and the scopes are unchanged; only the credential
-    /// moves, and the audit line says <c>client.rotate</c> so the two are not one event in the log.
+    /// escrowed copy. The client id and the owner are unchanged, and the audit line says
+    /// <c>client.rotate</c> so the two are not one event in the log. <b>The scopes are whatever
+    /// this call names</b>: a caller that means only to rotate sends the ones the client already
+    /// holds, and one that means only to change them uses
+    /// <see cref="SetServiceAccountScopesAsync"/>, which leaves the credential alone. This
+    /// sentence used to say the scopes were unchanged, which was true of no caller that sent
+    /// different ones.
     /// </para>
     /// <para>
     /// <b>The owner's roles are the ceiling on what the token can do.</b> Nothing here checks it,
@@ -1236,6 +1241,93 @@ public sealed class UserAdministration(
         await RecordAsync(actor, action, realm, account!.Subject, handle,
             AdminAuditOutcome.Succeeded, $"client_id={client.ClientId.Value}", cancellationToken)
             .ConfigureAwait(false);
+
+        return new ServiceAccountResult(AdministrationStatus.Ok, client.ClientId.Value);
+    }
+
+    /// <summary>
+    /// Change what an account's service account may ask for, without issuing it again.
+    /// </summary>
+    /// <param name="actor">Who is doing this.</param>
+    /// <param name="realm">Which directory.</param>
+    /// <param name="handle">Whose service account.</param>
+    /// <param name="scopes">The whole new set, replacing the one it holds.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <remarks>
+    /// <para>
+    /// <b>The client id and the secret are untouched, and that is the point of it.</b> The only
+    /// way to change a service account's scopes used to be
+    /// <see cref="CreateServiceAccountAsync"/> a second time, which stores the scopes it is
+    /// handed and mints a new secret - so giving a running service one more scope meant
+    /// reconfiguring it with a new credential, for a change that was not about the credential.
+    /// </para>
+    /// <para>
+    /// The client is stored again with a <see langword="null"/> digest, which
+    /// <see cref="IClientStore.StoreAsync"/> defines as "unchanged" on a client that exists. Its
+    /// enabled flag rides on the record that was read, so a service account somebody stopped is
+    /// still stopped afterwards.
+    /// </para>
+    /// <para>
+    /// <b>Not revocation, in either direction.</b> A token already issued carries the scopes it
+    /// was issued with until it expires, so narrowing takes effect one access-token lifetime
+    /// later at most, and widening takes effect at the next token request. The owner's roles are
+    /// still the ceiling, applied by <c>ClientCredentialsGrant</c> at every request: this can
+    /// name a scope the owner may not hold, and the token endpoint will refuse it there.
+    /// </para>
+    /// <para>
+    /// <b>The same refusal creation makes for an empty set</b>, for the same reason, and it is
+    /// thrown before anything is stored.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="scopes"/> is empty or does not parse as a scope set.
+    /// </exception>
+    public async Task<ServiceAccountResult> SetServiceAccountScopesAsync(
+        Actor actor,
+        RealmId realm,
+        string handle,
+        IReadOnlyList<string> scopes,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scopes);
+
+        var (account, client) = await FindServiceAccountAsync(realm, handle, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (client is null)
+        {
+            await RecordAsync(actor, "client.scopes", realm, account?.Subject, handle,
+                AdminAuditOutcome.Refused, "no service account", cancellationToken)
+                .ConfigureAwait(false);
+
+            return new ServiceAccountResult(AdministrationStatus.NoSuchAccount);
+        }
+
+        if (!ScopeSet.TryParse(string.Join(' ', scopes), out var parsed, out var scopeError)
+            || parsed.IsEmpty)
+        {
+            await RecordAsync(actor, "client.scopes", realm, account!.Subject, handle,
+                AdminAuditOutcome.Refused, scopeError ?? "no scopes", cancellationToken)
+                .ConfigureAwait(false);
+
+            throw new ArgumentException(
+                paramName: nameof(scopes),
+                message: "A service account is issued exactly the scopes named here and nothing "
+                    + "widens them, so it needs at least one. To stop it obtaining tokens, disable "
+                    + "it instead. " + (scopeError ?? string.Empty));
+        }
+
+        await Clients.StoreAsync(client with { AllowedScopes = parsed }, secretHash: null, cancellationToken)
+            .ConfigureAwait(false);
+
+        // Both sets, because the question asked of this line afterwards is "what could it do
+        // before", and the previous value is not recoverable from anywhere else once it is
+        // overwritten.
+        await RecordAsync(actor, "client.scopes", realm, account!.Subject, handle,
+            AdminAuditOutcome.Succeeded,
+            $"client_id={client.ClientId.Value} scopes={parsed.ToWireString()} "
+            + $"was={client.AllowedScopes.ToWireString()}",
+            cancellationToken).ConfigureAwait(false);
 
         return new ServiceAccountResult(AdministrationStatus.Ok, client.ClientId.Value);
     }

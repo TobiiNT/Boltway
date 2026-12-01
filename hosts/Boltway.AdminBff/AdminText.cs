@@ -279,6 +279,17 @@ public sealed class AdminText
     /// <summary>What a service account can do, said before it is created.</summary>
     public const string ServiceAccountCeiling = nameof(ServiceAccountCeiling);
 
+    /// <summary>Said under the scope picker of a service account that already exists.</summary>
+    /// <remarks>
+    /// Two clauses and both carry weight. The first is the reason the form exists: the id and the
+    /// secret stay, so nothing has to be redeployed. The second stops "I took that scope away"
+    /// being read as "it cannot use it now" - a token already out keeps what it was issued with.
+    /// </remarks>
+    public const string ServiceAccountScopesKept = nameof(ServiceAccountScopesKept);
+
+    /// <summary>The button that changes an existing service account's scopes.</summary>
+    public const string ServiceAccountScopesApply = nameof(ServiceAccountScopesApply);
+
     /// <summary>The create button.</summary>
     public const string ServiceAccountCreate = nameof(ServiceAccountCreate);
 
@@ -666,6 +677,9 @@ public sealed class AdminText
         [ServiceAccountScopesRequired] =
             "It is issued exactly what is ticked here, so tick at least one.",
         [ServiceAccountCeiling] = "It will be able to do whatever this account's roles allow:",
+        [ServiceAccountScopesKept] = "Changing these keeps the client id and the secret. A token "
+            + "already issued keeps the scopes it was issued with until it expires.",
+        [ServiceAccountScopesApply] = "Change scopes",
         [ServiceAccountCreate] = "Create service account",
         [ServiceAccountSecretOnce] = "Copy the secret now. It is not stored and will not be shown "
             + "again; creating the service account again replaces it.",
