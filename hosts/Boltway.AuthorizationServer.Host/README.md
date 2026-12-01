@@ -435,6 +435,16 @@ it goes into an audit trail rather than a mailing list, and it is already what t
 showed the user; an address is a way to reach them, so it is a thing they agree to on the consent
 page.
 
+**`principal_kind: "service"`** goes out for an account an administrator marked a service, on every
+grant - `client_credentials`, a code exchange and a refresh alike - and a person's token leaves it
+out rather than saying `"person"`. It is there so a resource server that creates a local profile the
+first time it sees a subject knows whether it is looking at a process, without keeping its own list
+of client ids. It authorizes nothing: scope decides what the token may do, as for every other token.
+An account is marked with `"kind":"service"` on `POST /admin/users` or `PATCH /admin/users/{handle}`,
+audited as `user.kind`, and nothing else sets it - creating an account's client does not, because
+the account may be a person's own. Accounts that existed before the upgrade read as people until
+they are marked.
+
 None of this can restate a protocol claim. `JwtTokenMinter` refuses `sub`, `aud`, `scope` and the
 rest with an exception rather than a silent skip - which is what keeps the claims seam a
 convenience rather than a way to mint a token for somebody else.

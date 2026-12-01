@@ -12,7 +12,7 @@ namespace Boltway.AuthorizationServer.Administration;
 /// </para>
 /// <para>
 /// <b>These fill an absence; they never add to a choice.</b> A caller who names a role gets exactly
-/// that role - <see cref="UserAdministration.CreateAsync"/> does not union the defaults in, because
+/// that role - <c>UserAdministration.CreateAsync</c> does not union the defaults in, because
 /// an assignment the operator did not make and cannot see in their own request is how an account
 /// ends up holding more than anyone decided it should.
 /// </para>

@@ -119,6 +119,56 @@ public sealed record UserAccount(
     /// </para>
     /// </remarks>
     public RealmId Realm { get; init; } = RealmId.Default;
+
+    /// <summary>
+    /// Whether this account is a person or a service, as an administrator recorded it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>What it is for: telling a resource server what kind of principal to provision.</b> A
+    /// resource server that creates a local profile the first time it sees a subject has to know
+    /// whether that subject is somebody who will sign in to a page or a process that never will,
+    /// and the only alternative to asking this server is a list of client ids kept by hand on the
+    /// resource server's side - a second registry that has to be edited every time a service
+    /// account is created, and is wrong in the interval.
+    /// </para>
+    /// <para>
+    /// <b>It authorizes nothing.</b> Scopes, roles and the owner's entitlement decide what a token
+    /// may do, on every grant, exactly as before; this only describes the subject. A resource server
+    /// that branched an authorization decision on it would have a second authorization path, which
+    /// is what <c>TokenIssuer</c> exists to prevent.
+    /// </para>
+    /// <para>
+    /// <b>On the account, not on the client or the grant.</b> A service account's owner can also be
+    /// reached through <c>/authorize</c> - an operator signing in as it to check what it sees - and a
+    /// token obtained that way is still the service's. A flag read off the grant type would call
+    /// that token a person's.
+    /// </para>
+    /// <para>
+    /// <see cref="AccountKind.Person"/> on every account that existed before this property, and on
+    /// every account nobody marked: the default answers "not recorded as a service", which is all
+    /// it can truthfully say. Stored by <see cref="IUserStore.StoreAsync"/> at creation and changed
+    /// by <see cref="IUserStore.SetKindAsync"/>; an init-only property for the reason
+    /// <see cref="Realm"/> gives.
+    /// </para>
+    /// </remarks>
+    public AccountKind Kind { get; init; } = AccountKind.Person;
+}
+
+/// <summary>What sort of principal an account is. See <see cref="UserAccount.Kind"/>.</summary>
+/// <remarks>
+/// Two values, and the zero value is the one every unmarked account has. Not a free string like a
+/// role: a role's meaning belongs to the resource server, while this one is defined here, because
+/// the claim it produces is read by resource servers that did not agree a vocabulary with each
+/// other.
+/// </remarks>
+public enum AccountKind
+{
+    /// <summary>A person, or an account nobody has marked otherwise.</summary>
+    Person = 0,
+
+    /// <summary>A process acting under its own account: a service account.</summary>
+    Service = 1,
 }
 
 /// <summary>
@@ -397,6 +447,35 @@ public interface IUserStore
     /// </remarks>
     Task<bool> SetEmailAsync(
         SubjectId subject, string? email, bool verified, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Record whether an account is a person or a service. <see langword="false"/> when no such
+    /// account exists.
+    /// </summary>
+    /// <param name="subject">The account.</param>
+    /// <param name="kind">What it is.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <remarks>
+    /// <para>
+    /// A targeted setter, for the reason <see cref="SetRolesAsync"/> gives: a general update would
+    /// write back a credential the caller happened to read.
+    /// </para>
+    /// <para>
+    /// <b>A default implementation that refuses, so a store written before this member still
+    /// compiles.</b> Such a store reads every account as <see cref="AccountKind.Person"/>, which is
+    /// what its accounts were; what it cannot do is record a change, and it says so rather than
+    /// answering <see langword="true"/> for a write that went nowhere. The shipped stores implement
+    /// it, and <c>UserStoreContract</c> holds a replacement to the same behaviour.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="NotSupportedException">
+    /// The store does not implement this member.
+    /// </exception>
+    Task<bool> SetKindAsync(
+        SubjectId subject, AccountKind kind, CancellationToken cancellationToken) =>
+        throw new NotSupportedException(
+            $"{GetType().FullName} does not implement IUserStore.SetKindAsync, so it cannot record "
+            + "whether an account is a person or a service. Every account it holds reads as a person.");
 
     /// <summary>
     /// The accounts in a realm, oldest first, starting after <paramref name="after"/>.

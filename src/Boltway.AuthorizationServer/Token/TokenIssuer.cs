@@ -186,6 +186,16 @@ public sealed class TokenIssuer(
     /// had to tell them apart would be a resource server with two authorization paths, and the
     /// second one is always the one nobody tests.
     /// </para>
+    /// <para>
+    /// <b><c>principal_kind</c> does not change that, and is not a way to tell the grants apart.</b>
+    /// <c>UserAccountClaims</c> writes it for an account an administrator marked a service, from the
+    /// account, on every grant - so a service account signing in through <c>/authorize</c> carries it
+    /// too, and a person's client-credentials token, if an administrator gave a person one, does not.
+    /// It tells a resource server what kind of principal to provision for a subject it has not seen,
+    /// and it authorizes nothing: scope and the owner's entitlement decide what this token may do,
+    /// exactly as they do for every other token. A resource server that branched an authorization
+    /// decision on it would be building the second path this paragraph is about.
+    /// </para>
     /// </remarks>
     public Task<IssuedTokens> IssueForClientCredentialsAsync(
         GrantRecord grant,

@@ -183,16 +183,26 @@ public static class AdminEndpoints
             return Problem(StatusCodes.Status400BadRequest, "invalid_request", "A handle is required.");
         }
 
+        var kind = AccountKind.Person;
+
+        if (body.Kind is not null && !TryParseKind(body.Kind, out kind))
+        {
+            return UnknownKind(body.Kind);
+        }
+
         try
         {
             var created = await Administration(http).CreateAsync(
-                actor, Realm(http), body.Handle, body.Email, body.Role, cancellationToken);
+                actor, Realm(http), body.Handle, body.Email, body.Role, kind, cancellationToken);
 
             // 201 with the password in the body, once. It is never stored in this form and there is
             // no endpoint that can show it again - the caller hands it to a person or loses it.
             return Results.Json(
                 new CreatedUserView(
-                    created.Subject.Value, created.Handle, created.Email, created.Role, created.Password),
+                    created.Subject.Value, created.Handle, created.Email, created.Role, created.Password)
+                {
+                    Kind = KindWire(created.Kind),
+                },
                 statusCode: StatusCodes.Status201Created);
         }
         catch (InvalidOperationException taken)
@@ -241,6 +251,15 @@ public static class AdminEndpoints
                 "invalid_request",
                 "Send `role` or `roles`, not both. They are two ways to set the same thing and there "
                 + "is no correct way to merge them.");
+        }
+
+        // Parsed before any write, for the reason the check above gives: a refusal after `enabled`
+        // had landed would answer 400 for a change that was saved.
+        var kind = AccountKind.Person;
+
+        if (body.Kind is not null && !TryParseKind(body.Kind, out kind))
+        {
+            return UnknownKind(body.Kind);
         }
 
         var service = Administration(http);
@@ -329,6 +348,23 @@ public static class AdminEndpoints
             applied++;
         }
 
+        if (body.Kind is not null)
+        {
+            var result = await service.SetKindAsync(actor, realm, handle, kind, cancellationToken);
+
+            if (result.Status is AdministrationStatus.NoSuchAccount)
+            {
+                return NotFound();
+            }
+
+            if (result.Status is AdministrationStatus.Gone)
+            {
+                return Gone();
+            }
+
+            applied++;
+        }
+
         if (applied == 0)
         {
             // A PATCH that changed nothing is almost always a client sending a field this server does
@@ -336,13 +372,46 @@ public static class AdminEndpoints
             return Problem(
                 StatusCodes.Status400BadRequest,
                 "invalid_request",
-                "No known field was present. Send role, email or enabled.");
+                "No known field was present. Send role, roles, email, enabled or kind.");
         }
 
         var account = await Users(http).FindByUsernameAsync(realm, handle, cancellationToken);
 
         return account is null ? NotFound() : Results.Json(AdminUserView.Of(account));
     }
+
+    /// <summary>An account kind from its wire spelling: <c>person</c> or <c>service</c>, exactly.</summary>
+    /// <remarks>
+    /// Ordinal and exact, and not <see cref="Enum.TryParse{TEnum}(string, bool, out TEnum)"/>, which
+    /// accepts <c>Service</c>, <c>1</c> and <c>" service"</c>. The value ends up in a claim that
+    /// several resource servers compare to a constant, so there is one spelling for each kind and it
+    /// is the one this accepts.
+    /// </remarks>
+    private static bool TryParseKind(string value, out AccountKind kind)
+    {
+        switch (value)
+        {
+            case "person":
+                kind = AccountKind.Person;
+                return true;
+
+            case "service":
+                kind = AccountKind.Service;
+                return true;
+
+            default:
+                kind = AccountKind.Person;
+                return false;
+        }
+    }
+
+    /// <summary>The wire spelling of a kind, the inverse of <see cref="TryParseKind"/>.</summary>
+    internal static string KindWire(AccountKind kind) => kind is AccountKind.Service ? "service" : "person";
+
+    private static IResult UnknownKind(string value) => Problem(
+        StatusCodes.Status400BadRequest,
+        "invalid_request",
+        $"'{value}' is not an account kind. Send \"person\" or \"service\", exactly.");
 
     // ─────────────────────────────────────────────────────────────────────────
     // E-29  POST /admin/users/{handle}/password
@@ -862,7 +931,16 @@ public static class AdminEndpoints
 public sealed record CreateUserRequest(
     [property: JsonPropertyName("handle")] string Handle,
     [property: JsonPropertyName("email")] string? Email = null,
-    [property: JsonPropertyName("role")] string? Role = null);
+    [property: JsonPropertyName("role")] string? Role = null)
+{
+    /// <summary>
+    /// <c>"person"</c> or <c>"service"</c>, exactly, or null for a person. Anything else is refused
+    /// before the account is created.
+    /// </summary>
+    /// <remarks>An init-only property, so the positional constructor of 0.5.x still links.</remarks>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+}
 
 /// <summary>What to create a service account with.</summary>
 /// <param name="Scopes">
@@ -994,7 +1072,16 @@ public sealed record PatchUserRequest(
     [property: JsonPropertyName("roles")] IReadOnlyList<string>? Roles = null,
     [property: JsonPropertyName("email")] string? Email = null,
     [property: JsonPropertyName("email_verified")] bool? EmailVerified = null,
-    [property: JsonPropertyName("enabled")] bool? Enabled = null);
+    [property: JsonPropertyName("enabled")] bool? Enabled = null)
+{
+    /// <summary>
+    /// <c>"person"</c> or <c>"service"</c>, exactly, or null to leave it alone. Anything else is
+    /// refused before any field of the patch is written.
+    /// </summary>
+    /// <remarks>An init-only property, so the positional constructor of 0.5.x still links.</remarks>
+    [JsonPropertyName("kind")]
+    public string? Kind { get; init; }
+}
 
 /// <summary>An account, as the admin API returns it.</summary>
 /// <remarks>
@@ -1020,6 +1107,14 @@ public sealed record AdminUserView(
     [property: JsonPropertyName("disabled_at")] DateTimeOffset? DisabledAt,
     [property: JsonPropertyName("has_password")] bool HasPassword)
 {
+    /// <summary>
+    /// <c>"person"</c> or <c>"service"</c>. Always present here, unlike the token's
+    /// <c>principal_kind</c>, because an operator comparing accounts needs a value on each.
+    /// </summary>
+    /// <remarks>An init-only property, so the positional constructor of 0.5.x still links.</remarks>
+    [JsonPropertyName("kind")]
+    public string Kind { get; init; } = "person";
+
     /// <summary>Project an account for the wire.</summary>
     /// <param name="account">The account.</param>
     public static AdminUserView Of(UserAccount account)
@@ -1034,7 +1129,10 @@ public sealed record AdminUserView(
             account.EmailVerified,
             account.Roles,
             account.DisabledAt,
-            account.PasswordHash is not null);
+            account.PasswordHash is not null)
+        {
+            Kind = AdminEndpoints.KindWire(account.Kind),
+        };
     }
 }
 
@@ -1049,7 +1147,13 @@ public sealed record CreatedUserView(
     [property: JsonPropertyName("handle")] string Handle,
     [property: JsonPropertyName("email")] string? Email,
     [property: JsonPropertyName("role")] string? Role,
-    [property: JsonPropertyName("password")] string Password);
+    [property: JsonPropertyName("password")] string Password)
+{
+    /// <summary><c>"person"</c> or <c>"service"</c>: what it was created as.</summary>
+    /// <remarks>An init-only property, so the positional constructor of 0.5.x still links.</remarks>
+    [JsonPropertyName("kind")]
+    public string Kind { get; init; } = "person";
+}
 
 /// <summary>A reset password, once.</summary>
 /// <param name="Subject">Whose.</param>

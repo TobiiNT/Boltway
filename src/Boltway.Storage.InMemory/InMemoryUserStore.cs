@@ -408,6 +408,11 @@ public sealed class InMemoryUserStore : IUserStore
         Task.FromResult(Update(subject, account => account with { Email = email, EmailVerified = verified }));
 
     /// <inheritdoc />
+    public Task<bool> SetKindAsync(
+        SubjectId subject, AccountKind kind, CancellationToken cancellationToken) =>
+        Task.FromResult(Update(subject, account => account with { Kind = kind }));
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<UserAccount>> ListAsync(
         RealmId realm, SubjectId? after, int limit, CancellationToken cancellationToken)
     {

@@ -51,7 +51,11 @@ public sealed class SubjectClaimsTests
     /// file rather than the wiring, and the wiring is what was missing.
     /// </remarks>
     private static Task<FlowFixture> ServerNamingTheAccountAsync(
-        string? email = Address, bool emailVerified = true, bool withAccount = true, string? role = null)
+        string? email = Address,
+        bool emailVerified = true,
+        bool withAccount = true,
+        string? role = null,
+        AccountKind kind = AccountKind.Person)
     {
         var roles = new InMemoryRoleStore();
         var users = new InMemoryUserStore(roles);
@@ -59,7 +63,7 @@ public sealed class SubjectClaimsTests
         if (withAccount)
         {
             users.StoreAsync(
-                new UserAccount(SignedIn, Handle, email, emailVerified, PasswordHash: null),
+                new UserAccount(SignedIn, Handle, email, emailVerified, PasswordHash: null) { Kind = kind },
                 CancellationToken.None).GetAwaiter().GetResult();
 
             if (role is { Length: > 0 })
@@ -336,6 +340,51 @@ public sealed class SubjectClaimsTests
     // ─────────────────────────────────────────────────────────────────────────
     // The two issuing paths agree
     // ─────────────────────────────────────────────────────────────────────────
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // The token says what kind of principal it is
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// An account marked a service says so in its token, through a browser sign-in too.
+    /// </summary>
+    /// <remarks>
+    /// The authorization-code half; <c>ServiceAccountEndToEndTests</c> holds the
+    /// <c>client_credentials</c> half. The kind belongs to the account, so an operator signing in as
+    /// a service account to see what it sees gets a token a resource server still provisions as a
+    /// service - and a refresh keeps saying so, because the mapper runs inside <c>MintAsync</c>.
+    /// </remarks>
+    [Fact]
+    public async Task A_service_account_says_so_on_every_token_a_browser_obtains()
+    {
+        await using var fixture = await ServerNamingTheAccountAsync(kind: AccountKind.Service);
+
+        var first = await ExchangeAsync(fixture, await CodeAsync(fixture, "mcp:tools offline_access"));
+        var refreshed = await RefreshAsync(fixture, await RefreshTokenAsync(first));
+
+        Assert.Equal("service", Claim(await PayloadAsync(first), "principal_kind"));
+        Assert.Equal("service", Claim(await PayloadAsync(refreshed), "principal_kind"));
+    }
+
+    /// <summary>A person's token carries no <c>principal_kind</c> at all.</summary>
+    /// <remarks>
+    /// The control, and a decision: absent rather than <c>"person"</c>. Every account that existed
+    /// before the kind did reads as a person, including service accounts nobody has marked yet, so a
+    /// <c>"person"</c> claim would be this server asserting something it was never told. Absent says
+    /// "not recorded as a service", which is true of all of them.
+    /// </remarks>
+    [Fact]
+    public async Task A_person_carries_no_principal_kind()
+    {
+        await using var fixture = await ServerNamingTheAccountAsync();
+
+        var payload = await PayloadAsync(await ExchangeAsync(fixture, await CodeAsync(fixture, "mcp:tools")));
+
+        Assert.False(payload.TryGetProperty("principal_kind", out _));
+
+        // The mapper ran, so this is the claim being absent rather than the mapper.
+        Assert.Equal(Handle, Claim(payload, "preferred_username"));
+    }
 
     /// <summary>
     /// A refreshed token says exactly what the first one said.

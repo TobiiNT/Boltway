@@ -11,9 +11,11 @@ using Boltway.AuthorizationServer.Abstractions.Users;
 using Boltway.AuthorizationServer.Administration;
 using Boltway.AuthorizationServer.Clients;
 using Boltway.AuthorizationServer.Configuration;
+using Boltway.AuthorizationServer.DependencyInjection;
 using Boltway.AuthorizationServer.Endpoints;
 using Boltway.Identity.Passwords;
 using Boltway.Identity.Subjects;
+using Boltway.OAuth.Primitives.Encoding;
 using Boltway.OAuth.Primitives.Ids;
 using Boltway.OAuth.Primitives.Scopes;
 using Boltway.OAuth.Primitives.Secrets;
@@ -70,7 +72,8 @@ public sealed class ServiceAccountEndToEndTests
     private static Task<FlowFixture> StartAsync(
         TestResourceRegistry? registry = null,
         IScopeEntitlementPolicy? policy = null,
-        string ownerRole = "founder")
+        string ownerRole = "founder",
+        bool subjectClaims = false)
     {
         // Per fixture rather than static: two tests running in parallel must not share a directory,
         // and xUnit runs the methods of one class sequentially but its classes concurrently.
@@ -124,6 +127,14 @@ public sealed class ServiceAccountEndToEndTests
                 if (policy is not null)
                 {
                     services.AddSingleton(policy);
+                }
+
+                // Only the tests about what the token says about its subject. The host calls it;
+                // this file's other tests are about the grant and are clearer without the extra
+                // claims.
+                if (subjectClaims)
+                {
+                    services.AddSubjectClaimsFromAccounts();
                 }
             };
 
@@ -312,6 +323,69 @@ public sealed class ServiceAccountEndToEndTests
         // second long-lived secret bought for nothing. It is also what bounds "disabled" below to
         // one access-token lifetime.
         Assert.False(body.TryGetProperty("refresh_token", out _));
+    }
+
+    /// <summary>
+    /// An owner an administrator marked a service says so in every token its client obtains.
+    /// </summary>
+    /// <remarks>
+    /// The <c>client_credentials</c> half of the claim; <c>SubjectClaimsTests</c> holds the browser
+    /// half. Marked through the admin API after the client exists, because that is the order an
+    /// existing deployment takes: its service accounts are already running when it upgrades.
+    /// </remarks>
+    [Fact]
+    public async Task A_service_account_marked_by_an_administrator_says_so_in_its_token()
+    {
+        await using var server = await StartAsync(subjectClaims: true);
+        await CreateAccountAsync(server);
+
+        var (clientId, secret) = await CreateServiceAccountAsync(server);
+
+        var marked = await server.Client.PatchAsJsonAsync(
+            $"/admin/users/{Handle}", new { kind = "service" });
+
+        await ShouldBeAsync(marked, HttpStatusCode.OK);
+
+        using var token = await TokenAsync(server, clientId, secret);
+
+        Assert.Equal("service", (await PayloadAsync(token)).GetProperty("principal_kind").GetString());
+    }
+
+    /// <summary>An owner nobody marked gets no <c>principal_kind</c>, through the same grant.</summary>
+    /// <remarks>
+    /// The control. Creating the client does not mark its owner: the owner may be a person who wants
+    /// a credential acting as themselves, and changing what a person's every token says as a side
+    /// effect of issuing a secret would be a change nobody asked for and nothing audited as such.
+    /// </remarks>
+    [Fact]
+    public async Task Creating_a_client_does_not_mark_its_owner()
+    {
+        await using var server = await StartAsync(subjectClaims: true);
+        await CreateAccountAsync(server);
+
+        var (clientId, secret) = await CreateServiceAccountAsync(server);
+
+        using var token = await TokenAsync(server, clientId, secret);
+
+        var payload = await PayloadAsync(token);
+
+        Assert.False(payload.TryGetProperty("principal_kind", out _));
+
+        // The mapper ran, so this is the claim being absent rather than the mapper.
+        Assert.Equal(Handle, payload.GetProperty("preferred_username").GetString());
+    }
+
+    /// <summary>The access token's payload, decoded rather than validated.</summary>
+    private static async Task<JsonElement> PayloadAsync(HttpResponseMessage response)
+    {
+        await ShouldBeAsync(response, HttpStatusCode.OK);
+
+        var wire = (await response.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("access_token").GetString()!;
+
+        Assert.True(Base64Url.TryDecode(wire.Split('.')[1], out var payload), "The token's payload is not base64url.");
+
+        return JsonDocument.Parse(payload).RootElement.Clone();
     }
 
     /// <summary>The scopes ticked on the form are the scopes in the token, and only those.</summary>
