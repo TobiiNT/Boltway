@@ -270,7 +270,7 @@ public readonly struct RequestedResource : IEquatable<RequestedResource>
 {
     private RequestedResource(string value) => Value = value;
 
-    /// <summary>The raw request value.</summary>
+    /// <summary>The request value as written, less a lone root slash (see <see cref="TryParse"/>).</summary>
     public string Value { get; }
 
     /// <summary>Parse a <c>resource</c> parameter. Shape only - says nothing about registration.</summary>
@@ -288,8 +288,32 @@ public readonly struct RequestedResource : IEquatable<RequestedResource>
             return false;
         }
 
-        resource = new RequestedResource(raw);
+        resource = new RequestedResource(WithoutLoneRootSlash(raw));
         return true;
+    }
+
+    /// <summary>
+    /// <c>https://host/</c> becomes <c>https://host</c>; nothing else changes.
+    /// </summary>
+    /// <remarks>
+    /// RFC 3986 §6.2.3: for http and https an empty path and <c>/</c> name the same resource. A
+    /// registration is refused with the slash (<see cref="ResourceIdentifier.TryRegister"/>), so a
+    /// client that sends it for an origin-only resource would otherwise never match - a client was
+    /// observed doing exactly that, and every sign-in from it ended in <c>invalid_target</c>. Only the
+    /// lone root slash: <c>/mcp/</c> and <c>/mcp</c> are different resources by the same RFC, and a
+    /// query or a second slash is compared as written. Raw-string surgery, never <see cref="Uri"/>
+    /// output (N-03).
+    /// </remarks>
+    private static string WithoutLoneRootSlash(string raw)
+    {
+        var schemeEnd = raw.IndexOf("://", StringComparison.Ordinal);
+        if (schemeEnd < 0)
+        {
+            return raw;
+        }
+
+        var pathStart = raw.IndexOfAny(['/', '?'], schemeEnd + 3);
+        return pathStart == raw.Length - 1 && raw[pathStart] == '/' ? raw[..pathStart] : raw;
     }
 
     /// <inheritdoc />

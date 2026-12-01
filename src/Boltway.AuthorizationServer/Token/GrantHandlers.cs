@@ -747,9 +747,16 @@ public static class ResourceNarrowing
             return await ResolveOneAsync(permitted[0], client, registry, cancellationToken);
         }
 
+        // Parsed first so the comparison sees what /authorize saw: a lone root slash is the origin
+        // (RFC 3986 §6.2.3; see RequestedResource.TryParse), and a client that sent it there sends it
+        // here too.
+        var asked = RequestedResource.TryParse(requested[0], out var parsedRequest)
+            ? parsedRequest.Value
+            : requested[0];
+
         // Never widen. The requested value has to be in the set the user consented to, compared
         // ordinally against the canonical strings stored at consent time.
-        if (!permitted.Contains(requested[0], StringComparer.Ordinal))
+        if (!permitted.Contains(asked, StringComparer.Ordinal))
         {
             return Failed(
                 ReasonCode.ResourceUnavailable,
@@ -757,7 +764,7 @@ public static class ResourceNarrowing
                 $"requested={requested[0]}; grant covers {string.Join(' ', permitted)}");
         }
 
-        return await ResolveOneAsync(requested[0], client, registry, cancellationToken);
+        return await ResolveOneAsync(asked, client, registry, cancellationToken);
     }
 
     private static async ValueTask<NarrowedResource> ResolveOneAsync(
