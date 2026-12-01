@@ -624,6 +624,133 @@ public sealed class AdminSurfaceTests
     }
 
     /// <summary>
+    /// An administrator marks an account a service, it reads back as one, and the audit log says so.
+    /// </summary>
+    /// <remarks>
+    /// The kind is what a resource server provisions on, so who changed it and when is the question
+    /// an incident review asks first. Unmarked accounts read <c>"person"</c> on this surface, where an
+    /// operator needs a value to compare; only the token leaves it out.
+    /// </remarks>
+    [Fact]
+    public async Task An_account_is_marked_a_service_and_the_change_is_audited()
+    {
+        await using var fixture = await StartAsync();
+
+        SignedInAs("Bearer", AdminScopes.Read + " " + AdminScopes.Write);
+
+        await fixture.Client.PostAsJsonAsync(
+            new Uri("/admin/users", UriKind.Relative), new { handle = Handle });
+
+        var before = await fixture.Client.GetFromJsonAsync<JsonElement>(
+            new Uri("/admin/users/" + Handle, UriKind.Relative));
+
+        Assert.Equal("person", before.GetProperty("kind").GetString());
+
+        var patched = await fixture.Client.PatchAsJsonAsync(
+            new Uri("/admin/users/" + Handle, UriKind.Relative), new { kind = "service" });
+
+        Assert.Equal(HttpStatusCode.OK, patched.StatusCode);
+        Assert.Equal("service", (await patched.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("kind").GetString());
+
+        var entries = await fixture.Client.GetFromJsonAsync<JsonElement>(
+            new Uri("/admin/audit", UriKind.Relative));
+
+        var entry = entries.EnumerateArray().First();
+
+        Assert.Equal("user.kind", entry.GetProperty("action").GetString());
+        Assert.Equal("succeeded", entry.GetProperty("outcome").GetString());
+        Assert.Equal("kind=service", entry.GetProperty("detail").GetString());
+    }
+
+    /// <summary>An account can be created as a service, and creation's audit line says so.</summary>
+    [Fact]
+    public async Task An_account_can_be_created_as_a_service()
+    {
+        await using var fixture = await StartAsync();
+
+        SignedInAs("Bearer", AdminScopes.Read + " " + AdminScopes.Write);
+
+        var created = await fixture.Client.PostAsJsonAsync(
+            new Uri("/admin/users", UriKind.Relative), new { handle = Handle, kind = "service" });
+
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Equal("service", (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("kind").GetString());
+
+        var read = await fixture.Client.GetFromJsonAsync<JsonElement>(
+            new Uri("/admin/users/" + Handle, UriKind.Relative));
+
+        Assert.Equal("service", read.GetProperty("kind").GetString());
+
+        var entries = await fixture.Client.GetFromJsonAsync<JsonElement>(
+            new Uri("/admin/audit", UriKind.Relative));
+
+        var entry = Assert.Single(entries.EnumerateArray());
+
+        Assert.Equal("user.create", entry.GetProperty("action").GetString());
+        Assert.Contains("kind=service", entry.GetProperty("detail").GetString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A kind this server does not define is refused, on creation and on a patch, before any write.
+    /// </summary>
+    /// <remarks>
+    /// Ordinal and exact, like every value a token carries: <c>"Service"</c> is refused rather than
+    /// folded, because a claim value that depended on how an administrator capitalised a form field
+    /// would be two values to every resource server reading it. The patch also carries a change that
+    /// would otherwise land, so "refused" is shown to mean nothing was written.
+    /// </remarks>
+    [Theory]
+    [InlineData("robot")]
+    [InlineData("Service")]
+    [InlineData("")]
+    public async Task A_kind_this_server_does_not_define_is_refused(string kind)
+    {
+        await using var fixture = await StartAsync();
+
+        SignedInAs("Bearer", AdminScopes.Read + " " + AdminScopes.Write);
+
+        var created = await fixture.Client.PostAsJsonAsync(
+            new Uri("/admin/users", UriKind.Relative), new { handle = "other", kind });
+
+        Assert.Equal(HttpStatusCode.BadRequest, created.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await fixture.Client.GetAsync(
+            new Uri("/admin/users/other", UriKind.Relative))).StatusCode);
+
+        await fixture.Client.PostAsJsonAsync(
+            new Uri("/admin/users", UriKind.Relative), new { handle = Handle });
+
+        var patched = await fixture.Client.PatchAsJsonAsync(
+            new Uri("/admin/users/" + Handle, UriKind.Relative), new { kind, enabled = false });
+
+        Assert.Equal(HttpStatusCode.BadRequest, patched.StatusCode);
+
+        var read = await fixture.Client.GetFromJsonAsync<JsonElement>(
+            new Uri("/admin/users/" + Handle, UriKind.Relative));
+
+        Assert.Equal("person", read.GetProperty("kind").GetString());
+        Assert.Equal(JsonValueKind.Null, read.GetProperty("disabled_at").ValueKind);
+    }
+
+    /// <summary>Marking needs the write scope, like every other change to an account.</summary>
+    [Fact]
+    public async Task Marking_an_account_needs_the_write_scope()
+    {
+        await using var fixture = await StartAsync();
+
+        SignedInAs("Bearer", AdminScopes.Write);
+
+        await fixture.Client.PostAsJsonAsync(
+            new Uri("/admin/users", UriKind.Relative), new { handle = Handle });
+
+        SignedInAs("Bearer", AdminScopes.Read);
+
+        var patched = await fixture.Client.PatchAsJsonAsync(
+            new Uri("/admin/users/" + Handle, UriKind.Relative), new { kind = "service" });
+
+        Assert.Equal(HttpStatusCode.Forbidden, patched.StatusCode);
+    }
+
+    /// <summary>
     /// A patch that mentions nothing this server knows is refused, not silently accepted.
     /// </summary>
     /// <remarks>

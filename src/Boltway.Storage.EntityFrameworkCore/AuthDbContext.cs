@@ -170,6 +170,7 @@ public class AuthDbContext(DbContextOptions<AuthDbContext> options) : DbContext(
             entity.Property(e => e.PasswordHash).HasColumnName("password_hash").HasMaxLength(512);
             entity.Property(e => e.DisabledAt).HasColumnName("disabled_at");
             entity.Property(e => e.SessionsValidFrom).HasColumnName("sessions_valid_from");
+            entity.Property(e => e.Kind).HasColumnName("kind");
 
             // Unique, so "two accounts differing only by case" is refused by the database and not
             // only by the check above it. The check still runs, because it produces the

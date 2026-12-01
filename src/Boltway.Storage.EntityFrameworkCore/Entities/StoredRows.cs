@@ -277,6 +277,14 @@ internal sealed class UserRow
     /// <summary>When the account was disabled, in UTC ticks, or null.</summary>
     public long? DisabledAt { get; set; }
 
+    /// <summary>Whether the account is a person (0) or a service (1). See <c>UserAccount.Kind</c>.</summary>
+    /// <remarks>
+    /// An integer like <see cref="UserTokenRow.Purpose"/>, and filled with 0 by the migration that
+    /// added it, so every account that existed before reads as a person - the only thing this
+    /// server can say about an account nobody marked.
+    /// </remarks>
+    public int Kind { get; set; }
+
     /// <summary>
     /// The roles this account holds, as rows in the join table.
     /// </summary>

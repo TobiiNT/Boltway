@@ -65,6 +65,24 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
   expired. Set, each successor keeps its predecessor's expiry. Off by default, because the server
   cannot tell a browser application from a native one and the sentence binds only the first.
 
+- **An account is a person or a service, and a service account's access token says so.**
+  `UserAccount.Kind` (`AccountKind.Person` or `AccountKind.Service`) is set by an administrator
+  only: `"kind": "service"` on `POST /admin/users` (E-27) or `PATCH /admin/users/{handle}` (E-28),
+  audited as `user.kind`, and shown as `kind` on every account the admin API returns. With
+  `AddSubjectClaimsFromAccounts()`, which the host image calls, the access token of an account
+  marked a service carries `principal_kind: "service"` on every grant, `client_credentials` and
+  `authorization_code` and refresh alike, through the same mapper; a person's token leaves the claim
+  out. It tells a resource server what kind of principal to provision for a subject it has not seen,
+  instead of a list of client ids kept on its side, and it authorizes nothing. Creating an account's
+  client does not mark the account, and nothing existing is migrated: every account reads as a
+  person until an administrator marks it. Storage: a `kind` column on `users`, filled with 0 (person)
+  by the `AddUserKind` migration for PostgreSQL and SQLite. New public surface: `AccountKind`,
+  `UserAccount.Kind`, `IUserStore.SetKindAsync` (with a default implementation that throws
+  `NotSupportedException`, so a custom store still compiles; `UserStoreContract` now requires it),
+  `UserAdministration.SetKindAsync`, a `UserAdministration.CreateAsync` overload taking a kind (the
+  six-argument one is kept), `KindChangeResult`, `CreatedAccount.Kind`, and `Kind` on
+  `CreateUserRequest`, `PatchUserRequest`, `AdminUserView` and `CreatedUserView`.
+
 - **`RedirectUriError.QueryHasResponseParameter`.** A redirect URI whose query names `code`,
   `state`, `iss`, `error`, `error_description` or `error_uri` is refused at registration (OAuth
   2.1 -17 §2.3). Stored rows still load.

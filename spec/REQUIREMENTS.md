@@ -787,8 +787,8 @@ registration both read, so a scope is gated and advertised in the same commit or
 |---|---|---|
 | E-25 | `GET /admin/users` — keyset paginated, never `OFFSET` | `users:read` |
 | E-26 | `GET /admin/users/{handle}` | `users:read` |
-| E-27 | `POST /admin/users` — password returned once | `users:write` |
-| E-28 | `PATCH /admin/users/{handle}` — role, email, enabled | `users:write` |
+| E-27 | `POST /admin/users` — password returned once; `kind` `person` or `service` | `users:write` |
+| E-28 | `PATCH /admin/users/{handle}` — role, email, enabled, kind | `users:write` |
 | E-29 | `POST /admin/users/{handle}/password` | `users:write` |
 | E-30 | `DELETE /admin/users/{handle}/sessions` — revokes every grant; returns the count | `users:write` |
 | E-31 | `POST /admin/users/{handle}/anonymise` — tombstone, revoking sessions first | `users:write` |

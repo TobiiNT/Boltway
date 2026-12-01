@@ -6,8 +6,8 @@ using Boltway.OAuth.Primitives.Scopes;
 namespace Boltway.AuthorizationServer.Token;
 
 /// <summary>
-/// Puts the account's handle and role, and its email when the grant covers it, into the access
-/// token.
+/// Puts the account's handle and role, whether it is a service account, and its email when the
+/// grant covers it, into the access token.
 ///
 /// <para>
 /// Registered only when a deployment asks for it. The default remains a token that says
@@ -51,6 +51,20 @@ public sealed class UserAccountClaims(IUserStore users, IRoleStore roles) : IAcc
         {
             ["preferred_username"] = account.Username,
         };
+
+        // What kind of principal this is, for a resource server deciding what to provision for a
+        // subject it has not seen before - UserAccount.Kind says why the account and not the grant.
+        // It authorizes nothing, and TokenIssuer's remarks say why that is the whole design.
+        //
+        // Only for a service. A person's token leaves it out rather than saying "person", because
+        // every account that existed before the kind did reads as a person - including service
+        // accounts nobody has marked yet - and "person" there would be this server asserting what
+        // it was never told. Absent means "not recorded as a service", which is true of all of them.
+        // Not gated on a scope, for the reason the role below gives.
+        if (account.Kind is AccountKind.Service)
+        {
+            claims[PrincipalKindClaim] = ServicePrincipalKind;
+        }
 
         if (account.Email is { Length: > 0 } email && scope.Contains("email"))
         {
@@ -103,6 +117,12 @@ public sealed class UserAccountClaims(IUserStore users, IRoleStore roles) : IAcc
 
         return claims;
     }
+
+    /// <summary>The claim that says what kind of principal the subject is.</summary>
+    private const string PrincipalKindClaim = "principal_kind";
+
+    /// <summary>Its value for an account marked <see cref="AccountKind.Service"/>; the only value it takes.</summary>
+    private const string ServicePrincipalKind = "service";
 
     private static readonly IReadOnlyDictionary<string, object?> Empty =
         new Dictionary<string, object?>(StringComparer.Ordinal);

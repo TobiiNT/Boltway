@@ -96,7 +96,12 @@ public enum AdministrationStatus
 /// forgets it.
 /// </param>
 public sealed record CreatedAccount(
-    SubjectId Subject, string Handle, string? Email, string? Role, string Password);
+    SubjectId Subject, string Handle, string? Email, string? Role, string Password)
+{
+    /// <summary>Whether it was created as a person or a service.</summary>
+    /// <remarks>An init-only property, so the positional constructor of 0.5.x still links.</remarks>
+    public AccountKind Kind { get; init; } = AccountKind.Person;
+}
 
 /// <summary>The outcome of a password reset.</summary>
 /// <param name="Status">Whether it happened.</param>
@@ -134,6 +139,13 @@ public sealed record EnablementResult(
 /// <param name="Verified">Whether it is recorded as proven.</param>
 public sealed record EmailChangeResult(
     AdministrationStatus Status, SubjectId Subject = default, string? Email = null, bool Verified = false);
+
+/// <summary>The outcome of marking an account a person or a service.</summary>
+/// <param name="Status">Whether it happened.</param>
+/// <param name="Subject">Which account, when there was one.</param>
+/// <param name="Kind">What it is now.</param>
+public sealed record KindChangeResult(
+    AdministrationStatus Status, SubjectId Subject = default, AccountKind Kind = AccountKind.Person);
 
 /// <summary>The outcome of a role change.</summary>
 /// <param name="Status">Whether it happened.</param>
@@ -311,12 +323,35 @@ public sealed class UserAdministration(
     /// assignment when a default names a role the realm does not define, which is the misconfigured
     /// deployment the host's <c>migrate</c> verb exists to catch first.
     /// </exception>
+    public Task<CreatedAccount> CreateAsync(
+        Actor actor,
+        RealmId realm,
+        string handle,
+        string? email,
+        string? role,
+        CancellationToken cancellationToken) =>
+        CreateAsync(actor, realm, handle, email, role, AccountKind.Person, cancellationToken);
+
+    /// <summary>Create an account of a given kind and return its password once.</summary>
+    /// <param name="actor">Who is asking.</param>
+    /// <param name="realm">Which directory.</param>
+    /// <param name="handle">What they will type at the login page.</param>
+    /// <param name="email">Their address, or <see langword="null"/>.</param>
+    /// <param name="role">As on the overload without a kind.</param>
+    /// <param name="kind">
+    /// Whether it is a person or a service. Set here rather than marked a moment later, so a service
+    /// account is never a person in between - and its first token, minted perhaps before anybody
+    /// remembers the second call, says what it is.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <exception cref="InvalidOperationException">As on the overload without a kind.</exception>
     public async Task<CreatedAccount> CreateAsync(
         Actor actor,
         RealmId realm,
         string handle,
         string? email,
         string? role,
+        AccountKind kind,
         CancellationToken cancellationToken)
     {
         // Optional on the constructor and demanded here, because only this method needs it. The
@@ -339,6 +374,7 @@ public sealed class UserAdministration(
             new UserAccount(subject, handle, email, EmailVerified: false, hasher.Hash(password))
             {
                 Realm = realm.OrDefault,
+                Kind = kind,
             },
             cancellationToken).ConfigureAwait(false);
 
@@ -364,13 +400,21 @@ public sealed class UserAdministration(
         // everywhere a person reads them.
         var claimed = assigned.Count > 0 ? string.Join(' ', assigned) : null;
 
+        // The kind only when it is a service, so the creation line of every person reads as it
+        // always has, and a service account's says so on the line an incident review reads first.
+        string?[] details =
+        [
+            claimed is null ? null : "role=" + claimed + (named ? string.Empty : " (defaulted)"),
+            kind is AccountKind.Service ? KindDetail(kind) : null,
+        ];
+
+        var detail = string.Join(' ', details.OfType<string>());
+
         await RecordAsync(actor, "user.create", realm, subject, handle, AdminAuditOutcome.Succeeded,
-            claimed is null
-                ? null
-                : "role=" + claimed + (named ? string.Empty : " (defaulted)"),
+            detail.Length > 0 ? detail : null,
             cancellationToken).ConfigureAwait(false);
 
-        return new CreatedAccount(subject, handle, email, claimed, password);
+        return new CreatedAccount(subject, handle, email, claimed, password) { Kind = kind };
     }
 
     /// <summary>Generate a new password for an existing account.</summary>
@@ -709,6 +753,60 @@ public sealed class UserAdministration(
         return applied
             ? new EmailChangeResult(AdministrationStatus.Ok, account.Subject, email, isVerified)
             : new EmailChangeResult(AdministrationStatus.Gone, account.Subject);
+    }
+
+    /// <summary>Mark an account a person or a service.</summary>
+    /// <param name="actor">Who is asking.</param>
+    /// <param name="realm">Which directory.</param>
+    /// <param name="handle">Whose account.</param>
+    /// <param name="kind">What it is.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <remarks>
+    /// <para>
+    /// <b>The only way to change it, and it is an administrator's.</b> The kind decides what every
+    /// resource server provisions for this subject, so an account cannot choose its own: no
+    /// self-service route and no sign-in path reaches this method. It is audited for the reason a
+    /// role change is.
+    /// </para>
+    /// <para>
+    /// <b>Creating a service account's client does not call this.</b> A client may act as a
+    /// person's own account - a credential for their own scripts - and changing what every token of
+    /// a person says as a side effect of issuing a secret would be a change nobody asked for.
+    /// </para>
+    /// <para>
+    /// Tokens already issued keep what they said until they expire, as with a role.
+    /// </para>
+    /// </remarks>
+    public async Task<KindChangeResult> SetKindAsync(
+        Actor actor,
+        RealmId realm,
+        string handle,
+        AccountKind kind,
+        CancellationToken cancellationToken)
+    {
+        var account = await users
+            .FindByUsernameAsync(realm.OrDefault, handle, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (account is null)
+        {
+            await RecordAsync(actor, "user.kind", realm, null, handle,
+                AdminAuditOutcome.Refused, null, cancellationToken).ConfigureAwait(false);
+
+            return new KindChangeResult(AdministrationStatus.NoSuchAccount);
+        }
+
+        var applied = await users
+            .SetKindAsync(account.Subject, kind, cancellationToken)
+            .ConfigureAwait(false);
+
+        await RecordAsync(actor, "user.kind", realm, account.Subject, handle,
+            applied ? AdminAuditOutcome.Succeeded : AdminAuditOutcome.Refused,
+            KindDetail(kind), cancellationToken).ConfigureAwait(false);
+
+        return applied
+            ? new KindChangeResult(AdministrationStatus.Ok, account.Subject, kind)
+            : new KindChangeResult(AdministrationStatus.Gone, account.Subject);
     }
 
     /// <summary>Revoke every grant this account holds. <c>E-30</c>.</summary>
@@ -1311,6 +1409,10 @@ public sealed class UserAdministration(
             "No IRoleStore is registered, so this deployment cannot define or assign roles. "
             + "AddBoltwayInMemoryStorage and AddBoltwayEntityFrameworkStorage both register "
             + "one; a custom storage package has to as well.");
+
+    /// <summary>A kind as one audit detail, in the words the admin API uses.</summary>
+    private static string KindDetail(AccountKind kind) =>
+        "kind=" + (kind is AccountKind.Service ? "service" : "person");
 
     /// <summary>A role as one audit line.</summary>
     private static string Detail(RoleDefinition role) =>
