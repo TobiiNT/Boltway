@@ -159,6 +159,9 @@ public sealed class DefaultAdminLayout : IAdminLayout
             .Append("<a href=\"/roles\"")
             .Append(Current(current, "/roles")).Append('>')
             .Append(_text[AdminText.NavRoles]).Append("</a>")
+            .Append("<a href=\"/service-accounts\"")
+            .Append(Current(current, "/service-accounts")).Append('>')
+            .Append(_text[AdminText.NavServiceAccounts]).Append("</a>")
             .Append("<a href=\"/audit\"")
             .Append(Current(current, "/audit")).Append('>')
             .Append(_text[AdminText.NavAudit]).Append("</a>")
@@ -200,6 +203,7 @@ public sealed class DefaultAdminLayout : IAdminLayout
         AdminPageKind.Accounts or AdminPageKind.Account
             or AdminPageKind.NewAccount or AdminPageKind.Password => "/",
         AdminPageKind.Roles => "/roles",
+        AdminPageKind.ServiceAccounts => "/service-accounts",
         AdminPageKind.Audit => "/audit",
         _ => null,
     };

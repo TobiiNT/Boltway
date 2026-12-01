@@ -37,7 +37,7 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
     /// <para>
     /// A file in <c>wwwroot</c>, so <c>default-src 'self'</c> covers it and the policy the shell
     /// sends is unchanged - no <c>script-src</c>, no nonce, nothing inline. It is emitted beside the
-    /// copy buttons rather than in the shell, so the six pages with nothing to copy are still the
+    /// copy buttons rather than in the shell, so the pages with nothing to copy are still the
     /// zero-JavaScript pages §7.1 counted as the BFF's advantage.
     /// </para>
     /// <para>
@@ -248,11 +248,7 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
             .Append(Encode(Uri.EscapeDataString(handle)))
             .Append("/patch\">")
             .Append(hidden)
-            .Append("<label for=\"role\">").Append(_text[AdminText.ColumnRole]).Append("</label>")
-            .Append("<input id=\"role\" name=\"roles\" value=\"").Append(Encode(TextList(user, "role")))
-            .Append("\" placeholder=\"").Append(_text[AdminText.PlaceholderClear]).Append('"')
-            .Append(_adminRoles is not null ? " list=\"admin-roles\"" : string.Empty)
-            .Append('>')
+            .Append(RolesField(Texts(user, "role"), model.Roles))
             .Append(RoleConsequence(TextList(user, "role")))
             .Append("<label for=\"email\">").Append(_text[AdminText.ColumnEmail]).Append("</label>")
             .Append("<input id=\"email\" name=\"email\" value=\"").Append(Encode(Text(user, "email")))
@@ -280,7 +276,7 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
             .Append(Op(handle, "password", hidden, _text[AdminText.OpPassword], _text[AdminText.OpPasswordCaveat]))
             .Append(Op(handle, "sessions", hidden, _text[AdminText.OpSessions], _text[AdminText.OpSessionsCaveat]))
             .Append(Op(handle, "anonymise", hidden, _text[AdminText.OpAnonymise], _text[AdminText.OpAnonymiseCaveat],
-                danger: true))
+                danger: true, confirm: true))
             .Append("</div>")
             .Append(ServiceAccount(model, handle, hidden))
             .Append(RoleDatalist());
@@ -319,18 +315,18 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
         var none = model.ServiceAccount.ValueKind is JsonValueKind.Null;
         var secret = model.NewSecret is { Length: > 0 } minted ? minted : null;
 
-        // ── the row, and when it is already open ────────────────────────────
+        // ── the section, and why it is always open ──────────────────────────
         //
-        // A disclosure, the same shape as a role and for the same reason: this is the rarest thing
-        // on the longest page here - most accounts hold no service account and most visits are not
-        // about one - and it sat below three sections a reader had to scroll past every time.
+        // A disclosure, and it used to arrive closed on every account that already held a service
+        // account - the reasoning being that most visits are not about one. That was true of the
+        // visits and wrong about the page: the section sat below three others, collapsed to one
+        // row, and the only way to learn it could be opened was to already know. The service
+        // accounts page now links straight here, and somebody who followed that link to a closed
+        // row has been sent to a page that looks like it has nothing on it.
         //
-        // Open on the two states where the body is the point. With none, the only thing that can be
-        // done is inside it, and a create form behind a triangle is a capability nobody finds. With
-        // a secret, the body holds a credential that exists in this response and in no other copy
-        // anywhere - collapsed, that is a page that has destroyed something by rendering.
-        var body = new StringBuilder("<details class=\"service\"")
-            .Append(none || secret is not null ? " open" : string.Empty)
+        // Still a <details>, so a reader who wants it out of the way can close it, and so the
+        // classes a deployment's sheet hooks are where they were. `id` is the link's target.
+        var body = new StringBuilder("<details class=\"service\" id=\"service-account\" open")
             .Append("><summary><span class=\"role-title\">")
             .Append(_text[AdminText.SectionServiceAccount]).Append("</span>");
 
@@ -400,10 +396,11 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
             // one does not, so the recoverable one is offered first.
             .Append("<div class=\"ops\">")
             .Append(Op(handle, "service-account/rotate", hidden,
-                _text[AdminText.ServiceAccountRotate], _text[AdminText.ServiceAccountRotateCaveat]))
+                _text[AdminText.ServiceAccountRotate], _text[AdminText.ServiceAccountRotateCaveat],
+                confirm: true))
             .Append(Op(handle, "service-account/delete", hidden,
                 _text[AdminText.ServiceAccountDelete], _text[AdminText.ServiceAccountDeleteCaveat],
-                danger: true))
+                danger: true, confirm: true))
             .Append("</div>")
             .Append("</div></details>")
             .ToString();
@@ -419,7 +416,7 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
     /// <b>The copy buttons are the one script in this app, and they are here rather than in the
     /// shell.</b> The shell is on every page and would then carry a script for a control that
     /// exists on one; putting the <c>&lt;script&gt;</c> beside the buttons keeps the two together,
-    /// so a replacement layout cannot leave a dead button behind and the other six pages stay what
+    /// so a replacement layout cannot leave a dead button behind and every other page stays what
     /// the CSP header says they are. It is a same-origin file, which
     /// <c>default-src 'self'</c> already allows - nothing inline, and no change to the policy.
     /// </para>
@@ -609,10 +606,7 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
             .Append("</label><input id=\"handle\" name=\"handle\" required>")
             .Append("<label for=\"email\">").Append(_text[AdminText.ColumnEmail])
             .Append("</label><input id=\"email\" name=\"email\" type=\"email\">")
-            .Append("<label for=\"role\">").Append(_text[AdminText.ColumnRole])
-            .Append("</label><input id=\"role\" name=\"role\"")
-            .Append(_adminRoles is not null ? " list=\"admin-roles\"" : string.Empty)
-            .Append('>')
+            .Append(NewRoleField(model.Roles))
             // No password field, and its absence is the control: the API generates one and has no
             // parameter for anything else. A field here would be the first half of adding one there.
             //
@@ -682,6 +676,105 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
 
         return Wrap(
             AdminPageKind.Audit, _text.Plain(AdminText.NavAudit), body.ToString(),
+            model.OperatorName, model.Antiforgery);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// <para>
+    /// <b>A list that only reads, and every row leads to where the changing is done.</b> A service
+    /// account is created, rotated and deleted on its owner's page, because what it may do is
+    /// bounded by that owner's roles and the place to decide it is beside them. What that page
+    /// could not answer is the question asked of the whole directory - which machine credentials
+    /// exist at all - short of opening every account in turn.
+    /// </para>
+    /// <para>
+    /// <b>The owner's roles are a column</b>, for the same reason they are stated beside the create
+    /// button: a service account can do whatever its account can, so a row without them shows a
+    /// credential and hides its reach.
+    /// </para>
+    /// <para>
+    /// <b>Nothing on this page is a credential</b>, and nothing here can produce one. The server
+    /// keeps a digest, and the one render that shows the value is the response to creating or
+    /// rotating it.
+    /// </para>
+    /// </remarks>
+    public string RenderServiceAccounts(ServiceAccountsViewModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+
+        var body = new StringBuilder("<h1>").Append(_text[AdminText.NavServiceAccounts]).Append("</h1>")
+            .Append("<p class=\"field-note\">").Append(_text[AdminText.ServiceAccountsIntro]).Append("</p>");
+
+        // Before the table rather than under it, because it qualifies every row and the absence
+        // of rows alike: a list that may be missing entries must say so before it is read.
+        if (model.Incomplete)
+        {
+            body.Append("<p class=\"notice\" role=\"alert\">")
+                .Append(_text[AdminText.ServiceAccountsIncomplete]).Append("</p>");
+        }
+
+        body.Append("<div class=\"table-wrap\"><table class=\"service-accounts\"><thead><tr><th>")
+            .Append(_text[AdminText.ColumnHandle])
+            .Append("</th><th>").Append(_text[AdminText.ColumnClientId])
+            .Append("</th><th>").Append(_text[AdminText.ColumnScopes])
+            .Append("</th><th>").Append(_text[AdminText.ColumnRole])
+            .Append("</th><th>").Append(_text[AdminText.ColumnState])
+            .Append("</th></tr></thead><tbody>");
+
+        var listed = 0;
+
+        if (model.Entries.ValueKind is JsonValueKind.Array)
+        {
+            foreach (var entry in model.Entries.EnumerateArray())
+            {
+                var account = entry.ValueKind is JsonValueKind.Object
+                    && entry.TryGetProperty("service_account", out var held)
+                    && held.ValueKind is JsonValueKind.Object
+                        ? held
+                        : default;
+
+                // An entry with no service account in it is not a row. The app that assembles this
+                // list only adds accounts that hold one; a replacement that passes every account
+                // through must not get a table of blanks.
+                if (account.ValueKind is not JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                listed++;
+
+                var handle = Text(entry, "handle");
+
+                body.Append("<tr><td><a href=\"/users/").Append(Encode(Uri.EscapeDataString(handle)))
+                    .Append("#service-account\">").Append(Encode(handle)).Append("</a></td><td><code>")
+                    .Append(Encode(Text(account, "client_id"))).Append("</code></td><td>")
+                    .Append(Chips(Texts(account, "scopes")))
+                    .Append("</td><td>").Append(Chips(Texts(entry, "role")))
+                    .Append(_adminRoles is not null
+                        && Texts(entry, "role").Any(r => _adminRoles.Contains(r, StringComparer.Ordinal))
+                            ? " <span class=\"admin-badge\">" + _text[AdminText.AdminBadge] + "</span>"
+                            : string.Empty)
+
+                    // The same marker an account carries, because it is the same question: may
+                    // this thing obtain a token. `enabled` absent reads as disabled, which is the
+                    // direction to be wrong in for a credential.
+                    .Append("</td><td>").Append(State(!Flag(account, "enabled")))
+                    .Append("</td></tr>");
+            }
+        }
+
+        body.Append("</tbody></table></div>");
+
+        // Three answers, not two. "None" is said only when the list was a list and the walk was
+        // complete; an incomplete walk has already said what it is above.
+        if (listed == 0 && !model.Incomplete && model.Entries.ValueKind is JsonValueKind.Array)
+        {
+            body.Append("<p class=\"empty\">").Append(_text[AdminText.ServiceAccountsNone]).Append("</p>");
+        }
+
+        return Wrap(
+            AdminPageKind.ServiceAccounts, _text.Plain(AdminText.NavServiceAccounts), body.ToString(),
             model.OperatorName, model.Antiforgery);
     }
 
@@ -898,13 +991,16 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
             // irreversible operation on the account page is currently found. A renderer saying which
             // of its buttons destroys something is the durable half of that: a deployment restyling
             // this app should not have to know which URLs happen to end in a verb.
-            .Append("<form method=\"post\" class=\"danger\" action=\"")
-            .Append(Encode(action)).Append("/delete\">")
-            .Append(hidden)
-            .Append("<button type=\"submit\">").Append(_text[AdminText.RoleDelete]).Append("</button>")
-            .Append("<p class=\"field-note\">")
+            //
+            // Two presses, like every other operation here that cannot be taken back: the caveat,
+            // then a button that only opens the one that deletes. It was a single button under the
+            // form that renames the role, one row away from "Apply".
+            .Append("<div class=\"op danger\"><p class=\"field-note\">")
             .Append(_text[AdminText.RoleDeleteCaveat]).Append("</p>")
-            .Append("</form></div></details>")
+            .Append(Confirm(
+                _text[AdminText.RoleDelete],
+                "<form method=\"post\" class=\"danger\" action=\"" + Encode(action) + "/delete\">" + hidden))
+            .Append("</div></div></details>")
             .ToString();
     }
 
@@ -1171,17 +1267,187 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
     /// out from the action's last segment, which is how the two irreversible operations on this page
     /// used to be found - the same reason the role page's delete form has always carried the class.
     /// </param>
+    /// <param name="confirm">
+    /// Whether the operation takes two presses. See <see cref="Confirm"/> for which ones do.
+    /// </param>
     /// <remarks>
     /// <b>No <see cref="AdminMarkup.Encode"/> on those two.</b> They arrive encoded from the text
     /// table, and encoding again is not harmless: the authorization server's renderer carries a
     /// comment about exactly this, where a second pass rendered <c>Café</c> as <c>Caf&amp;#233;</c>.
     /// Vietnamese is entirely made of characters that would go the same way.
     /// </remarks>
-    private static string Op(
-        string handle, string verb, string hidden, string label, string caveat, bool danger = false) =>
-        $"""
-         <form method="post"{(danger ? " class=\"danger\"" : string.Empty)} action="/users/{Encode(Uri.EscapeDataString(handle))}/{Encode(verb)}">
-           {hidden}<button type="submit">{label}</button><p>{caveat}</p>
-         </form>
-         """;
+    private string Op(
+        string handle, string verb, string hidden, string label, string caveat,
+        bool danger = false, bool confirm = false)
+    {
+        var form = "<form method=\"post\"" + (danger ? " class=\"danger\"" : string.Empty)
+            + " action=\"/users/" + Encode(Uri.EscapeDataString(handle)) + "/" + Encode(verb) + "\">";
+
+        return confirm
+            ? "<div class=\"op" + (danger ? " danger" : string.Empty) + "\"><p>" + caveat + "</p>"
+                + Confirm(label, form + hidden) + "</div>"
+            : form + hidden + "<button type=\"submit\">" + label + "</button><p>" + caveat + "</p></form>";
+    }
+
+    /// <summary>
+    /// The second press of an operation that cannot be taken back.
+    /// </summary>
+    /// <param name="label">The operation's name, already encoded. On both buttons.</param>
+    /// <param name="formStart">
+    /// The opening <c>&lt;form&gt;</c> tag and its hidden fields, already rendered. This closes it.
+    /// </param>
+    /// <remarks>
+    /// <para>
+    /// <b>Anonymising an account, deleting a role and deleting a service account were each one
+    /// press</b>, on a page where the button above them is "Apply" and a slip of the pointer is
+    /// one row. Nothing asked, and none of the three can be undone. Rotating is here too: it is
+    /// recoverable, but the old value stops working the moment the new one is issued, so whatever
+    /// was using it is down until somebody pastes the new one.
+    /// </para>
+    /// <para>
+    /// <b>A disclosure rather than a confirmation page or a script.</b> The first press opens it
+    /// and the second is a real submit button inside a real form, so the confirmation works with
+    /// no JavaScript and costs no round trip, and the policy header stays what it says. The
+    /// account pages' "end every session" does this with a second request because that page has
+    /// state to carry; these have none.
+    /// </para>
+    /// <para>
+    /// The same label on both buttons, deliberately. A second word - "Confirm", "Yes" - would be a
+    /// button that does not say what it does, on the one press that does it.
+    /// </para>
+    /// </remarks>
+    private string Confirm(string label, string formStart) =>
+        "<details class=\"confirm\"><summary>" + label + "</summary>"
+        + formStart + "<p class=\"field-note\">" + _text[AdminText.ConfirmPrompt] + "</p>"
+        + "<button type=\"submit\">" + label + "</button></form></details>";
+
+    /// <summary>
+    /// The roles the directory defines, read from the admin API's answer - or
+    /// <see langword="null"/> when there was no answer to read.
+    /// </summary>
+    /// <remarks>
+    /// Both shapes the listing has had, the same two <see cref="RenderRoles"/> accepts: a bare array
+    /// and an object carrying one under <c>roles</c>. Anything else is "the server did not say",
+    /// which is not the same as "it defines none" - an empty array is that, and it is returned as
+    /// an empty list.
+    /// </remarks>
+    private static IReadOnlyList<(string Id, string Name)>? Defined(JsonElement roles)
+    {
+        var listed = roles.ValueKind is JsonValueKind.Array ? roles
+            : roles.ValueKind is JsonValueKind.Object && roles.TryGetProperty("roles", out var inner) ? inner
+            : default;
+
+        return listed.ValueKind is JsonValueKind.Array
+            ? [.. listed.EnumerateArray()
+                .Select(r => (Id: Text(r, "id"), Name: Text(r, "name")))
+                .Where(r => r.Id.Length > 0)]
+            : null;
+    }
+
+    /// <summary>One role, as a choice: its id, what it is called, and whether it administers.</summary>
+    private string RoleChoice(string type, string name, string id, string title, bool chosen) =>
+        "<label><input type=\"" + type + "\" name=\"" + name + "\" value=\"" + Encode(id) + "\""
+        + (chosen ? " checked" : string.Empty) + "> <code>" + Encode(id) + "</code>"
+        + (title.Length > 0 ? " <span class=\"role-title\">" + Encode(title) + "</span>" : string.Empty)
+        + (_adminRoles is not null && _adminRoles.Contains(id, StringComparer.Ordinal)
+            ? " <span class=\"admin-badge\">" + _text[AdminText.AdminBadge] + "</span>"
+            : string.Empty)
+        + "</label>";
+
+    /// <summary>
+    /// Which roles an account holds: the directory's own roles to tick, or a box to type in.
+    /// </summary>
+    /// <param name="held">The roles the account holds now.</param>
+    /// <param name="roles">The admin API's role listing, or undefined.</param>
+    /// <remarks>
+    /// <para>
+    /// <b>A closed list, and it used to be a text box for a reason that stopped being true.</b> The
+    /// box was kept on the argument that the server treats a role as an opaque string, so a picker
+    /// would invent a rule it does not have. It has the rule now: <c>PATCH /admin/users</c> answers
+    /// <c>409 no_such_role</c> for a role the directory does not define. So the box was a way to
+    /// type a role one letter wrong and be refused, or - before that refusal existed - to save it
+    /// and silently take an account out of every role it held. Ticking what exists cannot do
+    /// either.
+    /// </para>
+    /// <para>
+    /// <b>A held role the directory no longer lists is still drawn, ticked.</b> The same union the
+    /// permission picker makes and for the same reason: this form posts every field it shows, so a
+    /// role left off the list would be stripped by saving an unrelated change.
+    /// </para>
+    /// <para>
+    /// <b>The box survives where the list could not be read.</b> A failed listing must not become a
+    /// page on which no role can be set, and an older server that has no listing still accepts the
+    /// space-separated string. The field name is <c>roles</c> either way, and
+    /// <see cref="AdminForm.Roles"/> reads both shapes.
+    /// </para>
+    /// </remarks>
+    private string RolesField(IReadOnlyList<string> held, JsonElement roles)
+    {
+        if (Defined(roles) is not { } defined)
+        {
+            return "<label for=\"role\">" + _text[AdminText.ColumnRole] + "</label>"
+                + "<input id=\"role\" name=\"roles\" value=\"" + Encode(string.Join(' ', held))
+                + "\" placeholder=\"" + _text[AdminText.PlaceholderClear] + "\""
+                + (_adminRoles is not null ? " list=\"admin-roles\"" : string.Empty) + ">";
+        }
+
+        // Ordinal, like every role comparison in this app: `Founder` ticked as `founder` would be
+        // the capitalised near-miss shipping through a form.
+        var offered = defined
+            .Concat(held
+                .Where(h => !defined.Any(d => string.Equals(d.Id, h, StringComparison.Ordinal)))
+                .Select(h => (Id: h, Name: string.Empty)))
+            .ToArray();
+
+        var field = new StringBuilder("<fieldset class=\"role-pick\"><legend>")
+            .Append(_text[AdminText.ColumnRole]).Append("</legend>");
+
+        if (offered.Length == 0)
+        {
+            // Nothing to tick is said rather than drawn as an empty box, with the way to fix it.
+            return field.Append("<p class=\"field-note\">").Append(_text[AdminText.RolesNone])
+                .Append(" <a href=\"/roles\">").Append(_text[AdminText.NavRoles]).Append("</a></p></fieldset>")
+                .ToString();
+        }
+
+        foreach (var role in offered)
+        {
+            field.Append(RoleChoice(
+                "checkbox", "roles", role.Id, role.Name, held.Contains(role.Id, StringComparer.Ordinal)));
+        }
+
+        return field.Append("</fieldset>").ToString();
+    }
+
+    /// <summary>
+    /// The role a new account starts with: one of the directory's, or none.
+    /// </summary>
+    /// <param name="roles">The admin API's role listing, or undefined.</param>
+    /// <remarks>
+    /// One, because <c>POST /admin/users</c> takes one; a second role is given on the account's own
+    /// page afterwards. "No role" is the first choice and the one already made, so an operator who
+    /// touches nothing creates what the form used to create with its box left empty. The same
+    /// fallback to a box as <see cref="RolesField"/>, for the same reason.
+    /// </remarks>
+    private string NewRoleField(JsonElement roles)
+    {
+        if (Defined(roles) is not { Count: > 0 } defined)
+        {
+            return "<label for=\"role\">" + _text[AdminText.ColumnRole] + "</label>"
+                + "<input id=\"role\" name=\"role\""
+                + (_adminRoles is not null ? " list=\"admin-roles\"" : string.Empty) + ">";
+        }
+
+        var field = new StringBuilder("<fieldset class=\"role-pick\"><legend>")
+            .Append(_text[AdminText.ColumnRole]).Append("</legend>")
+            .Append("<label><input type=\"radio\" name=\"role\" value=\"\" checked> ")
+            .Append(_text[AdminText.RoleNoneOption]).Append("</label>");
+
+        foreach (var role in defined)
+        {
+            field.Append(RoleChoice("radio", "role", role.Id, role.Name, chosen: false));
+        }
+
+        return field.Append("</fieldset>").ToString();
+    }
 }

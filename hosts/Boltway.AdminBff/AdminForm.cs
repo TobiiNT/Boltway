@@ -60,4 +60,17 @@ public static class AdminForm
     /// </para>
     /// </remarks>
     public static string[] Permissions(StringValues posted) => Scopes(posted);
+
+    /// <summary>The roles an account form posted, as the list the admin API takes.</summary>
+    /// <param name="posted">The form's <c>roles</c> field, however many times it was sent.</param>
+    /// <remarks>
+    /// The field has two shapes for the reason <see cref="Scopes"/> has: a row of checkboxes posts
+    /// one value per ticked box, and the free-text fallback posts one string with spaces in it.
+    /// Reading it with <c>ToString()</c> was right for the box and wrong for the boxes - it joins
+    /// repeated values with a comma, so two ticked roles became one role named
+    /// <c>founder,employee</c>, which the server refuses. No box ticked sends nothing at all, and
+    /// that is an empty list: "this account holds no role" is something the form has to be able to
+    /// say.
+    /// </remarks>
+    public static string[] Roles(StringValues posted) => Scopes(posted);
 }

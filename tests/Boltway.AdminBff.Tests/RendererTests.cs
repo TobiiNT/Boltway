@@ -262,6 +262,31 @@ public sealed class RendererTests
 
             // And a log with nothing in it, because "nothing has been recorded" is said only then.
             renderer.RenderAudit(new AuditViewModel(Render.Json("[]"), Render.Tokens, "ada")),
+
+            // The service accounts page three ways, because its three sentences are disjoint: the
+            // columns need a row, "none" needs a complete walk that found nothing, and "incomplete"
+            // needs a walk that stopped.
+            renderer.RenderServiceAccounts(new ServiceAccountsViewModel(
+                Render.Json(
+                    """
+                    [{"handle":"ada","role":["founder"],
+                      "service_account":{"client_id":"svc-ada","scopes":["docs:read"],"enabled":true}}]
+                    """),
+                Render.Tokens, "ada")),
+            renderer.RenderServiceAccounts(new ServiceAccountsViewModel(
+                Render.Json("[]"), Render.Tokens, "ada")),
+            renderer.RenderServiceAccounts(new ServiceAccountsViewModel(
+                Render.Json("[]"), Render.Tokens, "ada")
+            {
+                Incomplete = true,
+            }),
+
+            // The create form with the directory's roles in hand, because "no role" is a choice it
+            // only offers beside the roles it could list.
+            renderer.RenderNewAccount(new NewAccountViewModel(Render.Tokens, null, "ada")
+            {
+                Roles = Render.Json("""{"roles":[{"id":"member","name":"Member","permissions":[]}]}"""),
+            }),
             renderer.RenderPassword(new PasswordViewModel("ada", "generated-value", Render.Tokens, "ada")),
             renderer.RenderRefusal(new RefusalViewModel(
                 Render.Refusal(HttpStatusCode.Forbidden, "forbidden", "nope"), Render.Tokens,
@@ -357,7 +382,11 @@ public sealed class RendererTests
     {
         var page = Render.AccountPage(Render.Account());
 
-        Assert.DoesNotContain("Service account", page, StringComparison.Ordinal);
+        // By the section's own element, and it used to be by the words "Service account". That
+        // stopped being a test of the section the day the shell grew a "Service accounts"
+        // destination: the phrase is on every page now, so the old assertion failed on a page that
+        // was exactly as it should be.
+        Assert.DoesNotContain("class=\"service\"", page, StringComparison.Ordinal);
     }
 
     /// <summary>The secret is shown with its warning, and only when there is one.</summary>

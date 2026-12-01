@@ -154,6 +154,9 @@ public sealed class AdminText
     /// <summary>The audit link, and the audit page's heading.</summary>
     public const string NavAudit = nameof(NavAudit);
 
+    /// <summary>The navigation label and heading of the page listing every service account.</summary>
+    public const string NavServiceAccounts = nameof(NavServiceAccounts);
+
     /// <summary>The button that ends the operator's own session.</summary>
     public const string SignOut = nameof(SignOut);
 
@@ -379,6 +382,41 @@ public sealed class AdminText
     /// <summary>Said under the audit table when the API answered with an empty list.</summary>
     public const string AuditNone = nameof(AuditNone);
 
+    // ── the service accounts page ───────────────────────────────────────────
+
+    /// <summary>The column holding a service account's <c>client_id</c>.</summary>
+    public const string ColumnClientId = nameof(ColumnClientId);
+
+    /// <summary>The column holding the scopes a service account may request.</summary>
+    public const string ColumnScopes = nameof(ColumnScopes);
+
+    /// <summary>What the page is, and where a service account is created.</summary>
+    public const string ServiceAccountsIntro = nameof(ServiceAccountsIntro);
+
+    /// <summary>Said when every account was asked and none holds a service account.</summary>
+    public const string ServiceAccountsNone = nameof(ServiceAccountsNone);
+
+    /// <summary>Said when the walk was capped or an account could not be asked.</summary>
+    /// <remarks>
+    /// It replaces <see cref="ServiceAccountsNone"/> rather than joining it: "there are none" and
+    /// "this list may be incomplete" cannot both be on the page.
+    /// </remarks>
+    public const string ServiceAccountsIncomplete = nameof(ServiceAccountsIncomplete);
+
+    // ── choosing, and confirming ────────────────────────────────────────────
+
+    /// <summary>The choice that gives a new account no role.</summary>
+    public const string RoleNoneOption = nameof(RoleNoneOption);
+
+    /// <summary>
+    /// Said beside the second button of an operation that cannot be taken back.
+    /// </summary>
+    /// <remarks>
+    /// The first press opens this; the second does it. One sentence for every such operation,
+    /// because what differs between them is already said by the caveat above it.
+    /// </remarks>
+    public const string ConfirmPrompt = nameof(ConfirmPrompt);
+
     // ── roles ───────────────────────────────────────────────────────────────
 
     /// <summary>
@@ -598,6 +636,7 @@ public sealed class AdminText
     {
         [NavAccounts] = "Accounts",
         [NavAudit] = "Audit",
+        [NavServiceAccounts] = "Service accounts",
         [SignOut] = "Sign out",
 
         [CreateAccount] = "Create an account",
@@ -688,6 +727,18 @@ public sealed class AdminText
         [ColumnOutcome] = "Outcome",
         [ColumnDetail] = "Detail",
         [AuditNone] = "Nothing has been recorded yet.",
+
+        [ColumnClientId] = "Client id",
+        [ColumnScopes] = "Scopes",
+        [ServiceAccountsIntro] = "A service account belongs to an account and can do no more than "
+            + "that account's roles allow. Create or change one on the account's own page.",
+        [ServiceAccountsNone] = "No account holds a service account.",
+        [ServiceAccountsIncomplete] = "This list may be incomplete: the directory is larger than "
+            + "this page walks, or an account could not be read.",
+
+        [RoleNoneOption] = "No role",
+        [ConfirmPrompt] = "This takes effect at once and cannot be taken back from this page. "
+            + "Press again to go ahead.",
 
         [NavRoles] = "Roles",
         [RoleIdFixed] = "The id cannot be changed. It is what tokens carry and what a resource "

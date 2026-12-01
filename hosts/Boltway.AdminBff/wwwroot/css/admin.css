@@ -39,6 +39,7 @@
 
   --danger: #b42318;
   --danger-bg: #fdecea;
+  --danger-ink: #ffffff;
 
   --radius: 10px;
   --shadow: 0 1px 2px rgb(16 24 40 / 5%);
@@ -71,6 +72,7 @@
 
     --danger: #ff8f84;
     --danger-bg: #2c1614;
+    --danger-ink: #2a0906;
 
     --shadow: 0 1px 2px rgb(0 0 0 / 40%);
   }
@@ -329,7 +331,8 @@ input:not([type]):hover {
   border-color: var(--muted);
 }
 
-input[type="checkbox"] {
+input[type="checkbox"],
+input[type="radio"] {
   width: 1.05rem;
   height: 1.05rem;
   margin: 0.2rem 0 0;
@@ -338,7 +341,8 @@ input[type="checkbox"] {
 }
 
 /* A box and its sentence on one line, the sentence wrapping beside the box rather than under it. */
-label:has(> input[type="checkbox"]) {
+label:has(> input[type="checkbox"]),
+label:has(> input[type="radio"]) {
   display: flex;
   gap: 0.6rem;
   align-items: flex-start;
@@ -441,6 +445,27 @@ fieldset > legend {
   font-weight: 550;
 }
 
+/* Which roles an account holds: one row per role the directory defines, each with its id, what
+   it is called and whether it administers. Rows rather than the scope picker's columns, because a
+   role is read across - id, name, marker - and a column a third of the page wide breaks that. */
+.role-pick label {
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 0.6rem;
+}
+
+.role-pick input {
+  margin-top: 0;
+}
+
+.role-pick code {
+  padding: 0.05rem 0.5rem;
+  font-size: 0.8125rem;
+  background: var(--surface-quiet);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
 /* As many columns as fit. A vocabulary of twenty permissions was a twenty-row column beside an
    empty page. */
 .scopes {
@@ -452,6 +477,13 @@ fieldset > legend {
 .scopes > legend,
 .scopes > .field-note {
   grid-column: 1 / -1;
+}
+
+/* The note at the foot of a picker is about the whole set, not about the last box in it, so it
+   starts at the picker's edge rather than indented under that box's label. The selector repeats
+   the :has() of the rule it overrides, because without it that rule is the more specific one. */
+.scopes > label:has(> input[type="checkbox"]) + .field-note {
+  padding-inline-start: 0;
 }
 
 .scopes label {
@@ -467,7 +499,8 @@ fieldset > legend {
 .role.new,
 .service,
 .secret-card,
-.ops form {
+.ops > form,
+.ops > .op {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -595,7 +628,8 @@ td a:hover {
   color: var(--muted);
 }
 
-.audit code {
+.audit code,
+.service-accounts td > code {
   white-space: nowrap;
 }
 
@@ -649,16 +683,22 @@ td a:hover {
   max-width: var(--form-measure);
 }
 
-.ops form {
+.ops > form,
+.op {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.75rem 1.25rem;
   margin: 0;
+}
+
+.ops > form,
+.ops > .op {
   padding: 0.875rem 1.25rem;
 }
 
-.ops form p {
+.ops > form > p,
+.op > p {
   grid-column: 1;
   grid-row: 1;
   margin: 0;
@@ -666,14 +706,102 @@ td a:hover {
   color: var(--muted);
 }
 
-.ops form button {
+.ops > form > button {
   grid-column: 2;
   grid-row: 1;
   margin: 0;
 }
 
-.ops form.danger {
+.ops > .op.danger {
   border-color: color-mix(in srgb, var(--danger) 35%, var(--line));
+}
+
+/* ── Two presses for what cannot be taken back ────────────────────────────────
+ *
+ * The first press is a <summary> drawn as the operation's button; it submits nothing and only
+ * opens the second. Open, the block takes the whole row under the caveat, so the prompt and the
+ * button that does it are read together and the first button is visibly the one already pressed.
+ */
+.confirm {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.confirm[open] {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.confirm > summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.5rem;
+  padding: 0.4rem 1rem;
+  list-style: none;
+
+  font-weight: 550;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.confirm > summary::-webkit-details-marker {
+  display: none;
+}
+
+.confirm > summary:hover {
+  border-color: var(--muted);
+  background: var(--surface-quiet);
+}
+
+.op.danger .confirm > summary {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+}
+
+.confirm[open] > summary {
+  color: var(--muted);
+  background: var(--surface-quiet);
+  border-style: dashed;
+}
+
+/* The prompt and the button that does it, side by side. */
+.confirm > form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  margin: 0.75rem 0 0;
+  padding: 0.75rem 1rem;
+  background: var(--surface-quiet);
+  border-radius: var(--radius);
+}
+
+.confirm > form.danger {
+  background: var(--danger-bg);
+}
+
+.confirm > form > .field-note {
+  flex: 1 1 16rem;
+  margin: 0;
+  color: var(--ink);
+}
+
+.confirm > form > button[type="submit"] {
+  margin: 0;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* The one filled red control in the console: the press that removes something, after the press
+   that asked for it. */
+.confirm > form.danger > button[type="submit"] {
+  color: var(--danger-ink);
+  background: var(--danger);
+  border-color: var(--danger);
 }
 
 /* ── Roles, and the service account ───────────────────────────────────────── */
@@ -791,18 +919,26 @@ main > .field-note {
   margin-top: 0.875rem;
 }
 
-.role-body form.danger {
+/* Deleting a role, ruled off from the form that renames it. */
+.role-body > .op {
+  margin-top: 1.25rem;
   padding-top: 1.25rem;
   border-top: 1px solid var(--line);
 }
 
-.role-body form.danger > button {
-  margin-top: 0;
+.role-body > .op > .field-note {
+  margin: 0;
 }
 
 .service {
   max-width: var(--form-measure);
   margin-top: 2.25rem;
+}
+
+/* Arrived at from the service accounts list: the section the link named, marked. */
+.service:target {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 .service > summary .role-title {
@@ -878,14 +1014,21 @@ button.copy {
   }
 
   /* The button under its sentence instead of beside it. */
-  .ops form {
+  .ops > form,
+  .op {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .ops form button {
+  .ops > form > button,
+  .confirm,
+  .confirm[open] {
     grid-column: 1;
     grid-row: 2;
     justify-self: start;
+  }
+
+  .confirm[open] {
+    justify-self: stretch;
   }
 
   .facts,
