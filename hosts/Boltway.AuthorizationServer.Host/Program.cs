@@ -2469,7 +2469,17 @@ static ConfiguredClient ParseClient(KeyValuePair<string, ClientEntry> entry, IRe
         {
             RedirectProvesIdentity = value.RedirectProvesIdentity,
             RefreshTokenExpiryIsFixed = value.RefreshTokenExpiryIsFixed,
+            IdTokenCarriesEmail = value.IdTokenCarriesEmail,
         };
+    }
+
+    // A service account is issued no ID token, so there is no token for the address to go in.
+    if (value.IdTokenCarriesEmail)
+    {
+        throw new InvalidOperationException(
+            $"CLIENTS entry `{id}` sets both owner and idTokenCarriesEmail. A service account uses "
+            + "client_credentials and is issued no ID token, so there is nothing for the flag to "
+            + "change. Drop it.");
     }
 
     // A service account is issued no refresh token, so this flag has nothing to fix either.
@@ -2705,6 +2715,18 @@ internal sealed class ClientEntry
     /// argument.
     /// </summary>
     public bool RefreshTokenExpiryIsFixed { get; set; }
+
+    /// <summary>
+    /// A relying party that reads the user's address from the ID token and never calls
+    /// <c>/userinfo</c>, such as an identity-aware proxy: its ID token carries <c>email</c> and
+    /// <c>email_verified</c> when <c>email</c> is granted. <c>ClientRecord.IdTokenCarriesEmail</c>
+    /// carries the argument.
+    /// </summary>
+    /// <remarks>
+    /// Refused on a service account here and on a client with no redirect URI by
+    /// <c>AddConfiguredClients</c>: neither is ever issued an ID token.
+    /// </remarks>
+    public bool IdTokenCarriesEmail { get; set; }
 
     /// <summary>
     /// The subject of the account this client acts as. Present only for a service account.

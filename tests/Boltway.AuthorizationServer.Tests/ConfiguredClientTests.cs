@@ -350,4 +350,34 @@ public sealed class ConfiguredClientTests
 
         Assert.Contains("registers no redirect URI", error.Message, StringComparison.Ordinal);
     }
+
+    /// <summary>The resolver carries the operator's mark to the record the token issuer reads.</summary>
+    [Fact]
+    public async Task A_client_marked_for_email_in_its_id_token_resolves_with_the_mark_and_others_do_not()
+    {
+        var marked = await ResolverFor(Admin() with { IdTokenCarriesEmail = true }).ResolveAsync(
+            ClientIdentifier.ForPreRegistered("northwind-admin"), CancellationToken.None);
+        Assert.True(marked.Client!.IdTokenCarriesEmail);
+
+        var plain = await ResolverFor(Admin()).ResolveAsync(
+            ClientIdentifier.ForPreRegistered("northwind-admin"), CancellationToken.None);
+        Assert.False(plain.Client!.IdTokenCarriesEmail);
+    }
+
+    /// <summary>A client with no redirect URI is never issued an ID token, so the mark would change nothing.</summary>
+    [Fact]
+    public void A_client_with_no_redirect_is_refused_email_in_its_id_token()
+    {
+        var error = Assert.Throws<InvalidOperationException>(
+            () => new ServiceCollection().AddConfiguredClients(
+            [
+                new ConfiguredClient(ClientIdentifier.ForPreRegistered("northwind-svc"), "Northwind", [], null)
+                {
+                    IdTokenCarriesEmail = true,
+                },
+            ]));
+
+        Assert.Contains("northwind-svc", error.Message, StringComparison.Ordinal);
+        Assert.Contains("idTokenCarriesEmail", error.Message, StringComparison.Ordinal);
+    }
 }

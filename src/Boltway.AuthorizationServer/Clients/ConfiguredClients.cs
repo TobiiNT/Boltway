@@ -116,6 +116,12 @@ public sealed record ConfiguredClient(
     /// </summary>
     public bool RefreshTokenExpiryIsFixed { get; init; }
 
+    /// <summary>
+    /// Whether the ID token carries the address when <c>email</c> is granted. For a relying party
+    /// that reads only the ID token. <c>ClientRecord.IdTokenCarriesEmail</c> carries the argument.
+    /// </summary>
+    public bool IdTokenCarriesEmail { get; init; }
+
     internal static readonly string[] InteractiveGrants = ["authorization_code", "refresh_token"];
 
     internal static readonly string[] ServiceAccountGrants = ["client_credentials"];
@@ -197,6 +203,7 @@ public sealed class ConfiguredClientResolver(IReadOnlyDictionary<string, Configu
             AllowedScopes = configured.Scopes,
             RedirectProvesIdentity = configured.RedirectProvesIdentity,
             RefreshTokenExpiryIsFixed = configured.RefreshTokenExpiryIsFixed,
+            IdTokenCarriesEmail = configured.IdTokenCarriesEmail,
         }));
     }
 }
@@ -270,6 +277,7 @@ public static class ConfiguredClientServiceCollectionExtensions
         foreach (var client in clients)
         {
             RefuseUnprovableRedirectClaim(client);
+            RefuseEmailNoIdTokenCanCarry(client);
             RefuseInconsistentFederation(client);
 
             if (client.Owner is null)
@@ -348,6 +356,18 @@ public static class ConfiguredClientServiceCollectionExtensions
                 $"Client '{client.ClientId.Value}' is marked federated-credentials-only and names no owner. "
                 + "A federated credential is accepted for client_credentials only, which needs an owner, "
                 + "so this client could never obtain a token.");
+        }
+    }
+
+    private static void RefuseEmailNoIdTokenCanCarry(ConfiguredClient client)
+    {
+        if (client.IdTokenCarriesEmail && client.RedirectUris.Count == 0)
+        {
+            throw new InvalidOperationException(
+                $"Client '{client.ClientId.Value}' sets idTokenCarriesEmail and registers no redirect "
+                + "URI. Only the authorization-code flow issues an ID token, and it needs a redirect, so "
+                + "this client is never issued one and the setting would change nothing. Drop it, or "
+                + "register the redirect URI of the relying party it is meant for.");
         }
     }
 
