@@ -259,6 +259,9 @@ public sealed class RendererTests
                 Render.Tokens, null, "ada")),
             renderer.RenderAudit(new AuditViewModel(
                 Render.Json("""[{"at":"2026-08-13T08:00:00+00:00"}]"""), Render.Tokens, "ada")),
+
+            // And a log with nothing in it, because "nothing has been recorded" is said only then.
+            renderer.RenderAudit(new AuditViewModel(Render.Json("[]"), Render.Tokens, "ada")),
             renderer.RenderPassword(new PasswordViewModel("ada", "generated-value", Render.Tokens, "ada")),
             renderer.RenderRefusal(new RefusalViewModel(
                 Render.Refusal(HttpStatusCode.Forbidden, "forbidden", "nope"), Render.Tokens,

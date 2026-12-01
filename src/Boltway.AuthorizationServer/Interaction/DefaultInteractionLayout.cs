@@ -117,8 +117,12 @@ public sealed class DefaultInteractionLayout : IInteractionLayout
             document.Append("<link rel=\"stylesheet\" href=\"").Append(Encode(stylesheet)).Append("\">");
         }
 
+        // The second class says which page this is, and it is on the shell because the shell is the
+        // box whose shape differs: a sign-in is a narrow card and a list of sessions is not, and a
+        // sheet that could only find "the shell" had to give both the same measure. The page kind is
+        // the server's own enum, never anything from the request.
         document.Append("<title>").Append(Encode(Titled(page.Title))).Append("</title></head><body>")
-            .Append("<div class=\"bw-shell\">");
+            .Append("<div class=\"bw-shell ").Append(PageClass(page.Kind)).Append("\">");
 
         Panel(document);
 
@@ -178,6 +182,30 @@ public sealed class DefaultInteractionLayout : IInteractionLayout
 
         document.Append("</aside>");
     }
+
+    /// <summary>The class naming the page a shell wraps, for a stylesheet to arrange it by.</summary>
+    /// <remarks>
+    /// Written out rather than derived from the member's name. These strings are in deployments'
+    /// stylesheets, so renaming an enum member must not rename a class with it - see <i>the rendered
+    /// markup is part of the surface too</i> in CLAUDE.md. A kind added later gets
+    /// <c>bw-page-other</c> until it is given a name here, which a sheet reads as "no special
+    /// arrangement" rather than as a class nobody chose.
+    /// </remarks>
+    private static string PageClass(InteractionPageKind kind) => kind switch
+    {
+        InteractionPageKind.Login => "bw-page-login",
+        InteractionPageKind.Consent => "bw-page-consent",
+        InteractionPageKind.Logout => "bw-page-logout",
+        InteractionPageKind.Error => "bw-page-error",
+        InteractionPageKind.Account => "bw-page-account",
+        InteractionPageKind.ChangePassword => "bw-page-password",
+        InteractionPageKind.Sessions => "bw-page-sessions",
+        InteractionPageKind.Consents => "bw-page-consents",
+        InteractionPageKind.ResetPassword => "bw-page-reset",
+        InteractionPageKind.VerifyEmail => "bw-page-verify",
+        InteractionPageKind.ForgotPassword => "bw-page-forgot",
+        _ => "bw-page-other",
+    };
 
     /// <summary>The page title, carrying the product name when a deployment configured one.</summary>
     private string Titled(string title) =>

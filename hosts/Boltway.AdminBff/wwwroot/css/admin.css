@@ -1,107 +1,915 @@
-/* One sheet, no framework, no web fonts - `default-src 'self'` refuses a CDN and the pages have no
-   script to widen it for. A deployment with its own design replaces this file. */
-:root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 20%, transparent); }
+/*
+ * The admin console, as this app serves it.
+ *
+ * One sheet, no framework, no web fonts - `default-src 'self'` refuses a CDN and the pages have no
+ * script to widen it for. Linked by default; `ADMIN_STYLESHEETS` replaces the list. A deployment
+ * with its own design either replaces this file or links a second sheet after it that only
+ * restates the custom properties below, which are the same names with the same meanings as the
+ * authorization server's `authorization.css`, so one small file can rebrand both.
+ *
+ * Neutral, and arranged. System fonts and no brand colour, because this image is every
+ * deployment's reference console. It used to also be unarranged: a line of links for a header, a
+ * bare table, and every button on a page the same button, including the one that anonymises an
+ * account. Which control is the point of a page and which one cannot be undone are facts the
+ * renderer states with a class, and this file draws them.
+ *
+ * Nothing here is physical. Every edge is in inline and block terms, so the pages mirror under
+ * `dir="rtl"`; the one generated arrow has its mirrored twin.
+ */
+
+:root {
+  color-scheme: light dark;
+
+  --page: #f4f5f7;
+  --ink: #16181d;
+  --muted: #5b6472;
+  --line: #dfe3ea;
+  --field: #ffffff;
+  --accent: #1f4ed8;
+  --accent-ink: #ffffff;
+  --caution-bg: #fff8e6;
+  --caution-line: #e3b341;
+
+  --surface: #ffffff;
+  --surface-quiet: #f6f7f9;
+
+  --ok: #1f7a45;
+  --ok-bg: #edf9f1;
+  --ok-line: #3f9b63;
+
+  --danger: #b42318;
+  --danger-bg: #fdecea;
+
+  --radius: 10px;
+  --shadow: 0 1px 2px rgb(16 24 40 / 5%);
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  /* How wide a page of tables is, and how wide a form reads comfortably. */
+  --measure: 68rem;
+  --form-measure: 44rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0f1115;
+    --ink: #e8eaed;
+    --muted: #9aa3b2;
+    --line: #2c313a;
+    --field: #12151a;
+    --accent: #7aa2ff;
+    --accent-ink: #0d1220;
+    --caution-bg: #2b2416;
+    --caution-line: #9c7a26;
+
+    --surface: #171a20;
+    --surface-quiet: #1d2128;
+
+    --ok: #6fd093;
+    --ok-bg: #14261b;
+    --ok-line: #3f9b63;
+
+    --danger: #ff8f84;
+    --danger-bg: #2c1614;
+
+    --shadow: 0 1px 2px rgb(0 0 0 / 40%);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
 
 body {
-  margin: 0; font: 16px/1.5 system-ui, sans-serif;
-  max-width: 62rem; padding: 0 1rem 4rem;
+  margin: 0;
+  font: 1rem/1.5 var(--font);
+  color: var(--ink);
+  background: var(--page);
+  -webkit-text-size-adjust: 100%;
 }
 
-/* Still one bar, out of two groups. The shell puts the destinations in a <nav> and the operator
-   and sign-out in a footer, which is what a rail needs and what a sheet laying them out sideways
-   has to flatten again - three levels of flex, so a deployment that wants the rail has the groups
-   and this one still reads as the line of links it always was. */
+/* ── The shell ──────────────────────────────────────────────────────────────
+ *
+ * A bar across the top: the destinations at the start, the operator and the way out at the end.
+ * The shell writes the two groups as a <nav> and a footer, which is what a rail down the side
+ * needs too - a deployment that wants one has both boxes and needs no markup of its own.
+ *
+ * The bar's padding is computed so its contents line up with the page's own column on a wide
+ * screen and fall back to the page gutter on a narrow one.
+ */
 header {
-  display: flex; gap: 1rem; align-items: baseline; flex-wrap: wrap;
-  padding: 1rem 0; border-bottom: 1px solid var(--line); margin-bottom: 2rem;
-}
+  position: sticky;
+  top: 0;
+  z-index: 1;
 
-header nav { display: flex; gap: 1rem; flex-wrap: wrap; }
-header .rail-foot { display: flex; gap: 1rem; align-items: baseline; margin-inline-start: auto; }
-header .who { opacity: .7; }
-header form.inline { display: inline; margin: 0; }
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
 
-h1 { font-size: 1.5rem; }
-h2 { font-size: 1.125rem; margin-top: 2.5rem; }
-
-table { border-collapse: collapse; width: 100%; }
-th, td {
-  text-align: start; padding-block: .5rem; padding-inline: 0 .75rem;
+  padding-block: 0;
+  padding-inline: max(1rem, calc((100% - var(--measure)) / 2 + 1rem));
+  background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
 
-dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; }
-dt { opacity: .7; }
-dd { margin: 0; }
-
-label { display: block; margin-top: 1rem; }
-input[type="text"], input[type="email"], input:not([type]) {
-  display: block; width: 100%; max-width: 28rem; padding: .4rem;
-  font: inherit; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: inherit;
-}
-input[type="checkbox"] { margin-inline-end: .4rem; }
-
-button {
-  margin-top: 1rem; padding: .5rem 1rem; font: inherit;
-  border: 1px solid var(--line); border-radius: 4px; background: transparent; color: inherit; cursor: pointer;
+/* Pulled back by a link's own padding, so the first destination's text starts on the page's edge
+   rather than its padding box. */
+header nav {
+  display: flex;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+  margin-inline-start: -0.75rem;
 }
 
-.ops { display: grid; gap: 1.5rem; }
-.ops form { padding: 1rem; border: 1px solid var(--line); border-radius: 6px; }
-.ops p { margin: .5rem 0 0; opacity: .7; font-size: .875rem; }
-
-.notice { padding: .75rem 1rem; border: 1px solid var(--line); border-radius: 6px; }
-.secret code { font-size: 1.25rem; user-select: all; }
-
-/* A credential that exists in this one response: the generated password, and a service account's
-   secret. Boxed because it is the thing on the page to act on before leaving it. */
-.secret-card { padding: 1rem; border: 1px solid var(--line); border-radius: 6px; margin: 1rem 0; }
-.secret-card .notice { border: 0; padding: 0; }
-.secret-card .kv dd { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
-
-/* One click selects the whole value, which is the behaviour with or without the copy script - that
-   is what makes the button a keystroke saved rather than the only way through. */
-.copyable {
-  flex: 1; min-width: 12rem; padding: .35rem .5rem; user-select: all;
-  border: 1px solid var(--line); border-radius: 4px; overflow-wrap: anywhere;
+header nav a {
+  padding: 0.95rem 0.75rem 0.8rem;
+  color: var(--muted);
+  font-weight: 550;
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
 }
 
-button.copy { margin: 0; padding: .3rem .6rem; font-size: .875rem; }
+header nav a:hover {
+  color: var(--ink);
+}
 
-/* A role per row, and the service account as one section, both expanding in place. `<details>`
-   because these pages carry no JavaScript and the CSP has no script-src to widen - the browser's
-   own disclosure is the only one available. */
-.roles { border: 1px solid var(--line); border-radius: 6px; }
-.role + .role { border-top: 1px solid var(--line); }
-.role.new { margin-top: 1rem; border: 1px solid var(--line); border-radius: 6px; }
-.role > summary,
-.service > summary { padding: .6rem 1rem; cursor: pointer; display: flex; gap: .5rem; align-items: center; }
-.perms { margin-inline-start: auto; display: flex; gap: .3rem; }
-.role-count { opacity: .6; font-size: .875rem; white-space: nowrap; }
-.perms code { font-size: .8125rem; opacity: .7; }
-.role-body { padding: 0 1rem 1rem; }
-.role-body form + form { margin-top: 1rem; }
+/* `aria-current` is the one state no stylesheet could supply - the shell is the same on every
+   page and CSS cannot read the URL - so the layout writes it and this marks it. */
+header nav a[aria-current="page"] {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
 
-/* The service account is a section of the account page rather than a row in a list, so it keeps the
-   edge the page's text starts from and its body is not indented. */
-.service { margin-top: 2.5rem; }
-.service > summary { padding-inline-start: 0; }
-.service > summary .role-title { font-size: 1.125rem; }
-.service-body { padding: 1rem 0 0; }
-.service-body form + form { margin-top: 1rem; }
+header .rail-foot {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  margin-inline-start: auto;
+  padding-block: 0.5rem;
+}
+
+header .who {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+header form.inline {
+  display: inline;
+  margin: 0;
+}
+
+header form.inline button {
+  min-height: 2rem;
+  padding: 0.2rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+main {
+  max-width: var(--measure);
+  margin: 0 auto;
+  padding: 1.75rem 1rem 4rem;
+}
+
+/* ── Type ─────────────────────────────────────────────────────────────────── */
+
+h1 {
+  margin: 0 0 1.25rem;
+  font-size: 1.5rem;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+h2 {
+  margin: 2.25rem 0 0.75rem;
+  font-size: 1.0625rem;
+  font-weight: 650;
+}
+
+p {
+  margin: 0 0 0.875rem;
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 0.15em;
+}
 
 /* A literal is never case-shifted. This sheet does not transform any heading, so nothing here
    exposes it - but a deployment's sheet may, and a role id shown in the wrong case is a string that
    would not match the one in the token. */
-code { text-transform: none; }
+code {
+  font-family: var(--mono);
+  font-size: 0.875em;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
 
-/* The buttons that destroy something. Marked by the renderer rather than matched on a URL suffix. */
-form.danger button { border-style: dashed; }
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ── The top of a page ────────────────────────────────────────────────────── */
+
+/* The heading, the markers that qualify it, and the page's one action pushed to the far end. */
+.page-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.page-head h1 {
+  margin: 0;
+}
+
+.page-head .action {
+  margin-inline-start: auto;
+}
+
+/* The way back, above the heading. The arrow is generated so the link's text stays the sentence
+   a deployment translated. */
+.back {
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+}
+
+.back a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.back a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.back a::before {
+  content: "\2190\00a0";
+}
+
+[dir="rtl"] .back a::before {
+  content: "\2192\00a0";
+}
+
+/* What just happened. Green, because the banner a write redirects to is a receipt; the same
+   class with `role="alert"` is a refusal or a credential that is about to disappear, and that is
+   the caution colour. One class for both would make an operator read every banner to learn
+   which it was. */
+.notice {
+  padding: 0.75rem 1rem;
+  margin: 0 0 1.25rem;
+  background: var(--ok-bg);
+  border-inline-start: 3px solid var(--ok-line);
+  border-radius: 4px;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.notice[role="alert"] {
+  background: var(--caution-bg);
+  border-color: var(--caution-line);
+}
+
+/* Over a form, as wide as the form. A banner the width of a table above a card half that wide
+   reads as belonging to something else on the page. */
+.notice:has(~ .card),
+.notice:has(~ .facts) {
+  max-width: var(--form-measure);
+}
+
+/* "There is nothing here", as a state of the page. */
+.empty {
+  padding: 1.75rem 1rem;
+  margin: 1rem 0 0;
+  text-align: center;
+  color: var(--muted);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+}
+
+/* ── Controls ─────────────────────────────────────────────────────────────── */
+
+label {
+  display: block;
+  margin-top: 1rem;
+  font-size: 0.875rem;
+  font-weight: 550;
+}
+
+input[type="text"],
+input[type="email"],
+input:not([type]) {
+  display: block;
+  width: 100%;
+  max-width: 28rem;
+  min-height: 2.5rem;
+  margin-top: 0.375rem;
+  padding: 0.4rem 0.7rem;
+
+  font: inherit;
+  color: var(--ink);
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+input[type="text"]:hover,
+input[type="email"]:hover,
+input:not([type]):hover {
+  border-color: var(--muted);
+}
+
+input[type="checkbox"] {
+  width: 1.05rem;
+  height: 1.05rem;
+  margin: 0.2rem 0 0;
+  accent-color: var(--accent);
+  flex: none;
+}
+
+/* A box and its sentence on one line, the sentence wrapping beside the box rather than under it. */
+label:has(> input[type="checkbox"]) {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+/* What a field or a control does, under it. Outside the <label> in the markup, so reading the
+   consequence does not toggle the box. */
+.field-note {
+  max-width: 44rem;
+  margin: 0.375rem 0 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+label:has(> input[type="checkbox"]) + .field-note {
+  padding-inline-start: 1.65rem;
+}
+
+/* "This role administers the directory." The one note on a page that is a privilege statement. */
+.field-note.administers {
+  padding: 0.5rem 0.75rem;
+  color: var(--ink);
+  background: var(--caution-bg);
+  border-inline-start: 3px solid var(--caution-line);
+  border-radius: 4px;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+/* Every button starts as the quiet one, and the renderer says which is which: `primary` is the
+   point of its form, and a form marked `danger` holds one that cannot be undone. */
+button,
+.action,
+.pager a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.5rem;
+  padding: 0.4rem 1rem;
+
+  font: inherit;
+  font-weight: 550;
+  color: var(--ink);
+  text-decoration: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+button:hover,
+.pager a:hover {
+  border-color: var(--muted);
+  background: var(--surface-quiet);
+}
+
+button.primary,
+.action {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+button.primary:hover,
+.action:hover {
+  background: color-mix(in srgb, var(--accent) 88%, var(--ink));
+  border-color: color-mix(in srgb, var(--accent) 88%, var(--ink));
+}
+
+form.danger button {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+}
+
+form.danger button:hover {
+  background: var(--danger-bg);
+  border-color: var(--danger);
+}
+
+form > button[type="submit"] {
+  margin-top: 1.25rem;
+}
 
 /* A group of checkboxes is a fieldset, and a fieldset arrives with a border, padding and a legend
    the browser insets into it - none of which any other field on this page has. Reset to a plain
    block and let the legend read as the label it is. `min-width: 0` because a fieldset's default
    `min-width: min-content` stops it shrinking inside a grid or flex parent. */
-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
-fieldset > legend { padding: 0; margin-top: 1rem; }
-.scopes label { margin-top: .5rem; }
+fieldset {
+  min-width: 0;
+  margin: 1rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+fieldset > legend {
+  padding: 0;
+  font-size: 0.875rem;
+  font-weight: 550;
+}
+
+/* As many columns as fit. A vocabulary of twenty permissions was a twenty-row column beside an
+   empty page. */
+.scopes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: 0.125rem 1rem;
+}
+
+.scopes > legend,
+.scopes > .field-note {
+  grid-column: 1 / -1;
+}
+
+.scopes label {
+  margin-top: 0.5rem;
+}
+
+/* ── Cards and tables ─────────────────────────────────────────────────────── */
+
+.card,
+.facts,
+.table-wrap,
+.roles,
+.role.new,
+.service,
+.secret-card,
+.ops form {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+/* A form an operator fills in. */
+.card {
+  max-width: var(--form-measure);
+  padding: 0.25rem 1.25rem 1.25rem;
+}
+
+/* The box a table scrolls sideways in, on a screen narrower than its columns. */
+.table-wrap {
+  overflow-x: auto;
+}
+
+/* The floor is what makes the box scroll rather than the columns crush: without it a phone
+   squeezes four columns into its own width and breaks an address across four lines. */
+table {
+  width: 100%;
+  min-width: 38rem;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.7rem 1rem;
+  text-align: start;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+
+th {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  background: var(--surface-quiet);
+}
+
+tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+tbody tr:hover td {
+  background: var(--surface-quiet);
+}
+
+td a {
+  font-weight: 550;
+  text-decoration: none;
+}
+
+td a:hover {
+  text-decoration: underline;
+}
+
+/* The address was proven. Coloured, never the only signal: the mark itself is the signal. */
+.verified {
+  color: var(--ok);
+  font-weight: 700;
+}
+
+/* One role an account holds. */
+.role-chip,
+.perms code,
+.role > summary > code,
+.service > summary > code {
+  display: inline-block;
+  padding: 0.05rem 0.5rem;
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  background: var(--surface-quiet);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+/* A role `ADMIN_ROLES` names, on an account or on the role itself. */
+.admin-badge {
+  display: inline-block;
+  padding: 0.05rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+  border-radius: 999px;
+}
+
+/* Whether an account may sign in. A dot and a word: the word is the fact and the dot is what
+   lets a column of them be scanned. */
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.state::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--ok-line);
+}
+
+.state.disabled {
+  color: var(--muted);
+}
+
+.state.disabled::before {
+  background: transparent;
+  border: 1.5px solid var(--muted);
+}
+
+.pager {
+  margin: 1rem 0 0;
+}
+
+/* The audit log. The moment and the literal are the two columns that must not wrap. */
+.when {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.audit code {
+  white-space: nowrap;
+}
+
+/* The outcome is the API's word, carried in an attribute. The ones this file knows are tinted;
+   one it has never heard of is plain text, which is the right way to be wrong about it. */
+.outcome {
+  font-size: 0.875rem;
+}
+
+.outcome[data-outcome="refused" i],
+.outcome[data-outcome="failed" i],
+.outcome[data-outcome="denied" i] {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* ── One account ──────────────────────────────────────────────────────────── */
+
+/* Subject, realm, password: a label column and a value column. The same grid lays out the id
+   and secret pair inside a credential card, which is not a card of its own. */
+.facts,
+.kv {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.5rem 1.5rem;
+  margin: 0;
+}
+
+.facts {
+  max-width: var(--form-measure);
+  padding: 1rem 1.25rem;
+}
+
+.facts dt,
+.kv dt {
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.facts dd,
+.kv dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* An operation is its caveat with a button at the end of it: what it does and what it costs is
+   read first, and the control is where the sentence finishes. */
+.ops {
+  display: grid;
+  gap: 0.75rem;
+  max-width: var(--form-measure);
+}
+
+.ops form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  margin: 0;
+  padding: 0.875rem 1.25rem;
+}
+
+.ops form p {
+  grid-column: 1;
+  grid-row: 1;
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+
+.ops form button {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+}
+
+.ops form.danger {
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--line));
+}
+
+/* ── Roles, and the service account ───────────────────────────────────────── */
+
+/* A role per row, and the service account as one section, both expanding in place. `<details>`
+   because these pages carry no JavaScript and the CSP has no script-src to widen - the browser's
+   own disclosure is the only one available. */
+.roles {
+  margin-top: 1.25rem;
+  overflow: hidden;
+}
+
+/* The page's standing notes, between the heading and the list. */
+main > .field-note {
+  margin: 0 0 0.5rem;
+}
+
+.role + .role {
+  border-top: 1px solid var(--line);
+}
+
+.role.new {
+  margin-top: 1rem;
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.role > summary,
+.service > summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  padding: 0.8rem 1.25rem;
+  cursor: pointer;
+}
+
+/* The summary is a flex row, and a flex row drops the browser's own disclosure triangle. Without
+   one a role reads as a row of text and nothing says it opens, so the mark is drawn here: it
+   points along the line when closed and down when open. */
+.role > summary,
+.service > summary {
+  list-style: none;
+}
+
+.role > summary::-webkit-details-marker,
+.service > summary::-webkit-details-marker {
+  display: none;
+}
+
+.role > summary::before,
+.service > summary::before {
+  content: "\203a";
+  width: 0.75rem;
+  color: var(--muted);
+  font-size: 1.25rem;
+  line-height: 1;
+  text-align: center;
+}
+
+[dir="rtl"] .role > summary::before,
+[dir="rtl"] .service > summary::before {
+  content: "\2039";
+}
+
+.role[open] > summary::before,
+.service[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+[dir="rtl"] .role[open] > summary::before,
+[dir="rtl"] .service[open] > summary::before {
+  transform: rotate(-90deg);
+}
+
+.role > summary:hover,
+.service > summary:hover {
+  background: var(--surface-quiet);
+}
+
+.role[open] > summary,
+.service[open] > summary {
+  border-bottom: 1px solid var(--line);
+}
+
+.role-title {
+  font-weight: 600;
+}
+
+.role-count {
+  color: var(--muted);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.perms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-inline-start: auto;
+}
+
+.role-body,
+.service-body {
+  padding: 0.25rem 1.25rem 1.25rem;
+}
+
+.role-body form + form,
+.service-body form + form {
+  margin-top: 1.25rem;
+}
+
+.role-body > .field-note,
+.service-body > .field-note {
+  margin-top: 0.875rem;
+}
+
+.role-body form.danger {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.role-body form.danger > button {
+  margin-top: 0;
+}
+
+.service {
+  max-width: var(--form-measure);
+  margin-top: 2.25rem;
+}
+
+.service > summary .role-title {
+  font-size: 1.0625rem;
+  font-weight: 650;
+}
+
+.service-body .ops {
+  margin-top: 1.25rem;
+}
+
+/* ── A credential that exists in this one response ────────────────────────── */
+
+/* The generated password, and a service account's secret. Boxed in the caution colour because it
+   is the thing on the page to act on before leaving it. */
+.secret-card {
+  max-width: var(--form-measure);
+  margin: 1rem 0;
+  padding: 1rem 1.25rem;
+  border-color: var(--caution-line);
+}
+
+.secret-card .notice {
+  margin-bottom: 0.875rem;
+}
+
+.secret-card .kv {
+  align-items: center;
+}
+
+.secret-card .kv dt {
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+}
+
+.secret-card .kv dd,
+.secret {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.secret {
+  margin: 0;
+}
+
+/* One click selects the whole value, which is the behaviour with or without the copy script - that
+   is what makes the button a keystroke saved rather than the only way through. */
+.copyable {
+  flex: 1;
+  min-width: 12rem;
+  padding: 0.5rem 0.7rem;
+  font-size: 0.9375rem;
+  user-select: all;
+  background: var(--surface-quiet);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+button.copy {
+  min-height: 2.25rem;
+  margin: 0;
+  padding: 0.3rem 0.8rem;
+  font-size: 0.875rem;
+}
+
+/* ── A phone ──────────────────────────────────────────────────────────────── */
+
+@media (max-width: 40rem) {
+  main {
+    padding-top: 1.25rem;
+  }
+
+  /* The button under its sentence instead of beside it. */
+  .ops form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ops form button {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+  }
+
+  .facts,
+  .kv {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.125rem;
+  }
+
+  .facts dd + dt,
+  .kv dd + dt {
+    margin-top: 0.625rem;
+  }
+
+  .perms {
+    margin-inline-start: 0;
+    flex-basis: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  input,
+  .action,
+  header nav a {
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+}

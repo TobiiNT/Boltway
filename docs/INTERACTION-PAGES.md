@@ -30,6 +30,14 @@ an absolute path **on this origin**; a CDN URL is refused at startup, because th
 `default-src 'self'` and the browser would refuse it silently at render time instead. Nothing here
 can reach the part of the page N-14 governs.
 
+The host image ships a finished sheet at `/css/authorization.css`, and the cheapest theme is a
+second sheet linked after it. Every colour, the corner radius and the type stack are custom
+properties on `:root` - `--page`, `--surface`, `--ink`, `--muted`, `--line`, `--field`, `--accent`,
+`--accent-ink`, `--danger`, `--radius`, `--font` and the rest are listed at the top of that file -
+so a sheet of a dozen lines that restates them rebrands every page and keeps inheriting the layout.
+The admin console's `admin.css` uses the same names with the same meanings, so one file can serve
+both. Replace the shipped sheet instead when the arrangement itself is what you want to change.
+
 **Tier 2 - layout.** Your document, the server's page inside it.
 
 ```csharp

@@ -112,7 +112,12 @@ Three tiers, in the order to reach for them. Each one hands over more and asks f
 | `IAdminLayout` | The document around a page: header, navigation, footer | One method | One way: drop `AdminPage.Body`, which is checked on every render |
 | `IAdminRenderer` | The pages themselves | Six methods, all optional | One way per value, and no check can find them |
 
-**Most of the demand is the middle one.** Restyling this app for a real deployment needed three
+**The first tier is smaller than it looks.** `admin.css` states every colour, its radius and its
+type stack as custom properties on `:root`, under the same names the authorization server's
+`authorization.css` uses. Name the shipped sheet and then your own in `ADMIN_STYLESHEETS`, restate
+the properties in yours, and the console is rebranded with no selector written.
+
+**Most of the remaining demand is the middle one.** Restyling this app for a real deployment needed three
 things a stylesheet could not supply, and two of them were the shell - a current-item state on the
 navigation, and somewhere for the rail to be a rail. The third was an audit timestamp, which is a
 renderer concern. So the tier that requires rewriting no pages at all covers two thirds of it.

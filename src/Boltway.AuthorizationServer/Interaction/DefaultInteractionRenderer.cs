@@ -117,7 +117,11 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
         // ordering N-14 fixes becomes three things the same size. Named rather than counted, for the
         // reason the device warning below has carried since it was the only class here: position is
         // not a contract.
-        body.Append("<p class=\"bw-client\">")
+        //
+        // The box around the three is the other half of the same idea: who is asking, what it calls
+        // itself and where the code goes are one statement, and a sheet drawing them as one block
+        // needs a block to draw. Nothing but those paragraphs is ever inside it.
+        body.Append("<div class=\"bw-request\"><p class=\"bw-client\">")
             .Append(Text(InteractionText.ConsentClientAsking, Strong(model.ClientHost)))
             .Append("</p>");
 
@@ -157,7 +161,7 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
 
         body.Append("<p class=\"bw-redirect\">")
             .Append(Text(InteractionText.ConsentCodeGoesTo, Strong(model.RedirectHost)))
-            .Append("</p>");
+            .Append("</p></div>");
 
         if (model.RedirectsToThisDevice)
         {
@@ -165,7 +169,7 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
             // prove anything: RFC 8252 §8.4 notes that any application can register a private-use
             // scheme, and any process can bind a loopback port. The user is the only party who knows
             // whether they started this.
-            // The one class in this markup, and it is here because a stylesheet cannot find this
+            // Classed - the first class this markup carried - because a stylesheet cannot find this
             // paragraph without it. Structurally it is a <p> containing a <strong>, which is also
             // true of the two paragraphs naming the hostnames - `:first-child` does not separate
             // them, because it counts elements and ignores the leading text node. A stylesheet
@@ -219,7 +223,7 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
             .Append(Encode(AuthorizationServerPaths.Consent)).Append("\">")
             .Append(Hidden(model.AntiforgeryFieldName, model.AntiforgeryToken))
             .Append(Hidden("returnUrl", model.ReturnUrl))
-            .Append("<button type=\"submit\" name=\"decision\" value=\"approve\">")
+            .Append("<button type=\"submit\" class=\"bw-primary\" name=\"decision\" value=\"approve\">")
             .Append(Text(InteractionText.ConsentApprove))
             .Append("</button> ")
             .Append("<button type=\"submit\" name=\"decision\" value=\"deny\">")
@@ -268,11 +272,12 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
                 .Append(Encode(AuthorizationServerPaths.Login)).Append("\">")
                 .Append(Hidden(model.AntiforgeryFieldName, model.AntiforgeryToken))
                 .Append(Hidden("returnUrl", model.ReturnUrl))
-                .Append("<p><label for=\"username\">").Append(Text(InteractionText.LoginUsername)).Append("</label><br>")
+                .Append("<p class=\"bw-field\"><label for=\"username\">").Append(Text(InteractionText.LoginUsername)).Append("</label><br>")
                 .Append("<input id=\"username\" name=\"username\" type=\"text\" autocomplete=\"username\" required></p>")
-                .Append("<p><label for=\"password\">").Append(Text(InteractionText.LoginPassword)).Append("</label><br>")
+                .Append("<p class=\"bw-field\"><label for=\"password\">").Append(Text(InteractionText.LoginPassword)).Append("</label><br>")
                 .Append("<input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required></p>")
-                .Append("<button type=\"submit\">").Append(Text(InteractionText.LoginSubmit)).Append("</button>")
+                .Append("<button type=\"submit\" class=\"bw-primary\">")
+                .Append(Text(InteractionText.LoginSubmit)).Append("</button>")
                 .Append("</form>");
 
             // Under the password form and only when there is one: a deployment with no local
@@ -297,8 +302,20 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
         // Each is its own form POST rather than a link. The request writes a cookie binding this
         // browser to a state, a nonce and a PKCE verifier, so it carries the antiforgery token like
         // the other two state-changing forms on this origin.
+        //
+        // One box around all of them, and only when there is one to draw. The forms were siblings of
+        // the password form and of each other, so "the provider buttons" was something a sheet could
+        // only say by matching an action prefix or counting forms, and the second of those stopped
+        // matching the day the order became configurable.
         void Providers()
         {
+            if (model.ExternalProviders.Count == 0)
+            {
+                return;
+            }
+
+            body.Append("<div class=\"bw-providers\">");
+
             foreach (var provider in model.ExternalProviders)
             {
                 body.Append("<form method=\"post\" action=\"").Append(Encode(provider.StartUrl)).Append("\">")
@@ -317,6 +334,8 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
 
                 body.Append("</p></form>");
             }
+
+            body.Append("</div>");
         }
 
         // The order, and the one sentence that only exists when there are two things to separate.
@@ -381,7 +400,8 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
             .Append("<p>").Append(Text(InteractionText.LogoutQuestion)).Append("</p>")
             .Append("<form method=\"post\" action=\"").Append(Encode(AuthorizationServerPaths.EndSession)).Append("\">")
             .Append(Hidden(model.AntiforgeryFieldName, model.AntiforgeryToken))
-            .Append("<button type=\"submit\">").Append(Text(InteractionText.LogoutSubmit)).Append("</button>")
+            .Append("<button type=\"submit\" class=\"bw-primary\">")
+            .Append(Text(InteractionText.LogoutSubmit)).Append("</button>")
             .Append("</form>");
 
         return Wrap(InteractionPageKind.Logout, Plain(InteractionText.LogoutTitle), body.ToString(), model.Nonce);
@@ -398,7 +418,7 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
         // they are the whole of what a reader can act on: what to do, and the value to quote when
         // they ask somebody. Everything below is for whoever wrote the client.
         body.Append("<p>").Append(Encode(model.Guidance)).Append("</p>")
-            .Append("<p>")
+            .Append("<p class=\"bw-reference\">")
             .Append(Text(InteractionText.ErrorReference, "<code>" + Encode(model.CorrelationId) + "</code>"))
             .Append("</p>");
 
@@ -407,14 +427,18 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
         // deployment may have translated entirely, and unlabelled it reads as a string somebody
         // forgot. It cannot be translated: it is the `error_description`, which OAuth 2.1 §4.1.2.1
         // restricts to ASCII.
-        body.Append("<hr><p>").Append(Text(InteractionText.ErrorDeveloperDetail)).Append("</p>");
+        //
+        // Boxed as well as ruled off, so a sheet can set the half written for a developer apart from
+        // the half written for the person: quieter, and in the face a wire value is read in.
+        body.Append("<hr><div class=\"bw-developer\"><p>")
+            .Append(Text(InteractionText.ErrorDeveloperDetail)).Append("</p>");
 
         if (!string.IsNullOrEmpty(model.Code))
         {
             body.Append("<p><code>").Append(Encode(model.Code)).Append("</code></p>");
         }
 
-        body.Append("<p lang=\"en\">").Append(Encode(model.Description)).Append("</p>");
+        body.Append("<p lang=\"en\">").Append(Encode(model.Description)).Append("</p></div>");
 
         return Wrap(InteractionPageKind.Error, Plain(InteractionText.ErrorTitle), body.ToString(), model.Nonce);
     }
@@ -425,7 +449,7 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
         ArgumentNullException.ThrowIfNull(model);
 
         var body = new StringBuilder("<h1>").Append(Text(InteractionText.AccountTitle)).Append("</h1>")
-            .Append("<dl>")
+            .Append("<dl class=\"bw-profile\">")
             .Append("<dt>").Append(Text(InteractionText.AccountHandle)).Append("</dt>")
             .Append("<dd>").Append(Encode(model.Handle)).Append("</dd>")
             .Append("<dt>").Append(Text(InteractionText.AccountEmail)).Append("</dt>")
@@ -483,7 +507,10 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
                 .Append("<dd>").Append(Encode(string.Join(", ", model.Roles))).Append("</dd>");
         }
 
-        body.Append("</dl><ul>");
+        // Classed because this list is the page's navigation and the one further down the sessions
+        // page is a list of scopes: a sheet that draws these as rows to press must not draw those
+        // the same way, and both are a bare <ul> of links or sentences.
+        body.Append("</dl><ul class=\"bw-actions\">");
 
         // The link is absent, not disabled, when there is nothing to change - and the sentence
         // saying why takes its place. A control that cannot work is a question a person spends time
@@ -536,7 +563,8 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
         // only way to know the request was meant.
         if (!string.IsNullOrEmpty(model.SignOutUrl))
         {
-            body.Append("<form method=\"post\" action=\"").Append(Encode(model.SignOutUrl)).Append("\">")
+            body.Append("<form class=\"bw-signout\" method=\"post\" action=\"")
+                .Append(Encode(model.SignOutUrl)).Append("\">")
                 .Append(Hidden(model.AntiforgeryFieldName, model.AntiforgeryToken))
                 .Append("<button type=\"submit\">")
                 .Append(Text(InteractionText.AccountSignOut)).Append("</button></form>");
@@ -547,7 +575,8 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
         if (model.Providers.Count > 0)
         {
             body.Append("<h2>").Append(Text(InteractionText.AccountLinkHeading)).Append("</h2>")
-                .Append("<p>").Append(Text(InteractionText.AccountLinkExplanation)).Append("</p>");
+                .Append("<p>").Append(Text(InteractionText.AccountLinkExplanation)).Append("</p>")
+                .Append("<div class=\"bw-links\">");
 
             foreach (var provider in model.Providers)
             {
@@ -556,7 +585,7 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
                     // The sentence replaces the button rather than sitting beside it. Offering to
                     // connect something already connected is the shape that sent somebody round the
                     // whole round trip a second time to find out nothing had changed.
-                    body.Append("<p>")
+                    body.Append("<p class=\"bw-linked\">")
                         .Append(Text(InteractionText.AccountLinked, Encode(provider.DisplayName)))
                         .Append("</p>");
 
@@ -577,6 +606,8 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
                     .Append(Text(InteractionText.AccountLinkProvider, Encode(provider.DisplayName)))
                     .Append("</button></form>");
             }
+
+            body.Append("</div>");
         }
 
         return Wrap(InteractionPageKind.Account, Plain(InteractionText.AccountTitle), body.ToString(), model.Nonce);
@@ -587,11 +618,11 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
     {
         ArgumentNullException.ThrowIfNull(model);
 
-        var body = new StringBuilder("<h1>").Append(Text(InteractionText.PasswordTitle)).Append("</h1>");
+        var body = AccountHeading(InteractionText.PasswordTitle);
 
         if (model.Changed)
         {
-            body.Append("<p>").Append(Text(InteractionText.PasswordChanged)).Append("</p>");
+            body.Append(Receipt(InteractionText.PasswordChanged));
 
             if (model.SessionsRevoked > 0)
             {
@@ -602,9 +633,6 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
                     .Append("</p>");
             }
 
-            body.Append("<p><a href=\"").Append(Encode(AuthorizationServerPaths.Me)).Append("\">")
-                .Append(Text(InteractionText.AccountBack)).Append("</a></p>");
-
             return Wrap(
                 InteractionPageKind.ChangePassword,
                 Plain(InteractionText.PasswordTitle),
@@ -614,7 +642,7 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
 
         if (model.Problem is not ChangePasswordProblem.None)
         {
-            body.Append("<p role=\"alert\">").Append(Text(model.Problem switch
+            body.Append("<p class=\"bw-warning\" role=\"alert\">").Append(Text(model.Problem switch
             {
                 ChangePasswordProblem.WrongPassword => InteractionText.PasswordWrong,
                 ChangePasswordProblem.Mismatch => InteractionText.PasswordMismatch,
@@ -627,9 +655,6 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
         // a form that can only be refused.
         if (model.Problem is ChangePasswordProblem.NoPassword)
         {
-            body.Append("<p><a href=\"").Append(Encode(AuthorizationServerPaths.Me)).Append("\">")
-                .Append(Text(InteractionText.AccountBack)).Append("</a></p>");
-
             return Wrap(
                 InteractionPageKind.ChangePassword,
                 Plain(InteractionText.PasswordTitle),
@@ -640,23 +665,17 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
         // `autocomplete` values are the ones password managers read: without them a manager offers
         // to save the *current* password as the new one, which is a lockout a person discovers at
         // their next sign-in. Empty every time - see the model's remarks.
-        body.Append("<form method=\"post\" action=\"")
+        body.Append("<form class=\"bw-form\" method=\"post\" action=\"")
             .Append(Encode(AuthorizationServerPaths.MePassword)).Append("\">")
             .Append(Hidden(model.AntiforgeryFieldName, model.AntiforgeryToken))
-            .Append("<label for=\"current\">").Append(Text(InteractionText.PasswordCurrent)).Append("</label>")
-            .Append("<input id=\"current\" name=\"current\" type=\"password\" "
-                + "autocomplete=\"current-password\" required>")
-            .Append("<label for=\"new\">").Append(Text(InteractionText.PasswordNew)).Append("</label>")
-            .Append("<input id=\"new\" name=\"new\" type=\"password\" autocomplete=\"new-password\" required>")
-            .Append("<label for=\"confirm\">").Append(Text(InteractionText.PasswordConfirm)).Append("</label>")
-            .Append("<input id=\"confirm\" name=\"confirm\" type=\"password\" "
-                + "autocomplete=\"new-password\" required>")
-            .Append("<label><input name=\"revoke\" type=\"checkbox\" value=\"true\"> ")
-            .Append(Text(InteractionText.PasswordRevokeSessions)).Append("</label>")
-            .Append("<button type=\"submit\">").Append(Text(InteractionText.PasswordSubmit)).Append("</button>")
-            .Append("</form>")
-            .Append("<p><a href=\"").Append(Encode(AuthorizationServerPaths.Me)).Append("\">")
-            .Append(Text(InteractionText.AccountBack)).Append("</a></p>");
+            .Append(Field("current", InteractionText.PasswordCurrent, "password", "current-password"))
+            .Append(Field("new", InteractionText.PasswordNew, "password", "new-password"))
+            .Append(Field("confirm", InteractionText.PasswordConfirm, "password", "new-password"))
+            .Append("<p class=\"bw-check\"><label><input name=\"revoke\" type=\"checkbox\" value=\"true\"> ")
+            .Append(Text(InteractionText.PasswordRevokeSessions)).Append("</label></p>")
+            .Append("<button type=\"submit\" class=\"bw-primary\">")
+            .Append(Text(InteractionText.PasswordSubmit)).Append("</button>")
+            .Append("</form>");
 
         return Wrap(
             InteractionPageKind.ChangePassword,
@@ -670,11 +689,11 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
     {
         ArgumentNullException.ThrowIfNull(model);
 
-        var body = new StringBuilder("<h1>").Append(Text(InteractionText.SessionsTitle)).Append("</h1>");
+        var body = AccountHeading(InteractionText.SessionsTitle);
 
         if (model.Ended)
         {
-            body.Append("<p>").Append(Text(InteractionText.SessionsEnded)).Append("</p>");
+            body.Append(Receipt(InteractionText.SessionsEnded));
         }
 
         // Said before the list rather than after it: once everything is ended the list is empty, and
@@ -682,7 +701,7 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
         // too - it is the answer for somebody who pressed this twice.
         if (model.EndedAll is { } endedAll)
         {
-            body.Append("<p>")
+            body.Append("<p class=\"bw-notice\" role=\"status\">")
                 .Append(Text(InteractionText.SessionsEndedAll, Count(endedAll)))
                 .Append("</p>")
 
@@ -696,19 +715,19 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
 
         if (model.Sessions.Count == 0)
         {
-            body.Append("<p>").Append(Text(InteractionText.SessionsNone)).Append("</p>");
+            body.Append("<p class=\"bw-empty\">").Append(Text(InteractionText.SessionsNone)).Append("</p>");
         }
         else
         {
-            body.Append("<ul>");
+            body.Append("<ul class=\"bw-grants\">");
 
             foreach (var session in model.Sessions)
             {
-                body.Append("<li>");
+                body.Append("<li class=\"bw-grant\">");
 
                 Authorization(body, session.ClientHost, session.ClientId, session.Scopes, session.Resources);
 
-                body.Append("<p>")
+                body.Append("<p class=\"bw-grant-meta\">")
                     .Append(Text(InteractionText.SessionsStarted, Stamp(session.CreatedAt)))
                     .Append("</p>");
 
@@ -720,7 +739,7 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
                 // would try to put markup in.
                 if (session.Device is { Length: > 0 } device)
                 {
-                    body.Append("<p>")
+                    body.Append("<p class=\"bw-grant-meta\">")
                         .Append(Text(InteractionText.SessionsDevice, Encode(device)))
                         .Append("</p>");
                 }
@@ -730,7 +749,7 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
                 // something wrong on the page somebody opens when they already suspect it is.
                 if (session.LastRefreshedAt is { } refreshed)
                 {
-                    body.Append("<p>")
+                    body.Append("<p class=\"bw-grant-meta\">")
                         .Append(Text(InteractionText.SessionsRefreshed, Stamp(refreshed)))
                         .Append("</p>");
                 }
@@ -740,7 +759,8 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
                     .Append(Encode(AuthorizationServerPaths.MeSessions)).Append("\">")
                     .Append(Hidden(model.AntiforgeryFieldName, model.AntiforgeryToken))
                     .Append(Hidden("grant", session.Id))
-                    .Append("<button type=\"submit\">").Append(Text(InteractionText.SessionsEnd)).Append("</button>")
+                    .Append("<button type=\"submit\" class=\"bw-danger\">")
+                    .Append(Text(InteractionText.SessionsEnd)).Append("</button>")
                     .Append("</form></li>");
             }
 
@@ -753,7 +773,8 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
         // it qualifies would not find it.
         if (model.Sessions.Any(s => s.LastRefreshedAt is not null))
         {
-            body.Append("<p>").Append(Text(InteractionText.SessionsRefreshedNote)).Append("</p>");
+            body.Append("<p class=\"bw-footnote\">")
+                .Append(Text(InteractionText.SessionsRefreshedNote)).Append("</p>");
         }
 
         // The control that ends all of them, and the confirmation it leads to. Only with something
@@ -763,7 +784,10 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
         {
             if (model.Confirming)
             {
-                body.Append("<p>").Append(Text(InteractionText.SessionsEndAllQuestion)).Append("</p>")
+                // One box for the question, the button that answers it and the way out, so the three
+                // read as a single decision rather than as a sentence, a control and a stray link.
+                body.Append("<div class=\"bw-confirm\"><p>")
+                    .Append(Text(InteractionText.SessionsEndAllQuestion)).Append("</p>")
                     .Append("<form method=\"post\" action=\"")
                     .Append(Encode(AuthorizationServerPaths.MeSessions)).Append("\">")
                     .Append(Hidden(model.AntiforgeryFieldName, model.AntiforgeryToken))
@@ -773,21 +797,21 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
                     // page describing what pressing it means, sitting beside every row's own form -
                     // and a form's hidden fields are exactly what something reading the page cannot
                     // tell apart from another form's.
-                    .Append("<button type=\"submit\" name=\"all\" value=\"confirm\">")
+                    .Append("<button type=\"submit\" class=\"bw-danger\" name=\"all\" value=\"confirm\">")
                     .Append(Text(InteractionText.SessionsEndAllConfirm)).Append("</button>")
                     .Append("</form>")
 
                     // A link rather than a second button: the way out of a destructive confirmation
                     // should not look like the way through it.
                     .Append("<p><a href=\"").Append(Encode(AuthorizationServerPaths.MeSessions)).Append("\">")
-                    .Append(Text(InteractionText.SessionsEndAllCancel)).Append("</a></p>");
+                    .Append(Text(InteractionText.SessionsEndAllCancel)).Append("</a></p></div>");
             }
             else
             {
-                body.Append("<form method=\"post\" action=\"")
+                body.Append("<form class=\"bw-endall\" method=\"post\" action=\"")
                     .Append(Encode(AuthorizationServerPaths.MeSessions)).Append("\">")
                     .Append(Hidden(model.AntiforgeryFieldName, model.AntiforgeryToken))
-                    .Append("<button type=\"submit\" name=\"all\" value=\"ask\">")
+                    .Append("<button type=\"submit\" class=\"bw-danger\" name=\"all\" value=\"ask\">")
                     .Append(Text(InteractionText.SessionsEndAll)).Append("</button>")
                     .Append("</form>");
             }
@@ -797,11 +821,9 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
         // from being read as "it is gone now". Which of those it is depends on whether the
         // application's own server asks this one, and nothing reachable from here knows that - so
         // the sentence carries both branches and this call site chooses neither.
-        body.Append("<p>")
+        body.Append("<p class=\"bw-footnote\">")
             .Append(Text(InteractionText.SessionsTokens, Minutes(model.AccessTokenLifetime)))
-            .Append("</p>")
-            .Append("<p><a href=\"").Append(Encode(AuthorizationServerPaths.Me)).Append("\">")
-            .Append(Text(InteractionText.AccountBack)).Append("</a></p>");
+            .Append("</p>");
 
         return Wrap(
             InteractionPageKind.Sessions,
@@ -815,35 +837,36 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
     {
         ArgumentNullException.ThrowIfNull(model);
 
-        var body = new StringBuilder("<h1>").Append(Text(InteractionText.ConsentsTitle)).Append("</h1>");
+        var body = AccountHeading(InteractionText.ConsentsTitle);
 
         if (model.Withdrawn)
         {
-            body.Append("<p>").Append(Text(InteractionText.ConsentsWithdrawn)).Append("</p>");
+            body.Append(Receipt(InteractionText.ConsentsWithdrawn));
         }
 
         if (model.Consents.Count == 0)
         {
-            body.Append("<p>").Append(Text(InteractionText.ConsentsNone)).Append("</p>");
+            body.Append("<p class=\"bw-empty\">").Append(Text(InteractionText.ConsentsNone)).Append("</p>");
         }
         else
         {
-            body.Append("<ul>");
+            body.Append("<ul class=\"bw-grants\">");
 
             foreach (var consent in model.Consents)
             {
-                body.Append("<li>");
+                body.Append("<li class=\"bw-grant\">");
 
                 Authorization(body, consent.ClientHost, consent.ClientId, consent.Scopes, consent.Resources);
 
-                body.Append("<p>")
+                body.Append("<p class=\"bw-grant-meta\">")
                     .Append(Text(InteractionText.ConsentsGranted, Stamp(consent.GrantedAt)))
                     .Append("</p>")
                     .Append("<form method=\"post\" action=\"")
                     .Append(Encode(AuthorizationServerPaths.MeConsents)).Append("\">")
                     .Append(Hidden(model.AntiforgeryFieldName, model.AntiforgeryToken))
                     .Append(Hidden("client", consent.ClientId))
-                    .Append("<button type=\"submit\">").Append(Text(InteractionText.ConsentsWithdraw))
+                    .Append("<button type=\"submit\" class=\"bw-danger\">")
+                    .Append(Text(InteractionText.ConsentsWithdraw))
                     .Append("</button>")
                     .Append("</form></li>");
             }
@@ -855,11 +878,9 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
         // a person reads as "cut it off". E-38 is that it does not: the next authorization asks
         // again, and a token already issued is unaffected. Ending the access is the other page, and
         // somebody who wants both has to be told there are two.
-        body.Append("<p>").Append(Text(InteractionText.ConsentsNotSessions)).Append("</p>")
-            .Append("<p><a href=\"").Append(Encode(AuthorizationServerPaths.MeSessions)).Append("\">")
-            .Append(Text(InteractionText.ConsentsSeeSessions)).Append("</a></p>")
-            .Append("<p><a href=\"").Append(Encode(AuthorizationServerPaths.Me)).Append("\">")
-            .Append(Text(InteractionText.AccountBack)).Append("</a></p>");
+        body.Append("<p class=\"bw-footnote\">").Append(Text(InteractionText.ConsentsNotSessions)).Append("</p>")
+            .Append("<p class=\"bw-aside\"><a href=\"").Append(Encode(AuthorizationServerPaths.MeSessions)).Append("\">")
+            .Append(Text(InteractionText.ConsentsSeeSessions)).Append("</a></p>");
 
         return Wrap(
             InteractionPageKind.Consents,
@@ -877,7 +898,7 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
 
         if (model.State is ResetPasswordState.Done)
         {
-            body.Append("<p>").Append(Text(InteractionText.ResetDone)).Append("</p>");
+            body.Append(Receipt(InteractionText.ResetDone));
 
             if (model.SessionsRevoked > 0)
             {
@@ -901,7 +922,8 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
             // expired will click it again rather than ask for a new one.
             //
             // No form, because there is nothing a value in it could redeem.
-            body.Append("<p role=\"alert\">").Append(Text(InteractionText.ResetExpired)).Append("</p>")
+            body.Append("<p class=\"bw-warning\" role=\"alert\">")
+                .Append(Text(InteractionText.ResetExpired)).Append("</p>")
                 .Append("<p>").Append(Text(InteractionText.ResetExpiredAdvice)).Append("</p>");
 
             return Wrap(
@@ -910,7 +932,7 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
 
         if (model.State is ResetPasswordState.Mismatch or ResetPasswordState.Blank)
         {
-            body.Append("<p role=\"alert\">")
+            body.Append("<p class=\"bw-warning\" role=\"alert\">")
                 .Append(Text(model.State is ResetPasswordState.Mismatch
                     ? InteractionText.PasswordMismatch
                     : InteractionText.PasswordBlank))
@@ -921,16 +943,14 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
         // an email link has nowhere else to put it; keeping it there would write a live credential
         // into access logs, browser history and any `Referer` this page sends.
         body.Append("<p>").Append(Text(InteractionText.ResetInstruction)).Append("</p>")
-            .Append("<form method=\"post\" action=\"")
+            .Append("<form class=\"bw-form\" method=\"post\" action=\"")
             .Append(Encode(AuthorizationServerPaths.Reset)).Append("\">")
             .Append(Hidden(model.AntiforgeryFieldName, model.AntiforgeryToken))
             .Append(Hidden("token", model.Token))
-            .Append("<label for=\"new\">").Append(Text(InteractionText.PasswordNew)).Append("</label>")
-            .Append("<input id=\"new\" name=\"new\" type=\"password\" autocomplete=\"new-password\" required>")
-            .Append("<label for=\"confirm\">").Append(Text(InteractionText.PasswordConfirm)).Append("</label>")
-            .Append("<input id=\"confirm\" name=\"confirm\" type=\"password\" "
-                + "autocomplete=\"new-password\" required>")
-            .Append("<button type=\"submit\">").Append(Text(InteractionText.ResetSubmit)).Append("</button>")
+            .Append(Field("new", InteractionText.PasswordNew, "password", "new-password"))
+            .Append(Field("confirm", InteractionText.PasswordConfirm, "password", "new-password"))
+            .Append("<button type=\"submit\" class=\"bw-primary\">")
+            .Append(Text(InteractionText.ResetSubmit)).Append("</button>")
             .Append("</form>");
 
         return Wrap(
@@ -950,8 +970,8 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
             // as an invitation to try again, which is how somebody spends their three attempts
             // before the first mail has arrived.
             body.Append(model.State is ForgotPasswordState.Sent
-                ? "<p>" + Text(InteractionText.ForgotSent) + "</p>"
-                : "<p role=\"alert\">" + Text(InteractionText.ForgotThrottled) + "</p>");
+                ? Receipt(InteractionText.ForgotSent)
+                : "<p class=\"bw-warning\" role=\"alert\">" + Text(InteractionText.ForgotThrottled) + "</p>");
 
             SignIn(body, model.SignInUrl);
 
@@ -967,12 +987,12 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
         // may also get wrong. `autocomplete="username"` covers both - a manager offering the stored
         // handle here is offering the right thing.
         body.Append("<p>").Append(Text(InteractionText.ForgotInstruction)).Append("</p>")
-            .Append("<form method=\"post\" action=\"")
+            .Append("<form class=\"bw-form\" method=\"post\" action=\"")
             .Append(Encode(AuthorizationServerPaths.Forgot)).Append("\">")
             .Append(Hidden(model.AntiforgeryFieldName, model.AntiforgeryToken))
-            .Append("<label for=\"account\">").Append(Text(InteractionText.ForgotAccount)).Append("</label>")
-            .Append("<input id=\"account\" name=\"account\" type=\"text\" autocomplete=\"username\" required>")
-            .Append("<button type=\"submit\">").Append(Text(InteractionText.ForgotSubmit)).Append("</button>")
+            .Append(Field("account", InteractionText.ForgotAccount, "text", "username"))
+            .Append("<button type=\"submit\" class=\"bw-primary\">")
+            .Append(Text(InteractionText.ForgotSubmit)).Append("</button>")
             .Append("</form>");
 
         SignIn(body, model.SignInUrl);
@@ -992,8 +1012,9 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
         var body = new StringBuilder("<h1>").Append(Text(InteractionText.VerifyTitle)).Append("</h1>");
 
         body.Append(model.Verified
-            ? "<p>" + Text(InteractionText.VerifyDone, Strong(model.Email)) + "</p>"
-            : "<p role=\"alert\">" + Text(InteractionText.VerifyExpired) + "</p>");
+            ? "<p class=\"bw-notice\" role=\"status\">"
+                + Text(InteractionText.VerifyDone, Strong(model.Email)) + "</p>"
+            : "<p class=\"bw-warning\" role=\"alert\">" + Text(InteractionText.VerifyExpired) + "</p>");
 
         return Wrap(
             InteractionPageKind.VerifyEmail, Plain(InteractionText.VerifyTitle), body.ToString(), model.Nonce);
@@ -1025,9 +1046,12 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
         IReadOnlyList<ConsentScope> scopes,
         IReadOnlyList<string> resources)
     {
-        body.Append("<p>").Append(Strong(clientHost)).Append("</p>")
-            .Append("<p><code>").Append(Encode(clientId)).Append("</code></p>")
-            .Append("<ul>");
+        // The two lists carry the consent page's own classes, because they are the consent page's
+        // own lists shown again: a sheet that drew a scope one way at the moment of approval and
+        // another way on the page listing approvals would be describing one agreement twice.
+        body.Append("<p class=\"bw-grant-client\">").Append(Strong(clientHost)).Append("</p>")
+            .Append("<p class=\"bw-grant-id\"><code>").Append(Encode(clientId)).Append("</code></p>")
+            .Append("<ul class=\"bw-scopes\">");
 
         foreach (var scope in scopes)
         {
@@ -1054,7 +1078,8 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
 
         if (resources.Count > 0)
         {
-            body.Append("<p>").Append(Text(InteractionText.ConsentResourcesHeading)).Append("</p><ul>");
+            body.Append("<p class=\"bw-grant-at\">").Append(Text(InteractionText.ConsentResourcesHeading))
+                .Append("</p><ul class=\"bw-resources\">");
 
             foreach (var resource in resources)
             {
@@ -1117,6 +1142,55 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
         body.Append("<p class=\"bw-aside\"><a href=\"").Append(Encode(url)).Append("\">")
             .Append(Text(InteractionText.ResetSignIn)).Append("</a></p>");
     }
+
+    /// <summary>
+    /// The top of a page under <c>/me</c>: the way back, then the heading.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>The link is above the heading, and it used to be the last thing on the page.</b> These
+    /// three pages are reached from the account page and returning there is what a reader does
+    /// next, but the way back sat under the list - so on an account with a dozen sessions it was a
+    /// scroll away, below a button that ends every one of them. Measured by reading the rendered
+    /// page at a phone's width, 2026-12-02: the link was off screen on any list longer than two.
+    /// </para>
+    /// <para>
+    /// Once, here, rather than at the end of every branch. Each state of each page wrote its own
+    /// copy, which is how the password page's "there is nothing to change" state and its "changed"
+    /// state came to carry the link in different places.
+    /// </para>
+    /// </remarks>
+    private StringBuilder AccountHeading(string titleKey) =>
+        new StringBuilder("<p class=\"bw-back\"><a href=\"")
+            .Append(Encode(AuthorizationServerPaths.Me)).Append("\">")
+            .Append(Text(InteractionText.AccountBack)).Append("</a></p>")
+            .Append("<h1>").Append(Text(titleKey)).Append("</h1>");
+
+    /// <summary>What just happened, as the paragraph a stylesheet can find.</summary>
+    /// <remarks>
+    /// The same class the account page's verification receipt has carried since it was the only
+    /// one. "Your password was changed" and "that session was ended" were bare paragraphs, so the
+    /// one sentence on the page reporting the result of what the reader just pressed looked like
+    /// the standing text around it. <c>role="status"</c> rather than <c>alert</c>: it is good news
+    /// and must not interrupt.
+    /// </remarks>
+    private string Receipt(string key) =>
+        "<p class=\"bw-notice\" role=\"status\">" + Text(key) + "</p>";
+
+    /// <summary>One labelled control, as a block.</summary>
+    /// <param name="id">The control's id and its form field name, which the endpoint reads.</param>
+    /// <param name="labelKey">The label's key in <see cref="InteractionText"/>.</param>
+    /// <param name="type">The input type.</param>
+    /// <param name="autocomplete">What a password manager is told this field is.</param>
+    /// <remarks>
+    /// The password, reset and forgot forms wrote a label and an input as bare siblings, and the
+    /// sign-in form wrote the same pair inside a paragraph, so a sheet had two shapes to lay out
+    /// for one thing. This is the sign-in form's shape, with the class that names it.
+    /// </remarks>
+    private string Field(string id, string labelKey, string type, string autocomplete) =>
+        "<p class=\"bw-field\"><label for=\"" + id + "\">" + Text(labelKey) + "</label><br>"
+        + "<input id=\"" + id + "\" name=\"" + id + "\" type=\"" + type
+        + "\" autocomplete=\"" + autocomplete + "\" required></p>";
 
     private static string Strong(string? value) => "<strong>" + Encode(value) + "</strong>";
 
