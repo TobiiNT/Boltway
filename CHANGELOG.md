@@ -180,6 +180,13 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
 
 ### Fixed
 
+- **A `resource` of `https://host/` reaches the resource registered as `https://host`.** RFC 3986
+  §6.2.3 makes an empty path and `/` the same resource, and a registration is refused with the
+  slash, so a client that sent it could never sign in: every attempt ended in `invalid_target` at
+  `/authorize`, and the same value would have been refused at `/token`. `RequestedResource.TryParse`
+  now drops a lone root slash, and token narrowing compares the parsed value. Only the root: `/mcp/`
+  is still not `/mcp`, and a query or a second slash is compared as written.
+
 - **`/userinfo` answers a browser.** It sent no CORS header, so a single-page client received its
   user's claims from the server and the browser withheld them. OAuth 2.1 -17 §3.2 makes the header
   a MUST on any endpoint a browser-based application may call. `/userinfo` now writes
