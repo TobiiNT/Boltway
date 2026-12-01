@@ -1,7 +1,7 @@
 // The whole of this app's JavaScript: copy a credential that is on screen once.
 //
 // It is loaded only by the two pages that can show one - the renderer emits the <script> beside the
-// buttons rather than the shell emitting it on every page - so the other six are still the
+// buttons rather than the shell emitting it on every page - so every other page is still one of the
 // zero-JavaScript pages the policy header describes. Same-origin file, which `default-src 'self'`
 // already covers: nothing inline, and no change to the CSP.
 //

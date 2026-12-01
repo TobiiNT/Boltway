@@ -155,6 +155,32 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
   colour schemes at desktop and phone widths, 2026-12-02; not tested with a screen reader, and not
   rendered right-to-left.
 
+- **The admin console changes how four things are done.** Markup and routes of
+  `Boltway.AdminBff`; the admin API is untouched.
+  - **A role is ticked, not typed.** The account page and the create form offer the roles the
+    directory defines (`GET /admin/roles`), each with its id, its name and its admin marker, where
+    there was a free-text box. The server has refused an undefined role with `409 no_such_role`
+    for some time, so the box was a way to be refused by a typo. A held role the listing no longer
+    carries is drawn ticked, so saving cannot strip it, and the box returns when the listing could
+    not be read. `AccountViewModel.Roles` and `NewAccountViewModel.Roles` carry the listing; the
+    form field is still `roles` (and `role` on create), read by the new `AdminForm.Roles`.
+  - **Service accounts have a page.** `/service-accounts`, in the navigation, lists every account
+    that holds one: owner, client id, scopes, the owner's roles and whether it may obtain tokens.
+    Each row links to the owner's page, where the section now arrives open and carries
+    `id="service-account"`. New on the renderer seam: `IAdminRenderer.RenderServiceAccounts`,
+    `ServiceAccountsViewModel` and `AdminPageKind.ServiceAccounts`, with a default implementation
+    like every other page. The admin API has no listing, so the page asks once per account, up
+    to four pages of the accounts listing, and says so when the list may be incomplete.
+  - **What cannot be taken back takes two presses.** Anonymising an account, deleting a role,
+    deleting a service account and issuing a new secret are each a `<details class="confirm">`
+    whose summary is the first press and whose form holds the second. No script, and no extra
+    request. They were single buttons, one row from "Apply". The forms' actions and fields are
+    unchanged; a sheet that styled `.ops form` should now also style `.ops > .op`.
+  - Nine keys are new in `AdminText`: `NavServiceAccounts`, `ColumnClientId`, `ColumnScopes`,
+    `ServiceAccountsIntro`, `ServiceAccountsNone`, `ServiceAccountsIncomplete`, `RoleNoneOption`,
+    `ConfirmPrompt`, beside `AccountsNone` and `AuditNone` above. A translation file falls back
+    to English for each until it adds them.
+
 - **CIMD documents are held to three more CIMD-03 sentences**, each refused when the document is
   read, as `invalid_client`, by the resolver `AddCimdClientResolver` registers:
   - `grant_types` and `response_types` are intersected with what this server supports (§6). A
@@ -217,6 +243,17 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
   which is the point: `NotFound` tells a thief nothing was noticed.
 
 ### Fixed
+
+- **A newly issued service-account secret no longer travels in a URL.** `Boltway.AdminBff` answered
+  creating or rotating a service account with a redirect to `/users/{handle}?secret=...`, and the
+  account page read the value back off the query string. That put a live client secret in the
+  browser's history and in the access log of any proxy in front of the app that records request
+  lines. The page is now the POST's own response, the way the generated password has always been
+  shown, and nothing reads `secret` from a request - which also closes a link's ability to put a
+  string of its choosing into the console's credential card. **A deployment that created or
+  rotated a service account through the console before this release should treat that secret as
+  logged, and rotate it** after upgrading; whether its proxy recorded query strings is for the
+  deployment to check, and nothing here measured it.
 
 - **`/userinfo` answers a browser.** It sent no CORS header, so a single-page client received its
   user's claims from the server and the browser withheld them. OAuth 2.1 -17 §3.2 makes the header
