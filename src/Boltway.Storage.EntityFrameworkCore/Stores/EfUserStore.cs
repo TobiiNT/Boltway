@@ -246,6 +246,7 @@ internal sealed class EfUserStore(
             EmailVerified = user.EmailVerified,
             PasswordHash = user.PasswordHash,
             DisabledAt = StoredValues.ToTicks(user.DisabledAt),
+            Kind = (int)user.Kind,
         });
 
         try
@@ -482,6 +483,25 @@ internal sealed class EfUserStore(
     }
 
     /// <inheritdoc />
+    public async Task<bool> SetKindAsync(
+        SubjectId subject, AccountKind kind, CancellationToken cancellationToken)
+    {
+        using var timing = _metrics.Track("UserStore.SetKindAsync");
+
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+
+        var subjectValue = subject.Value;
+        var stored = (int)kind;
+
+        // One statement, for the reason SetEnabledAsync gives.
+        var updated = await context.Users
+            .Where(u => u.Subject == subjectValue)
+            .ExecuteUpdateAsync(set => set.SetProperty(u => u.Kind, stored), cancellationToken);
+
+        return updated > 0;
+    }
+
+    /// <inheritdoc />
     public async Task<bool> SetEmailAsync(
         SubjectId subject, string? email, bool verified, CancellationToken cancellationToken)
     {
@@ -613,6 +633,7 @@ internal sealed class EfUserStore(
     {
         Realm = RealmId.FromStorage(row.Realm),
         SessionsValidFrom = StoredValues.FromTicks(row.SessionsValidFrom),
+        Kind = StoredValues.ToAccountKind(row.Kind),
 
         // Ordered, because the set is unordered and a caller rendering it - an admin page, a log
         // line, an assertion - otherwise gets whatever order the join came back in, which differs

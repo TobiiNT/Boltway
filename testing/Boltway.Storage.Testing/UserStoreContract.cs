@@ -446,6 +446,76 @@ public abstract class UserStoreContract
 
         Assert.False(await store.SetEnabledAsync(Subject("ZZ"), null, CancellationToken.None));
         Assert.False(await store.SetEmailAsync(Subject("ZZ"), "x@example.com", true, CancellationToken.None));
+        Assert.False(await store.SetKindAsync(Subject("ZZ"), AccountKind.Service, CancellationToken.None));
+    }
+
+    // -------------------------------------------------------------------- kind
+
+    /// <summary>An account nobody marked is a person, on both lookups.</summary>
+    /// <remarks>
+    /// The value every account that existed before the column has, so a backend that defaulted it
+    /// to anything else would turn every existing person into a service on the migration that added
+    /// it - and the claim that produces is the one a resource server provisions on.
+    /// </remarks>
+    [Fact]
+    public async Task An_account_nobody_marked_is_a_person()
+    {
+        var store = NewUserStore();
+        var ada = Account();
+
+        await store.StoreAsync(ada, CancellationToken.None);
+
+        Assert.Equal(AccountKind.Person, (await store.FindBySubjectAsync(ada.Subject, CancellationToken.None))!.Kind);
+        Assert.Equal(AccountKind.Person, (await store.FindByUsernameAsync(RealmId.Default, "ada", CancellationToken.None))!.Kind);
+    }
+
+    /// <summary>An account created as a service comes back as one, on every read.</summary>
+    /// <remarks>
+    /// Creation carries the kind, unlike a role: there is no definition for it to be checked
+    /// against, so the rule that keeps roles out of <see cref="IUserStore.StoreAsync"/> does not
+    /// apply, and a service account created as a person and marked a moment later would be a person
+    /// in between.
+    /// </remarks>
+    [Fact]
+    public async Task An_account_created_as_a_service_comes_back_as_one()
+    {
+        var store = NewUserStore();
+        var bot = Account("bot") with { Kind = AccountKind.Service };
+
+        await store.StoreAsync(bot, CancellationToken.None);
+
+        Assert.Equal(AccountKind.Service, (await store.FindBySubjectAsync(bot.Subject, CancellationToken.None))!.Kind);
+        Assert.Equal(AccountKind.Service, (await store.FindByUsernameAsync(RealmId.Default, "bot", CancellationToken.None))!.Kind);
+
+        var page = await store.ListAsync(RealmId.Default, after: null, limit: 10, CancellationToken.None);
+        Assert.Equal(AccountKind.Service, Assert.Single(page).Kind);
+    }
+
+    /// <summary>Marking an account changes its kind both ways and nothing else.</summary>
+    /// <remarks>
+    /// Both directions, because the second is how a mistake is undone. And the credential and role
+    /// are checked for the reason <see cref="Disabling_changes_nothing_else"/> gives.
+    /// </remarks>
+    [Fact]
+    public async Task Setting_the_kind_changes_it_and_nothing_else()
+    {
+        var store = NewUserStore();
+        var ada = Account();
+
+        await store.StoreAsync(ada, CancellationToken.None);
+        await store.SetRolesAsync(ada.Subject, ["founder"], CancellationToken.None);
+
+        Assert.True(await store.SetKindAsync(ada.Subject, AccountKind.Service, CancellationToken.None));
+
+        var marked = await store.FindByUsernameAsync(RealmId.Default, "ada", CancellationToken.None);
+
+        Assert.Equal(AccountKind.Service, marked!.Kind);
+        Assert.Equal(ada.PasswordHash, marked.PasswordHash);
+        Assert.Equal(["founder"], marked.Roles);
+        Assert.Equal(ada.Email, marked.Email);
+
+        Assert.True(await store.SetKindAsync(ada.Subject, AccountKind.Person, CancellationToken.None));
+        Assert.Equal(AccountKind.Person, (await store.FindBySubjectAsync(ada.Subject, CancellationToken.None))!.Kind);
     }
 
     // -------------------------------------------------------------------- list

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Boltway.AuthorizationServer.Abstractions.Users;
 using Boltway.OAuth.Primitives.Ids;
 using Boltway.OAuth.Primitives.Secrets;
 
@@ -82,6 +83,19 @@ internal static class StoredValues
             ? parsed
             : throw new InvalidOperationException("A client_id column holds a value no ClientIdentifier accepts."),
     };
+
+    /// <summary>An account kind read back from its column.</summary>
+    /// <exception cref="InvalidOperationException">
+    /// The column holds a number no <see cref="AccountKind"/> has. Read as a person instead, a
+    /// service account whose row was edited by hand would quietly stop saying what it is, and the
+    /// resource server provisioning on that claim would make a person of it.
+    /// </exception>
+    internal static AccountKind ToAccountKind(int stored) =>
+        Enum.IsDefined((AccountKind)stored)
+            ? (AccountKind)stored
+            : throw new InvalidOperationException(
+                $"The users.kind column holds {stored.ToString(CultureInfo.InvariantCulture)}, which is "
+                + "not an account kind. 0 is a person and 1 a service.");
 
     /// <summary>The resource list as one column value.</summary>
     /// <exception cref="ArgumentException">
