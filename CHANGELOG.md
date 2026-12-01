@@ -48,6 +48,16 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
   it**, as a federation-only service account: confidential, and unable to authenticate any other
   way. Without that it is refused exactly as before.
 
+- **`ClientRecord.IdTokenCarriesEmail` and `ConfiguredClient.IdTokenCarriesEmail`**, set in the
+  host image as `"idTokenCarriesEmail": true` on a `CLIENTS` entry. A client so marked gets `email`
+  and `email_verified` in its ID token when the grant covers `email`, read from the directory on each
+  issue, code and refresh alike. For a relying party that reads the address from the ID token and
+  never calls `/userinfo`: an identity-aware proxy configured with a generic OIDC provider is one, and
+  against an ID token carrying only `sub` it had no address to put a policy on. Off by default, and
+  every other ID token is unchanged. Refused at startup on a service account and on a client with no
+  redirect URI, neither of which is ever issued an ID token. New public surface: the two properties,
+  and a `TokenIssuer` constructor taking an `IUserStore` (the six-argument one is kept).
+
 - **`ClientRecord.RefreshTokenExpiryIsFixed` and `ConfiguredClient.RefreshTokenExpiryIsFixed`**,
   set in the host image as `"refreshTokenExpiryIsFixed": true` on a `CLIENTS` entry. OAuth 2.1 -17
   §9.3.2 forbids a browser-based application's rotated refresh token from outliving the first one,

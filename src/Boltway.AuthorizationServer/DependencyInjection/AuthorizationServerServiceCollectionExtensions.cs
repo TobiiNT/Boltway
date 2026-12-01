@@ -196,7 +196,10 @@ public static class AuthorizationServerServiceCollectionExtensions
             sp.GetRequiredService<Abstractions.Stores.IRefreshTokenStore>(),
             options,
             sp.GetRequiredService<TimeProvider>(),
-            sp.GetService<Abstractions.Tokens.IAccessTokenClaims>()));
+            sp.GetService<Abstractions.Tokens.IAccessTokenClaims>(),
+
+            // Read only for a client marked IdTokenCarriesEmail (ClientRecord says why).
+            sp.GetService<Abstractions.Users.IUserStore>()));
 
         services.AddScoped(sp => new AuthorizationCodeGrant(
             sp.GetRequiredService<Abstractions.Stores.IAuthorizationCodeStore>(),

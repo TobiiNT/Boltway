@@ -2,6 +2,7 @@ using Boltway.AuthorizationServer.Abstractions.Clients;
 using Boltway.AuthorizationServer.Abstractions.Grants;
 using Boltway.AuthorizationServer.Abstractions.Stores;
 using Boltway.AuthorizationServer.Abstractions.Tokens;
+using Boltway.AuthorizationServer.Abstractions.Users;
 using Boltway.AuthorizationServer.Configuration;
 using Boltway.OAuth.Primitives.Ids;
 using Boltway.OAuth.Primitives.Scopes;
@@ -49,8 +50,25 @@ public sealed class TokenIssuer(
     IRefreshTokenStore refreshTokens,
     AuthorizationServerOptions options,
     TimeProvider timeProvider,
-    IAccessTokenClaims? subjectClaims = null)
+    IAccessTokenClaims? subjectClaims,
+    IUserStore? users)
 {
+    /// <summary>
+    /// The constructor of 0.5.x, kept so that a consumer compiled against it still links: it reads
+    /// no account, so a client marked <see cref="ClientRecord.IdTokenCarriesEmail"/> gets an ID token
+    /// without the address. The registration in <c>AddBoltwayAuthorizationServer</c> uses the other one.
+    /// </summary>
+    public TokenIssuer(
+        JwtTokenMinter minter,
+        SigningKeyRing keyRing,
+        IRefreshTokenStore refreshTokens,
+        AuthorizationServerOptions options,
+        TimeProvider timeProvider,
+        IAccessTokenClaims? subjectClaims = null)
+        : this(minter, keyRing, refreshTokens, options, timeProvider, subjectClaims, users: null)
+    {
+    }
+
     private readonly JwtTokenMinter _minter = minter ?? throw new ArgumentNullException(nameof(minter));
     private readonly SigningKeyRing _keyRing = keyRing ?? throw new ArgumentNullException(nameof(keyRing));
     private readonly IRefreshTokenStore _refreshTokens = refreshTokens ?? throw new ArgumentNullException(nameof(refreshTokens));
@@ -62,6 +80,13 @@ public sealed class TokenIssuer(
     // to know the request is authorised. A deployment whose resource servers record *who* did
     // something registers one - see UserAccountClaims.
     private readonly IAccessTokenClaims? _subjectClaims = subjectClaims;
+
+    // Read only for a client marked IdTokenCarriesEmail, and only when the grant covers `email`:
+    // every other ID token is built from the grant alone, as it was before the flag existed.
+    private readonly IUserStore? _users = users;
+
+    /// <summary>The scope that releases the address, here as on <c>/userinfo</c>.</summary>
+    private const string EmailScope = "email";
 
     /// <summary>
     /// The scope that makes a refresh token appear.
@@ -234,6 +259,8 @@ public sealed class TokenIssuer(
         // mishandle for no benefit.
         if (scope.Contains("openid"))
         {
+            var idClaims = await IdTokenClaimsAsync(grant, client, scope, cancellationToken);
+
             idToken = _minter.MintIdToken(
                 new IdTokenDescriptor(
                     Issuer: _options.ValidatedIssuer,
@@ -247,10 +274,47 @@ public sealed class TokenIssuer(
                     // OIDC Core §3.1.3.6: at_hash is REQUIRED when an ID token is issued alongside
                     // an access token in this flow. It is what lets the client detect an access
                     // token substituted for one issued to a different session.
-                    AccessTokenHash: JwtTokenMinter.ComputeAccessTokenHash(access.Wire)),
+                    AccessTokenHash: JwtTokenMinter.ComputeAccessTokenHash(access.Wire),
+                    Extra: idClaims),
                 key).Wire;
         }
 
         return new IssuedTokens(access, expiresAt, scope, refresh, idToken);
+    }
+
+    /// <summary>
+    /// The address for a client marked <see cref="ClientRecord.IdTokenCarriesEmail"/> whose grant
+    /// covers <c>email</c>; null for every other ID token.
+    /// </summary>
+    /// <remarks>
+    /// Here, so the code exchange and the refresh build the same ID token. Read from the directory
+    /// on each issue rather than stored on the grant, as <c>/userinfo</c> reads it: an address
+    /// changed or removed reaches the client at its next token, not never. An account gone since
+    /// sign-in gives an ID token without the address rather than a failed exchange, for the reason
+    /// <see cref="UserAccountClaims"/> gives.
+    /// </remarks>
+    private async ValueTask<IReadOnlyDictionary<string, object?>?> IdTokenClaimsAsync(
+        GrantRecord grant, ClientRecord client, ScopeSet scope, CancellationToken cancellationToken)
+    {
+        if (!client.IdTokenCarriesEmail || !scope.Contains(EmailScope) || _users is null)
+        {
+            return null;
+        }
+
+        var account = await _users.FindBySubjectAsync(grant.Subject, cancellationToken);
+
+        if (account?.Email is not { Length: > 0 } email)
+        {
+            return null;
+        }
+
+        return new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["email"] = email,
+
+            // Never alone, as in the access token: absent reads as false to some relying parties and
+            // as unknown to others.
+            ["email_verified"] = account.EmailVerified,
+        };
     }
 }

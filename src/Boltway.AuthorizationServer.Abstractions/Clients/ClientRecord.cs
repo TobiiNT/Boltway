@@ -245,6 +245,41 @@ public sealed record ClientRecord
     /// </para>
     /// </remarks>
     public bool RefreshTokenExpiryIsFixed { get; init; }
+
+    /// <summary>
+    /// Whether this client's ID token carries <c>email</c> and <c>email_verified</c> when the grant
+    /// covers the <c>email</c> scope.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Off by default, and the default is the reason this is a flag: the ID token is the client's
+    /// proof of <em>who</em> signed in, and the address goes out on <c>/userinfo</c>, called with the
+    /// access token, which is where OIDC Core §5.4 puts the claims a scope releases when an access
+    /// token is issued. A client that can call <c>/userinfo</c> needs nothing more.
+    /// </para>
+    /// <para>
+    /// <b>Some relying parties never call it.</b> An identity-aware proxy configured with a generic
+    /// OIDC provider reads the user's address from the ID token and offers no field for a userinfo
+    /// endpoint (measured against one vendor's published configuration, 2026-12-01: the ID token's
+    /// <c>email</c> claim, or another claim named in its place). Against an ID token that carries only
+    /// <c>sub</c>, that proxy has no address to apply a policy to, so it cannot use this server at
+    /// all. Setting this is the operator saying such a client may have the address in the token it
+    /// keeps.
+    /// </para>
+    /// <para>
+    /// It widens nothing the person did not agree to: the address goes out only when the grant
+    /// covers <c>email</c>, the scope the consent page names, exactly as on <c>/userinfo</c>.
+    /// <c>email_verified</c> always goes with it, because a relying party deciding anything on an
+    /// address needs to know which kind it holds; the role does not, for the reason the access-token
+    /// mapper gives.
+    /// </para>
+    /// <para>
+    /// <b>Only an operator's registration may set it</b>, like <see cref="RedirectProvesIdentity"/>:
+    /// a client describing itself would be asking for the address on its own word. The shipped
+    /// resolvers that read such sources leave it <see langword="false"/>.
+    /// </para>
+    /// </remarks>
+    public bool IdTokenCarriesEmail { get; init; }
 }
 
 /// <summary>Why a client could not be resolved.</summary>
