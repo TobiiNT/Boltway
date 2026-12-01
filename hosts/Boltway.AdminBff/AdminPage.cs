@@ -20,6 +20,9 @@ public enum AdminPageKind
     /// <summary>Every role this realm defines, and the forms that change them, <c>/roles</c>.</summary>
     Roles,
 
+    /// <summary>Every service account in the directory.</summary>
+    ServiceAccounts,
+
     /// <summary>The audit log, <c>/audit</c>.</summary>
     Audit,
 

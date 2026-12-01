@@ -804,7 +804,7 @@ registration both read, so a scope is gated and advertised in the same commit or
 | E-41 | `POST /account/email/verify` | public |
 | E-48 | `GET /admin/roles`, `POST /admin/roles` | `roles:read` **or** `users:read` to list; `roles:write` **or** `users:write` to create |
 | E-49 | `PATCH /admin/roles/{id}`, `DELETE /admin/roles/{id}` | `roles:write` **or** `users:write` |
-| E-50 | `GET·POST·PATCH·DELETE /admin/users/{handle}/service-account` — singular, because one account holds at most one | `users:read` to read; `users:write` to mutate |
+| E-50 | `GET·POST·PATCH·DELETE /admin/users/{handle}/service-account` — singular, because one account holds at most one. `POST` creates it, or issues a new secret for one that exists; `PATCH` takes `enabled`, `scopes` (the whole new list) or both, and never touches the secret | `users:read` to read; `users:write` to mutate |
 
 
 **E-48, E-49 and E-50 ship and had no rows here.** They are added at the end of the range rather

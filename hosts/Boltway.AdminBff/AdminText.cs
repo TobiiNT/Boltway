@@ -154,6 +154,9 @@ public sealed class AdminText
     /// <summary>The audit link, and the audit page's heading.</summary>
     public const string NavAudit = nameof(NavAudit);
 
+    /// <summary>The navigation label and heading of the page listing every service account.</summary>
+    public const string NavServiceAccounts = nameof(NavServiceAccounts);
+
     /// <summary>The button that ends the operator's own session.</summary>
     public const string SignOut = nameof(SignOut);
 
@@ -185,6 +188,13 @@ public sealed class AdminText
 
     /// <summary>The cursor link to the next page of accounts.</summary>
     public const string NextPage = nameof(NextPage);
+
+    /// <summary>Said under the accounts table when the API answered with an empty list.</summary>
+    /// <remarks>
+    /// "On this page" and not "in this directory": the list is keyset-paged, and the page after the
+    /// last account is an empty one that a followed link can land on.
+    /// </remarks>
+    public const string AccountsNone = nameof(AccountsNone);
 
     // ── one account ─────────────────────────────────────────────────────────
 
@@ -268,6 +278,17 @@ public sealed class AdminText
 
     /// <summary>What a service account can do, said before it is created.</summary>
     public const string ServiceAccountCeiling = nameof(ServiceAccountCeiling);
+
+    /// <summary>Said under the scope picker of a service account that already exists.</summary>
+    /// <remarks>
+    /// Two clauses and both carry weight. The first is the reason the form exists: the id and the
+    /// secret stay, so nothing has to be redeployed. The second stops "I took that scope away"
+    /// being read as "it cannot use it now" - a token already out keeps what it was issued with.
+    /// </remarks>
+    public const string ServiceAccountScopesKept = nameof(ServiceAccountScopesKept);
+
+    /// <summary>The button that changes an existing service account's scopes.</summary>
+    public const string ServiceAccountScopesApply = nameof(ServiceAccountScopesApply);
 
     /// <summary>The create button.</summary>
     public const string ServiceAccountCreate = nameof(ServiceAccountCreate);
@@ -368,6 +389,44 @@ public sealed class AdminText
 
     /// <summary>Column: anything else worth recording.</summary>
     public const string ColumnDetail = nameof(ColumnDetail);
+
+    /// <summary>Said under the audit table when the API answered with an empty list.</summary>
+    public const string AuditNone = nameof(AuditNone);
+
+    // ── the service accounts page ───────────────────────────────────────────
+
+    /// <summary>The column holding a service account's <c>client_id</c>.</summary>
+    public const string ColumnClientId = nameof(ColumnClientId);
+
+    /// <summary>The column holding the scopes a service account may request.</summary>
+    public const string ColumnScopes = nameof(ColumnScopes);
+
+    /// <summary>What the page is, and where a service account is created.</summary>
+    public const string ServiceAccountsIntro = nameof(ServiceAccountsIntro);
+
+    /// <summary>Said when every account was asked and none holds a service account.</summary>
+    public const string ServiceAccountsNone = nameof(ServiceAccountsNone);
+
+    /// <summary>Said when the walk was capped or an account could not be asked.</summary>
+    /// <remarks>
+    /// It replaces <see cref="ServiceAccountsNone"/> rather than joining it: "there are none" and
+    /// "this list may be incomplete" cannot both be on the page.
+    /// </remarks>
+    public const string ServiceAccountsIncomplete = nameof(ServiceAccountsIncomplete);
+
+    // ── choosing, and confirming ────────────────────────────────────────────
+
+    /// <summary>The choice that gives a new account no role.</summary>
+    public const string RoleNoneOption = nameof(RoleNoneOption);
+
+    /// <summary>
+    /// Said beside the second button of an operation that cannot be taken back.
+    /// </summary>
+    /// <remarks>
+    /// The first press opens this; the second does it. One sentence for every such operation,
+    /// because what differs between them is already said by the caveat above it.
+    /// </remarks>
+    public const string ConfirmPrompt = nameof(ConfirmPrompt);
 
     // ── roles ───────────────────────────────────────────────────────────────
 
@@ -588,6 +647,7 @@ public sealed class AdminText
     {
         [NavAccounts] = "Accounts",
         [NavAudit] = "Audit",
+        [NavServiceAccounts] = "Service accounts",
         [SignOut] = "Sign out",
 
         [CreateAccount] = "Create an account",
@@ -599,6 +659,7 @@ public sealed class AdminText
         [StateActive] = "active",
         [StateDisabled] = "disabled",
         [NextPage] = "Next page",
+        [AccountsNone] = "No accounts on this page.",
 
         [FieldSubject] = "Subject",
         [FieldRealm] = "Realm",
@@ -616,6 +677,9 @@ public sealed class AdminText
         [ServiceAccountScopesRequired] =
             "It is issued exactly what is ticked here, so tick at least one.",
         [ServiceAccountCeiling] = "It will be able to do whatever this account's roles allow:",
+        [ServiceAccountScopesKept] = "Changing these keeps the client id and the secret. A token "
+            + "already issued keeps the scopes it was issued with until it expires.",
+        [ServiceAccountScopesApply] = "Change scopes",
         [ServiceAccountCreate] = "Create service account",
         [ServiceAccountSecretOnce] = "Copy the secret now. It is not stored and will not be shown "
             + "again; creating the service account again replaces it.",
@@ -676,6 +740,19 @@ public sealed class AdminText
         [ColumnTarget] = "Target",
         [ColumnOutcome] = "Outcome",
         [ColumnDetail] = "Detail",
+        [AuditNone] = "Nothing has been recorded yet.",
+
+        [ColumnClientId] = "Client id",
+        [ColumnScopes] = "Scopes",
+        [ServiceAccountsIntro] = "A service account belongs to an account and can do no more than "
+            + "that account's roles allow. Create or change one on the account's own page.",
+        [ServiceAccountsNone] = "No account holds a service account.",
+        [ServiceAccountsIncomplete] = "This list may be incomplete: the directory is larger than "
+            + "this page walks, or an account could not be read.",
+
+        [RoleNoneOption] = "No role",
+        [ConfirmPrompt] = "This takes effect at once and cannot be taken back from this page. "
+            + "Press again to go ahead.",
 
         [NavRoles] = "Roles",
         [RoleIdFixed] = "The id cannot be changed. It is what tokens carry and what a resource "

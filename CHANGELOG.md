@@ -24,6 +24,19 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
 
 ### Added
 
+- **A service account's scopes can be changed without issuing it again.**
+  `PATCH /admin/users/{handle}/service-account` takes `scopes`, the whole new list, beside
+  `enabled`, and leaves the client id and the secret where they were. Until now the only way to
+  change them was to `POST` again, which stores the scopes it is handed and mints a new secret, so
+  one more scope for a running service meant redeploying it with a new credential. An empty list
+  is refused with `400` before anything is written, an account with no service account answers
+  `404`, a disabled service account stays disabled, and the audit line is `client.scopes` with the
+  set it held before. A token already issued keeps its scopes until it expires. New public
+  surface: `UserAdministration.SetServiceAccountScopesAsync` and
+  `PatchServiceAccountRequest.Scopes`, an init property so the record's constructor is unchanged.
+  `Boltway.AdminBff` grows the form for it on the account page, with the held scopes ticked, and
+  two keys in `AdminText`: `ServiceAccountScopesKept` and `ServiceAccountScopesApply`.
+
 - **Federated client credentials, built and off.** A service account authenticates at `/token` with
   a short-lived JWT from an external issuer the deployment trusts for it - a CI system's per-run
   identity token - instead of a stored secret: `client_assertion_type` jwt-bearer, the external
@@ -117,6 +130,70 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
 
 ### Changed
 
+- **Breaking for a stylesheet that selects by position: the shipped pages were rebuilt.** No class
+  was renamed or removed, and every form field, action and wire value is what it was. What moved is
+  structure, on both the authorization server's pages and the admin console's:
+  - The shell carries a second class naming its page (`bw-shell bw-page-login`,
+    `bw-page-consent`, `bw-page-sessions` and so on), so a sheet can give a sign-in and a list of
+    sessions different measures.
+  - The renderers say which button is which, where the shipped sheet used to guess from shape:
+    `bw-primary` and `bw-danger` on the authorization server's buttons, `primary` on the admin
+    console's, and `class="danger"` on the two admin forms that cannot be undone (anonymise, and
+    delete service account), which a sheet could previously only find by the action's last segment.
+  - Under `/me`, the way back to the account page is one `bw-back` paragraph above the heading. It
+    was the last element on each page, in a different place per state.
+  - New blocks, each wrapping markup that was already there: `bw-request` around the three consent
+    paragraphs, `bw-providers` around the provider forms, `bw-field` on a label and its control,
+    `bw-profile`, `bw-actions`, `bw-signout` and `bw-links` on the account page, `bw-grants` and
+    `bw-grant` with `bw-grant-client`, `bw-grant-id`, `bw-grant-at` and `bw-grant-meta` on the
+    sessions and approvals pages (whose lists now carry `bw-scopes` and `bw-resources`, the consent
+    page's own), `bw-confirm`, `bw-endall`, `bw-footnote`, `bw-empty`, `bw-reference` and
+    `bw-developer`. A receipt is `bw-notice` with `role="status"` and a refused form is
+    `bw-warning` with `role="alert"`; both were bare paragraphs on most pages.
+  - Admin console: `page-head`, `action`, `back`, `table-wrap`, `pager`, `empty`, `card`, `facts`,
+    `role-chip`, `verified`, `when`, and an audit outcome as
+    `<span class="outcome" data-outcome="...">`. An account's page shows its state and its admin
+    marker beside the handle. An empty accounts page and an empty audit log say so, with two new
+    keys in `AdminText`: `AccountsNone` and `AuditNone`. A deployment's translation file falls back
+    to English for both until it adds them.
+  - `authorization.css` and `admin.css` are rewritten around those hooks, with every colour, the
+    radius and the type stack as custom properties that mean the same thing in both files. A sheet
+    linked after the shipped one that restates `--accent`, `--page` and their siblings rebrands
+    both surfaces without restating a selector. The nine property names `authorization.css`
+    already had keep their meaning.
+
+  A deployment that replaced both sheets wholesale and selects by class is affected only where it
+  relied on order: a sibling selector between the provider forms, the account pages' closing link,
+  or the create form's caveat, which now sits above its button. Read on the rendered pages in both
+  colour schemes at desktop and phone widths, 2026-12-02; not tested with a screen reader, and not
+  rendered right-to-left.
+
+- **The admin console changes how four things are done.** Markup and routes of
+  `Boltway.AdminBff`; the admin API is untouched.
+  - **A role is ticked, not typed.** The account page and the create form offer the roles the
+    directory defines (`GET /admin/roles`), each with its id, its name and its admin marker, where
+    there was a free-text box. The server has refused an undefined role with `409 no_such_role`
+    for some time, so the box was a way to be refused by a typo. A held role the listing no longer
+    carries is drawn ticked, so saving cannot strip it, and the box returns when the listing could
+    not be read. `AccountViewModel.Roles` and `NewAccountViewModel.Roles` carry the listing; the
+    form field is still `roles` (and `role` on create), read by the new `AdminForm.Roles`.
+  - **Service accounts have a page.** `/service-accounts`, in the navigation, lists every account
+    that holds one: owner, client id, scopes, the owner's roles and whether it may obtain tokens.
+    Each row links to the owner's page, where the section now arrives open and carries
+    `id="service-account"`. New on the renderer seam: `IAdminRenderer.RenderServiceAccounts`,
+    `ServiceAccountsViewModel` and `AdminPageKind.ServiceAccounts`, with a default implementation
+    like every other page. The admin API has no listing, so the page asks once per account, up
+    to four pages of the accounts listing, and says so when the list may be incomplete.
+  - **What cannot be taken back takes two presses.** Anonymising an account, deleting a role,
+    deleting a service account and issuing a new secret are each a `<details class="confirm">`
+    whose summary is the first press and whose form holds the second. No script, and no extra
+    request. They were single buttons, one row from "Apply". The forms' actions and fields are
+    unchanged; a sheet that styled `.ops form` should now also style `.ops > .op`.
+  - Nine keys are new in `AdminText`: `NavServiceAccounts`, `ColumnClientId`, `ColumnScopes`,
+    `ServiceAccountsIntro`, `ServiceAccountsNone`, `ServiceAccountsIncomplete`, `RoleNoneOption`,
+    `ConfirmPrompt`, beside `AccountsNone` and `AuditNone` above. A translation file falls back
+    to English for each until it adds them.
+
 - **CIMD documents are held to three more CIMD-03 sentences**, each refused when the document is
   read, as `invalid_client`, by the resolver `AddCimdClientResolver` registers:
   - `grant_types` and `response_types` are intersected with what this server supports (§6). A
@@ -179,6 +256,17 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
   which is the point: `NotFound` tells a thief nothing was noticed.
 
 ### Fixed
+
+- **A newly issued service-account secret no longer travels in a URL.** `Boltway.AdminBff` answered
+  creating or rotating a service account with a redirect to `/users/{handle}?secret=...`, and the
+  account page read the value back off the query string. That put a live client secret in the
+  browser's history and in the access log of any proxy in front of the app that records request
+  lines. The page is now the POST's own response, the way the generated password has always been
+  shown, and nothing reads `secret` from a request - which also closes a link's ability to put a
+  string of its choosing into the console's credential card. **A deployment that created or
+  rotated a service account through the console before this release should treat that secret as
+  logged, and rotate it** after upgrading; whether its proxy recorded query strings is for the
+  deployment to check, and nothing here measured it.
 
 - **A `resource` of `https://host/` reaches the resource registered as `https://host`.** RFC 3986
   §6.2.3 makes an empty path and `/` the same resource, and a registration is refused with the

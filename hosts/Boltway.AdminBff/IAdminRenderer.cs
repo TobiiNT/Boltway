@@ -93,6 +93,17 @@ public sealed record AccountViewModel(
     /// </para>
     /// </remarks>
     public IReadOnlyList<string>? ScopesSupported { get; init; }
+
+    /// <summary>
+    /// The roles this directory defines, as the admin API listed them - or undefined when the
+    /// listing was not read.
+    /// </summary>
+    /// <remarks>
+    /// What the role field offers to tick. Undefined is "the server did not say", and the field is
+    /// then the free-text box it used to be: a list this page could not read must not become a page
+    /// on which no role can be set.
+    /// </remarks>
+    public JsonElement Roles { get; init; }
 }
 
 /// <summary>The create form. <c>E-27</c>.</summary>
@@ -100,7 +111,14 @@ public sealed record AccountViewModel(
 /// <param name="Error">Why the last attempt was refused, or <see langword="null"/>.</param>
 /// <param name="OperatorName">Who is signed in, for the shell.</param>
 public sealed record NewAccountViewModel(
-    AntiforgeryTokens Antiforgery, string? Error, string? OperatorName);
+    AntiforgeryTokens Antiforgery, string? Error, string? OperatorName)
+{
+    /// <summary>
+    /// The roles this directory defines, or undefined when the listing was not read.
+    /// </summary>
+    /// <remarks>Same contract as <see cref="AccountViewModel.Roles"/>.</remarks>
+    public JsonElement Roles { get; init; }
+}
 
 /// <summary>The audit log. <c>E-32</c>.</summary>
 /// <param name="Entries">The entries, as the admin API returned them.</param>
@@ -149,6 +167,35 @@ public sealed record RolesViewModel(
     /// held role gets deleted.
     /// </remarks>
     public bool HoldersTruncated { get; init; }
+}
+
+/// <summary>Every service account in the directory, on one page.</summary>
+/// <param name="Entries">
+/// One element per account that holds a service account: the account's <c>handle</c> and
+/// <c>role</c> as the admin API returned them, and <c>service_account</c>, the object
+/// <c>GET /admin/users/{handle}/service-account</c> answered.
+/// </param>
+/// <param name="Antiforgery">For the shell's sign-out form.</param>
+/// <param name="OperatorName">Who is signed in, for the shell.</param>
+/// <remarks>
+/// <para>
+/// <b>Assembled by this app, one call per account.</b> The admin API has no listing of service
+/// accounts, so the page is the accounts list walked and each account asked. That is why
+/// <see cref="Incomplete"/> exists: the walk is capped, and a call that failed is an account this
+/// page knows nothing about.
+/// </para>
+/// </remarks>
+public sealed record ServiceAccountsViewModel(
+    JsonElement Entries, AntiforgeryTokens Antiforgery, string? OperatorName)
+{
+    /// <summary>
+    /// Whether the walk stopped early or an account could not be asked.
+    /// </summary>
+    /// <remarks>
+    /// When it did, an empty list is not "there are none", and the page says the list may be
+    /// incomplete instead of saying so.
+    /// </remarks>
+    public bool Incomplete { get; init; }
 }
 
 /// <summary>
@@ -231,6 +278,11 @@ public interface IAdminRenderer
     /// <summary>Render the roles this realm defines.</summary>
     /// <param name="model">The roles.</param>
     string RenderRoles(RolesViewModel model) => DefaultAdminRenderer.Shipped.RenderRoles(model);
+
+    /// <summary>Every service account in the directory.</summary>
+    /// <param name="model">The accounts that hold one.</param>
+    string RenderServiceAccounts(ServiceAccountsViewModel model) =>
+        DefaultAdminRenderer.Shipped.RenderServiceAccounts(model);
 
     /// <summary>Render a generated password, once.</summary>
     /// <param name="model">Whose it is, and what it is.</param>

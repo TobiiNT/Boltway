@@ -91,6 +91,17 @@ public sealed class AdminApi(IHttpClientFactory clients, AdminBffOptions options
         SendAsync(http, HttpMethod.Patch,
             "/admin/users/" + Uri.EscapeDataString(handle) + "/service-account", body, ct);
 
+    /// <summary>Replace the scopes it holds, leaving its id and its secret alone.</summary>
+    /// <remarks>
+    /// The same <c>PATCH</c> as <see cref="SetServiceAccountEnabledAsync"/> with a different field.
+    /// An authorization server that predates the field answers <c>400</c> naming <c>enabled</c>,
+    /// which this app shows as the refusal it is.
+    /// </remarks>
+    public Task<AdminResult> SetServiceAccountScopesAsync(
+        HttpContext http, string handle, object body, CancellationToken ct) =>
+        SendAsync(http, HttpMethod.Patch,
+            "/admin/users/" + Uri.EscapeDataString(handle) + "/service-account", body, ct);
+
     /// <summary>Remove it.</summary>
     public Task<AdminResult> DeleteServiceAccountAsync(
         HttpContext http, string handle, CancellationToken ct) =>

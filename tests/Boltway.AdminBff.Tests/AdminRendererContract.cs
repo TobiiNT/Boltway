@@ -82,6 +82,15 @@ public abstract class AdminRendererContract
                 """),
             new AntiforgeryTokens("__t", Hostile), Hostile, Hostile)));
 
+        yield return ("service-accounts", Renderer.RenderServiceAccounts(new ServiceAccountsViewModel(
+            Render.Json(
+                $$"""
+                [{"handle":{{JsonString(Hostile)}},"role":[{{JsonString(Hostile)}}],
+                  "service_account":{"client_id":{{JsonString(Hostile)}},
+                                     "scopes":[{{JsonString(Hostile)}}],"enabled":true} }]
+                """),
+            new AntiforgeryTokens("__t", Hostile), Hostile)));
+
         yield return ("password", Renderer.RenderPassword(
             new PasswordViewModel(Hostile, Hostile, new AntiforgeryTokens("__t", Hostile), Hostile)));
 

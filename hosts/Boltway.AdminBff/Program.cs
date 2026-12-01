@@ -417,12 +417,21 @@ app.MapGet("/", async (
         : Refused(http, result);
 }).RequireAuthorization();
 
-app.MapGet("/users/new", (HttpContext http, IAntiforgery antiforgery, IAdminRenderer renderer) =>
+app.MapGet("/users/new", async (
+    HttpContext http, AdminApi api, IAntiforgery antiforgery, IAdminRenderer renderer, CancellationToken ct) =>
 {
     var tokens = Tokens(http, antiforgery);
 
+    // The roles the directory defines, so the form offers them instead of asking for one to be
+    // typed. Tolerated when it fails, like the service account on the account page: the renderer
+    // falls back to the box, and a listing that could not be read does not take the form with it.
+    var roles = await api.ListRolesAsync(http, ct);
+
     return Html(renderer.RenderNewAccount(new NewAccountViewModel(
-        tokens, http.Request.Query["error"], Who(http))));
+        tokens, http.Request.Query["error"], Who(http))
+    {
+        Roles = roles.Ok ? roles.Body : default,
+    }));
 }).RequireAuthorization();
 
 app.MapPost("/users/new", async (
@@ -476,53 +485,14 @@ app.MapPost("/users/new", async (
         Tokens(http, antiforgery), Who(http))));
 }).RequireAuthorization();
 
-app.MapGet("/users/{handle}", async (
+app.MapGet("/users/{handle}", (
     HttpContext http, AdminApi api, IAntiforgery antiforgery, IAdminRenderer renderer, string handle,
     CancellationToken ct) =>
-{
-    var result = await api.GetUserAsync(http, handle, ct);
-
-    if (!result.Ok)
-    {
-        return Refused(http, result);
-    }
-
-    // Asked for separately and tolerated when it fails. An authorization server that predates the
-    // endpoint answers 404, and the section then renders as absent rather than turning an upgrade
-    // into a broken account page.
-    var service = await api.GetServiceAccountAsync(http, handle, ct);
-
-    return Html(renderer.RenderAccount(new AccountViewModel(
-        result.Body, Tokens(http, antiforgery), http.Request.Query["notice"], Who(http))
-    {
-        // See the accounts page: a key and its {0}, never a composed sentence.
-        NoticeValue = http.Request.Query["notice_value"],
-
-        // Normalised rather than passed through. The API answers 200 with a JSON `null` for an
-        // account that holds none, and whether ReadFromJsonAsync turns that into ValueKind.Null or
-        // leaves the struct at Undefined is a framework detail this page must not depend on - the
-        // renderer shows the section for Null and hides it for Undefined, so getting it wrong hides
-        // the create button on exactly the accounts that need one.
-        //
-        // So: an object is the service account, anything else the server answered is "none", and a
-        // failed call is "the server did not say" - which is the one case that hides the section,
-        // for the older-image reason the renderer documents.
-        ServiceAccount = service.Ok
-            ? service.Body.ValueKind is JsonValueKind.Object ? service.Body : NoServiceAccount()
-            : default,
-
-        // Carried through the redirect rather than held anywhere. It is in this one response and
-        // then gone - the server keeps a digest, so nothing can produce it again.
-        NewSecret = http.Request.Query["secret"],
-
-        // What the create form offers to tick. Null when discovery could not be read, and then the
-        // form is the box it was before rather than a page that failed to render.
-        ScopesSupported = await ScopesSupportedAsync(http),
-    }));
-}).RequireAuthorization();
+    AccountPageAsync(http, api, antiforgery, renderer, handle, issued: null, ct)).RequireAuthorization();
 
 app.MapPost("/users/{handle}/service-account", async (
-    HttpContext http, AdminApi api, IAntiforgery antiforgery, string handle, CancellationToken ct) =>
+    HttpContext http, AdminApi api, IAntiforgery antiforgery, IAdminRenderer renderer, string handle,
+    CancellationToken ct) =>
 {
     await antiforgery.ValidateRequestAsync(http);
 
@@ -549,16 +519,45 @@ app.MapPost("/users/{handle}/service-account", async (
         return Refused(http, result);
     }
 
-    // In the query string, which is the ugly part of showing a secret once and is chosen
-    // deliberately: the alternative is holding it in a session, and a secret that lives in server
-    // state until somebody's session expires is a secret with a lifetime nobody chose. This one is
-    // in one URL, in one browser, until the next navigation.
-    var secret = result.Body.TryGetProperty("client_secret", out var minted)
+    // Rendered in this response, and it used to travel through a redirect's query string. That
+    // was chosen over holding it in a session, on the argument that it then lived "in one URL, in
+    // one browser, until the next navigation". The URL is the part that does not hold: a query
+    // string is written to the browser's history, and to the access log of any proxy in front of
+    // this app that records request lines, which is a credential at rest in places nobody chose.
+    //
+    // The generated password has always been shown this way - the page is the POST's own answer -
+    // and it is the third option the old comment did not weigh: nothing is stored, and nothing is
+    // in an address. What it costs is that reloading this page re-submits, which the browser asks
+    // about first and which would rotate the value; the same is true of the password page.
+    var issued = result.Body.TryGetProperty("client_secret", out var minted)
         ? minted.GetString() ?? string.Empty
         : string.Empty;
 
-    return Results.Redirect(
-        $"/users/{Uri.EscapeDataString(handle)}?secret={Uri.EscapeDataString(secret)}");
+    return await AccountPageAsync(http, api, antiforgery, renderer, handle, issued, ct);
+}).RequireAuthorization();
+
+// Change what it may ask for, and nothing else. The admin API's PATCH takes the whole new set and
+// leaves the client id and the secret where they were, so a service already deployed with them
+// keeps running and its next token carries the new scopes.
+//
+// The fragment on the redirect is the section's own id, so the operator lands back on the form
+// they pressed rather than at the top of a long page with a banner about something below it.
+app.MapPost("/users/{handle}/service-account/scopes", async (
+    HttpContext http, AdminApi api, IAntiforgery antiforgery, string handle, CancellationToken ct) =>
+{
+    await antiforgery.ValidateRequestAsync(http);
+
+    var form = await http.Request.ReadFormAsync(ct);
+
+    var result = await api.SetServiceAccountScopesAsync(
+        http, handle, new { scopes = AdminForm.Scopes(form["scopes"]) }, ct);
+
+    // Nothing ticked is sent as an empty list, and the API refuses it by name: a service account
+    // with no scope can never obtain a token. That refusal is the page the operator gets.
+    return result.Ok
+        ? Results.Redirect(
+            $"/users/{Uri.EscapeDataString(handle)}?notice={AdminText.NoticeApplied}#service-account")
+        : Refused(http, result);
 }).RequireAuthorization();
 
 // Rotate. The admin API has no separate verb for it - POSTing to /service-account a second time
@@ -571,7 +570,8 @@ app.MapPost("/users/{handle}/service-account", async (
 // operations to an operator even where they are one call to the API: one asks which scopes, and
 // this one must not.
 app.MapPost("/users/{handle}/service-account/rotate", async (
-    HttpContext http, AdminApi api, IAntiforgery antiforgery, string handle, CancellationToken ct) =>
+    HttpContext http, AdminApi api, IAntiforgery antiforgery, IAdminRenderer renderer, string handle,
+    CancellationToken ct) =>
 {
     await antiforgery.ValidateRequestAsync(http);
 
@@ -602,13 +602,12 @@ app.MapPost("/users/{handle}/service-account/rotate", async (
         return Refused(http, result);
     }
 
-    // The same one-URL hand-off the create path uses, and the comment there is the argument for it.
-    var rotated = result.Body.TryGetProperty("client_secret", out var minted)
+    // In this response and in no URL, like the create path, and the comment there is why.
+    var reissued = result.Body.TryGetProperty("client_secret", out var minted)
         ? minted.GetString() ?? string.Empty
         : string.Empty;
 
-    return Results.Redirect(
-        $"/users/{Uri.EscapeDataString(handle)}?secret={Uri.EscapeDataString(rotated)}");
+    return await AccountPageAsync(http, api, antiforgery, renderer, handle, reissued, ct);
 }).RequireAuthorization();
 
 app.MapPost("/users/{handle}/service-account/enabled", async (
@@ -662,11 +661,11 @@ app.MapPost("/users/{handle}/patch", async (
             // unrelated change wiped the account's permissions, silently and in the safe-looking
             // direction: fewer roles, no error, an almost-empty knowledge base at the next sign-in.
             //
-            // Split on whitespace so two roles can be typed in one box. Empty stays an empty array,
-            // which is still "clear them" - that is what the placeholder says and it has to remain
-            // possible - but it now takes deleting the text rather than opening the page.
-            roles = form["roles"].ToString()
-                .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            // Read through AdminForm.Roles, because the field has two shapes now: a ticked box per
+            // role when the directory's roles could be listed, and one space-separated string from
+            // the fallback box when they could not. Nothing ticked and an emptied box are both an
+            // empty array, which is still "clear them" and has to remain possible.
+            roles = AdminForm.Roles(form["roles"]),
             email = form["email"].ToString() is { Length: > 0 } e ? e : "-",
             email_verified = form["email_verified"].Count > 0,
             enabled = form["enabled"].Count > 0,
@@ -883,6 +882,106 @@ app.MapPost("/roles/{id}/delete", async (
         : Refused(http, result);
 }).RequireAuthorization();
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Service accounts
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// Every machine credential in the directory on one page. Until this existed the only way to answer
+// "which service accounts are there" was to open each account and look at the foot of its page.
+//
+// **One call per account, because the admin API has no listing.** The accounts are walked from the
+// same paged listing the accounts page reads, and each is asked for its service account in turn.
+// In turn rather than at once: every call reads this request's session for its token, and an
+// HttpContext is not something to share between concurrent tasks.
+//
+// Capped at four pages of the listing, so a view of this page is a bounded number of calls and
+// usually a handful. Past the cap, or when any call fails, the model says the list is incomplete
+// and the page says so before the table - never a short list drawn as the whole one. A listing
+// endpoint on the authorization server would make this one call; that is a change to its surface,
+// and this page does not wait for it.
+app.MapGet("/service-accounts", async (
+    HttpContext http, AdminApi api, IAntiforgery antiforgery, IAdminRenderer renderer,
+    CancellationToken ct) =>
+{
+    var entries = new List<object>();
+    var incomplete = false;
+    string? after = null;
+
+    for (var page = 0; ; page++)
+    {
+        if (page == 4)
+        {
+            incomplete = true;
+            break;
+        }
+
+        var users = await api.ListUsersAsync(http, after, ct);
+
+        if (!users.Ok)
+        {
+            // The first page failing is a refusal of the whole page, and the operator is told
+            // which rule refused. A later one failing is a partial list.
+            if (page == 0)
+            {
+                return Refused(http, users);
+            }
+
+            incomplete = true;
+            break;
+        }
+
+        if (users.Body.ValueKind is JsonValueKind.Object
+            && users.Body.TryGetProperty("users", out var listed)
+            && listed.ValueKind is JsonValueKind.Array)
+        {
+            foreach (var user in listed.EnumerateArray())
+            {
+                var handle = AdminMarkup.Text(user, "handle");
+
+                if (handle.Length == 0)
+                {
+                    continue;
+                }
+
+                var service = await api.GetServiceAccountAsync(http, handle, ct);
+
+                if (!service.Ok)
+                {
+                    incomplete = true;
+                    continue;
+                }
+
+                if (service.Body.ValueKind is JsonValueKind.Object)
+                {
+                    entries.Add(new
+                    {
+                        handle,
+                        role = AdminMarkup.Texts(user, "role"),
+                        service_account = service.Body,
+                    });
+                }
+            }
+        }
+
+        after = users.Body.ValueKind is JsonValueKind.Object
+            && users.Body.TryGetProperty("next", out var next)
+            && next.ValueKind is JsonValueKind.String
+                ? next.GetString()
+                : null;
+
+        if (after is not { Length: > 0 })
+        {
+            break;
+        }
+    }
+
+    return Html(renderer.RenderServiceAccounts(new ServiceAccountsViewModel(
+        JsonSerializer.SerializeToElement(entries), Tokens(http, antiforgery), Who(http))
+    {
+        Incomplete = incomplete,
+    }));
+}).RequireAuthorization();
+
 // A POST, because signing somebody out is a state change and a GET would let any page on the
 // internet do it to them.
 //
@@ -960,6 +1059,65 @@ static string? Who(HttpContext http) =>
 // renders the create form and Undefined renders nothing at all. Going through a literal keeps that
 // distinction from depending on how a JSON body happened to deserialize.
 static JsonElement NoServiceAccount() => JsonDocument.Parse("null").RootElement;
+
+// One account's page: what GET /users/{handle} answers, and what creating or rotating a service
+// account answers with the freshly issued value in it.
+//
+// A function because there are three callers now and the two that issue a credential must draw
+// exactly the page the first one does - the same account, the same service account read back, the
+// same roles and scopes - with one value added. That value is a parameter and never read from the
+// request: it used to arrive in the query string, which also meant any link could put a string of
+// its choosing into this app's own credential card.
+static async Task<IResult> AccountPageAsync(
+    HttpContext http, AdminApi api, IAntiforgery antiforgery, IAdminRenderer renderer, string handle,
+    string? issued, CancellationToken ct)
+{
+    var result = await api.GetUserAsync(http, handle, ct);
+
+    if (!result.Ok)
+    {
+        return Refused(http, result);
+    }
+
+    // Asked for separately and tolerated when it fails. An authorization server that predates the
+    // endpoint answers 404, and the section then renders as absent rather than turning an upgrade
+    // into a broken account page.
+    var service = await api.GetServiceAccountAsync(http, handle, ct);
+
+    // The directory's roles, for the field that assigns them. Tolerated the same way: a listing
+    // that could not be read leaves the renderer its free-text box.
+    var roles = await api.ListRolesAsync(http, ct);
+
+    return Html(renderer.RenderAccount(new AccountViewModel(
+        result.Body, Tokens(http, antiforgery), http.Request.Query["notice"], Who(http))
+    {
+        // See the accounts page: a key and its {0}, never a composed sentence.
+        NoticeValue = http.Request.Query["notice_value"],
+
+        // Normalised rather than passed through. The API answers 200 with a JSON `null` for an
+        // account that holds none, and whether ReadFromJsonAsync turns that into ValueKind.Null or
+        // leaves the struct at Undefined is a framework detail this page must not depend on - the
+        // renderer shows the section for Null and hides it for Undefined, so getting it wrong hides
+        // the create button on exactly the accounts that need one.
+        //
+        // So: an object is the service account, anything else the server answered is "none", and a
+        // failed call is "the server did not say" - which is the one case that hides the section,
+        // for the older-image reason the renderer documents.
+        ServiceAccount = service.Ok
+            ? service.Body.ValueKind is JsonValueKind.Object ? service.Body : NoServiceAccount()
+            : default,
+
+        // In this one response and then gone - the server keeps a digest, so nothing can produce it
+        // again.
+        NewSecret = issued,
+
+        // What the create form offers to tick. Null when discovery could not be read, and then the
+        // form is the box it was before rather than a page that failed to render.
+        ScopesSupported = await ScopesSupportedAsync(http),
+
+        Roles = roles.Ok ? roles.Body : default,
+    }));
+}
 
 static IResult Refused(HttpContext http, AdminResult result) =>
     result.Unauthenticated

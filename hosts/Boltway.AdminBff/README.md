@@ -110,9 +110,14 @@ Three tiers, in the order to reach for them. Each one hands over more and asks f
 | --- | --- | --- | --- |
 | `ADMIN_STYLESHEETS` | Colours, type, spacing | Configuration | No - it cannot reach the markup |
 | `IAdminLayout` | The document around a page: header, navigation, footer | One method | One way: drop `AdminPage.Body`, which is checked on every render |
-| `IAdminRenderer` | The pages themselves | Six methods, all optional | One way per value, and no check can find them |
+| `IAdminRenderer` | The pages themselves | One method per page, all optional | One way per value, and no check can find them |
 
-**Most of the demand is the middle one.** Restyling this app for a real deployment needed three
+**The first tier is smaller than it looks.** `admin.css` states every colour, its radius and its
+type stack as custom properties on `:root`, under the same names the authorization server's
+`authorization.css` uses. Name the shipped sheet and then your own in `ADMIN_STYLESHEETS`, restate
+the properties in yours, and the console is rebranded with no selector written.
+
+**Most of the remaining demand is the middle one.** Restyling this app for a real deployment needed three
 things a stylesheet could not supply, and two of them were the shell - a current-item state on the
 navigation, and somewhere for the rail to be a rail. The third was an audit timestamp, which is a
 renderer concern. So the tier that requires rewriting no pages at all covers two thirds of it.
@@ -136,6 +141,26 @@ buys today is that a fork replaces one class instead of doing surgery inside a s
 the stylesheet is configuration rather than a path you have to land a file on. Making this packable,
 so a deployment could reference it and register a renderer, is a separate decision about publishing
 an API surface.
+
+## The service accounts page asks once per account
+
+`/service-accounts` lists every service account in the directory. The admin API has no such
+listing, so this app builds it: it walks the accounts listing, up to four pages of it, and asks
+`GET /admin/users/{handle}/service-account` for each account in turn. A view of the page is
+therefore as many calls to the authorization server as there are accounts, bounded by that cap.
+
+Past the cap, or when a call fails, the page says the list may be incomplete before it draws the
+table, and it never says "there are none" on a partial walk. A listing endpoint on the
+authorization server would make this one call. That is a change to its surface and has not been
+made.
+
+## A secret is shown in the response that issued it
+
+Creating or rotating a service account answers with the account's page, the new secret on it, as
+the body of that POST. It is in no URL, no cookie and no server-side session, and reloading the
+page asks the browser to re-submit, which would rotate it again. The generated password is shown
+the same way. Until 0.6.0 the secret was passed through a redirect's query string; see the
+changelog if this console was used to issue one before then.
 
 ## Signing out ends both sessions
 
