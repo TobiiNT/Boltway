@@ -1,27 +1,37 @@
 /*
- * The sign-in and consent pages, as this host serves them.
+ * The sign-in, consent and account pages, as this host serves them.
  *
  * Linked by default and removable with `UI_STYLESHEETS=""`. A deployment with its own design
- * mounts a volume over /app/wwwroot/css and points UI_STYLESHEETS at what it put there.
+ * mounts a volume over /app/wwwroot/css and points UI_STYLESHEETS at what it put there, or keeps
+ * this file and links a second sheet after it that only restates the custom properties below.
  *
- * Deliberately neutral: system fonts, no brand colour, both colour schemes. This image is the
- * reference container for every Boltway deployment, so anything here that looked like
- * somebody's brand would be a brand every other deployment inherited.
+ * Neutral, and finished. System fonts, no brand colour, both colour schemes: this image is the
+ * reference container for every Boltway deployment, so anything here that looked like somebody's
+ * brand would be a brand every other deployment inherited. Neutral used to also mean unarranged -
+ * one narrow column, every list a bulleted list, every button the same button - and that part
+ * was a decision nobody made. A page where "End this session" and "Sign in" are the same blue
+ * rectangle is not a neutral page, it is one that left the reader to work out which is which.
  *
- * ── Why it is mostly element selectors ───────────────────────────────────────
+ * ── What a deployment restyles without touching a selector ───────────────────
  *
- * The markup carries a `bw-` class on each block a sheet has to find - the shell and its two
- * boxes, the brand lines, the three consent paragraphs, the scope and resource lists, the
- * decision and sign-in forms, the divider and the asides. Inside those blocks it is a heading, a
- * paragraph, a list or a control, so that is what this file selects on. Six classes are hooked
- * here; the rest exist for a deployment's own sheet, and are a contract for that reason - see
- * *the rendered markup is part of the surface too* in CLAUDE.md before renaming one.
+ * Every colour, the corner radius and the type stack are custom properties on :root. A sheet
+ * linked after this one that sets `--accent` and `--page` has rebranded these pages and inherits
+ * every layout fix made here afterwards. The nine names this file has always had keep their
+ * meaning; the rest are new and listed with them.
  *
- * `button[value="approve"]` is the one attribute hook used, and it is safe for a specific
- * reason rather than by luck: `PostConsentAsync` reads form["decision"] and compares it to
- * "approve" ordinally, so those two strings are a wire contract, asserted by
+ * ── What is a hook ───────────────────────────────────────────────────────────
+ *
+ * The markup carries a `bw-` class on each block a sheet has to find, and those classes are a
+ * contract - see *the rendered markup is part of the surface too* in CLAUDE.md before renaming
+ * one. Inside a block it is a heading, a paragraph, a list or a control, so that is what this
+ * file selects on.
+ *
+ * `button[value="approve"]` is the one attribute hook kept, beside the `bw-primary` class the
+ * shipped renderer now also writes, and it is safe for a specific reason rather than by luck:
+ * `PostConsentAsync` reads form["decision"] and compares it to "approve" ordinally, so those two
+ * strings are a wire contract, asserted by
  * `Consent_names_the_decision_field_the_way_the_endpoint_reads_it` in the renderer contract
- * suite. A renderer that changes them fails that test long before it reaches this file.
+ * suite. A replacement renderer that writes no class still gets a primary Approve.
  *
  * `.bw-warning` is the class that shows why naming a block beats matching its shape. It exists
  * because this file needed it: the first attempt used `p:has(> strong:first-child)`, on the
@@ -31,12 +41,19 @@
  * text node, so the two paragraphs naming the client host and the redirect host matched too, and
  * the page came back with three warning boxes. Three is the same as none - it drowns the one N-14
  * actually asks for.
+ *
+ * ── Nothing here is physical ─────────────────────────────────────────────────
+ *
+ * Every edge is stated in inline and block terms, so the pages mirror under `dir="rtl"` with no
+ * second rule: an accent bar on `border-left` trails the text it introduces in Arabic or Hebrew.
+ * The two arrows drawn in generated content are the exception and each has its mirrored twin.
  */
 
 :root {
   color-scheme: light dark;
 
-  --page: #ffffff;
+  /* The nine this file has always had. */
+  --page: #f4f5f7;
   --ink: #16181d;
   --muted: #5b6472;
   --line: #dfe3ea;
@@ -45,50 +62,122 @@
   --accent-ink: #ffffff;
   --caution-bg: #fff8e6;
   --caution-line: #e3b341;
+
+  /* The card the page sits on, and the quieter fill inside it. */
+  --surface: #ffffff;
+  --surface-quiet: #f6f7f9;
+
+  /* A receipt: what the reader just did, done. */
+  --ok-bg: #edf9f1;
+  --ok-line: #3f9b63;
+
+  /* A control that ends or removes something. */
+  --danger: #b42318;
+  --danger-bg: #fdecea;
+
+  --radius: 10px;
+  --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 8px 24px rgb(16 24 40 / 6%);
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --page: #14161a;
+    --page: #0f1115;
     --ink: #e8eaed;
     --muted: #9aa3b2;
     --line: #2c313a;
-    --field: #1c1f25;
-    --accent: #6f9bff;
-    --accent-ink: #10131a;
+    --field: #12151a;
+    --accent: #7aa2ff;
+    --accent-ink: #0d1220;
     --caution-bg: #2b2416;
     --caution-line: #9c7a26;
+
+    --surface: #171a20;
+    --surface-quiet: #1d2128;
+
+    --ok-bg: #14261b;
+    --ok-line: #3f9b63;
+
+    --danger: #ff8f84;
+    --danger-bg: #2c1614;
+
+    --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 8px 24px rgb(0 0 0 / 30%);
   }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 body {
   margin: 0;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--font);
   font-size: 1rem;
-  line-height: 1.6;
+  line-height: 1.55;
 
   color: var(--ink);
   background: var(--page);
+  -webkit-text-size-adjust: 100%;
 }
 
-/* The shell is two boxes - a brand panel and the server's markup - and this sheet stacks them
-   rather than splitting them, which is what a neutral default should do: a panel down one side is
-   a design decision, and this file's whole job is to make none. The measure that used to be on
-   `body` is here, so the pages read exactly as wide as they did.
-
-   A deployment wanting the split has both boxes to work with and needs no markup of its own. */
+/* ── The shell ──────────────────────────────────────────────────────────────
+ *
+ * Two boxes, stacked: the brand panel, then the server's markup as a card. Stacked rather than
+ * split down the middle because a panel down one side is a design decision and this file's job
+ * is to make none. A deployment wanting the split has both boxes and needs no markup of its own.
+ *
+ * The measure depends on the page. A sign-in is a few controls and reads best narrow; a list of
+ * sessions has a URL and three timestamps per row and does not. The second class on the shell
+ * says which, and a page kind this file has not heard of gets the narrow one.
+ */
 .bw-shell {
-  margin: 0 auto;
-  padding: 3rem 1.25rem 4rem;
-  max-width: 34rem;
+  --measure: 26rem;
+
+  display: grid;
+  grid-template-columns: minmax(0, var(--measure));
+  justify-content: center;
+  align-content: start;
+  gap: 1.25rem;
+
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: clamp(1.5rem, 9vh, 6rem) 1rem 3rem;
 }
 
-.bw-panel { margin-bottom: 2rem; }
+.bw-page-consent,
+.bw-page-error {
+  --measure: 30rem;
+}
+
+.bw-page-account,
+.bw-page-sessions,
+.bw-page-consents {
+  --measure: 38rem;
+}
+
+.bw-content {
+  padding: 2rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) + 4px);
+  box-shadow: var(--shadow);
+}
+
+/* A deployment with no logo and no panel sentences gets an empty <aside>, and an empty grid row
+   still takes a gap. `:empty` holds because the layout writes the panel with no whitespace. */
+.bw-panel:empty {
+  display: none;
+}
+
+.bw-panel {
+  padding-inline: 0.25rem;
+}
 
 /* The deployment's own logo, when one is configured. Bounded, because it is a path this host
-   was handed and not an asset this stylesheet has ever seen. It moved into the brand panel with
-   the shell; `body > img` matched nothing afterwards, which is a logo of whatever size the file
-   happens to be, on every page. */
+   was handed and not an asset this stylesheet has ever seen. */
 .bw-brand {
   margin: 0;
 }
@@ -96,27 +185,32 @@ body {
 .bw-brand img {
   display: block;
   max-width: 10rem;
-  max-height: 3rem;
+  max-height: 2.5rem;
 }
 
 /* The two panel lines, when a deployment supplies them. Quiet: they are the shell saying where
    the reader is, and nothing here may compete with the client hostname below. */
 .bw-tagline,
 .bw-domain {
-  margin: 0.75rem 0 0;
+  margin: 0.5rem 0 0;
   font-size: 0.8125rem;
   color: var(--muted);
 }
 
 .bw-domain {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  margin-top: 0.125rem;
+  font-family: var(--mono);
 }
+
+/* ── Type ─────────────────────────────────────────────────────────────────── */
 
 h1 {
   margin: 0 0 1.25rem;
   font-size: 1.5rem;
-  line-height: 1.3;
+  font-weight: 650;
+  line-height: 1.25;
   letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
 }
 
 /* Small and quiet rather than small and shouted. `text-transform: uppercase` is not a font
@@ -126,7 +220,7 @@ h1 {
    cursive joins and leaves a word rendered as its isolated forms. Weight and colour carry the
    heading instead, and they cost no script anything. */
 h2 {
-  margin: 2rem 0 0.5rem;
+  margin: 1.75rem 0 0.5rem;
   font-size: 0.8125rem;
   font-weight: 600;
   color: var(--muted);
@@ -134,6 +228,15 @@ h2 {
 
 p {
   margin: 0 0 0.875rem;
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 0.15em;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
 }
 
 /* The client hostname and the redirect hostname. N-14 makes these the most important text on the
@@ -151,12 +254,23 @@ em {
 }
 
 code {
-  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  font-family: var(--mono);
   font-size: 0.875em;
   padding: 0.1em 0.35em;
+  background: var(--surface-quiet);
   border: 1px solid var(--line);
   border-radius: 4px;
   overflow-wrap: anywhere;
+}
+
+time {
+  white-space: nowrap;
+}
+
+hr {
+  margin: 1.5rem 0;
+  border: 0;
+  border-top: 1px solid var(--line);
 }
 
 ul {
@@ -168,72 +282,180 @@ li {
   margin-bottom: 0.35rem;
 }
 
-/* The device warning on consent, and the failed sign-in on login.
+/* ── Things the page says about what just happened ────────────────────────── */
 
-   The accent bar is on the side the text starts from, which is the left of this paragraph in
-   English and the right of it in Arabic or Hebrew. `border-left` would pin it to the left in both
-   and leave it trailing the text it is meant to introduce, so the bar and the two corners it
-   squares off are all stated in inline terms and mirror with the page. */
-.bw-warning {
+/* The device warning on consent, the failed sign-in, and every refusal a form can answer with.
+   The accent bar is on the side the text starts from. */
+.bw-warning,
+.bw-notice {
   padding: 0.75rem 0.875rem;
   margin-bottom: 1.25rem;
-  background: var(--caution-bg);
-  border-inline-start: 3px solid var(--caution-line);
+  border-inline-start: 3px solid;
   border-radius: 4px;
   border-start-start-radius: 0;
   border-end-start-radius: 0;
 }
 
+.bw-warning {
+  background: var(--caution-bg);
+  border-color: var(--caution-line);
+}
+
+/* A receipt. Green rather than the warning's amber, because the two are opposite answers to the
+   same question - did the thing I pressed work - and one colour for both makes a reader check. */
+.bw-notice {
+  background: var(--ok-bg);
+  border-color: var(--ok-line);
+}
+
+/* Nested in the account page's definition list, where a paragraph margin would open a gap under
+   the last row. */
+dd > .bw-notice {
+  margin: 0.25rem 0 0;
+}
+
+/* "There is nothing here", as a state of the page rather than a sentence that reads like a
+   caption for a list that failed to load. */
+.bw-empty {
+  padding: 1.75rem 1rem;
+  text-align: center;
+  color: var(--muted);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+}
+
+/* What a control on this page does not do. Said, and quieter than what it does. */
+.bw-footnote {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+/* ── Controls ─────────────────────────────────────────────────────────────── */
+
 form {
-  margin-top: 1.5rem;
+  margin: 1.5rem 0 0;
 }
 
 label {
-  font-size: 0.9375rem;
-  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 550;
+}
+
+/* A label over its control. The line break in the markup is for a page with no stylesheet; here
+   the label is a block and the break would be a second gap. */
+.bw-field {
+  margin: 0 0 1rem;
+}
+
+.bw-field label {
+  display: block;
+  margin-bottom: 0.375rem;
+}
+
+.bw-field br {
+  display: none;
 }
 
 input[type="text"],
 input[type="password"] {
+  display: block;
   width: 100%;
-  box-sizing: border-box;
-  margin-top: 0.25rem;
-  padding: 0.6rem 0.7rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
 
   font: inherit;
   color: var(--ink);
   background: var(--field);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius);
+}
+
+input[type="text"]:hover,
+input[type="password"]:hover {
+  border-color: var(--muted);
+}
+
+input[type="checkbox"] {
+  width: 1.05rem;
+  height: 1.05rem;
+  margin: 0;
+  accent-color: var(--accent);
+  flex: none;
+}
+
+/* The box and its sentence on one line, the sentence wrapping beside the box rather than under
+   it. */
+.bw-check label {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.bw-check input {
+  margin-top: 0.15rem;
+}
+
+.bw-check {
+  margin: 0 0 1.25rem;
 }
 
 input:focus-visible,
-button:focus-visible {
+button:focus-visible,
+a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
+/* Every button starts as the quiet one. Which button on a page is the point of the page is said
+   by the renderer, not guessed here: the old rule made any form's only button primary, which
+   made "Sign out", "End this session" and "Link another provider" all the loudest thing on
+   their pages. */
 button {
-  padding: 0.6rem 1.1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0.5rem 1.1rem;
+
   font: inherit;
+  font-weight: 550;
   color: var(--ink);
-  background: var(--field);
+  background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius);
   cursor: pointer;
 }
 
 button:hover:not(:disabled) {
   border-color: var(--muted);
+  background: var(--surface-quiet);
 }
 
-/* Approve, and the sign-in submit. `value="approve"` is a wire contract - see the note at the
-   top - and `form > button` with no value is the single submit on each sign-in form. */
-button[value="approve"],
-form > button[type="submit"]:not([name]) {
+.bw-primary,
+button[value="approve"] {
   color: var(--accent-ink);
   background: var(--accent);
   border-color: var(--accent);
+}
+
+.bw-primary:hover:not(:disabled),
+button[value="approve"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, var(--ink));
+  border-color: color-mix(in srgb, var(--accent) 88%, var(--ink));
+}
+
+/* Ends or removes something. Outlined rather than filled: it has to be findable by the reader
+   who came to press it without being the first thing everybody else's eye lands on. */
+.bw-danger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+}
+
+.bw-danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+  border-color: var(--danger);
 }
 
 /* A-11: a configured-but-unavailable provider renders disabled with its reason beside it. It has
@@ -245,12 +467,442 @@ button:disabled {
   border-style: dashed;
 }
 
-/* Each external provider is its own form, so without this they stack with a full form margin
-   between every button. */
-form + form {
-  margin-top: 0.5rem;
+/* ── Sign in ──────────────────────────────────────────────────────────────── */
+
+/* The forms whose button is the page: as wide as the fields above it. */
+.bw-signin button,
+.bw-form button,
+.bw-providers button,
+.bw-page-logout form button {
+  width: 100%;
 }
 
-form + form p {
+.bw-signin {
+  margin-top: 0;
+}
+
+.bw-signin button {
+  margin-top: 0.25rem;
+}
+
+/* Each external provider is its own form, so without this they stack with a full form margin
+   between every button. */
+.bw-providers {
+  display: grid;
+  gap: 0.625rem;
+  margin-bottom: 1.25rem;
+}
+
+.bw-providers form,
+.bw-providers p {
   margin: 0;
+}
+
+/* Why a provider is unavailable, under the button it explains. */
+.bw-providers em {
+  display: block;
+  margin-top: 0.375rem;
+  font-size: 0.8125rem;
+}
+
+/* "or use a password", with a rule either side. The rules are generated, so the sentence stays
+   the only text in the paragraph and reads the same with no stylesheet. */
+.bw-or {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.25rem 0;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.bw-or::before,
+.bw-or::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+
+/* The one link under a decision: forgotten password, go to sign in. */
+.bw-aside {
+  margin: 1.25rem 0 0;
+  font-size: 0.9375rem;
+  text-align: center;
+}
+
+/* ── Consent ──────────────────────────────────────────────────────────────── */
+
+/* Who is asking, what it calls itself, and where the code goes: one statement in one box. */
+.bw-request {
+  padding: 1rem 1.125rem;
+  margin-bottom: 1.25rem;
+  background: var(--surface-quiet);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.bw-request p:last-child {
+  margin-bottom: 0;
+}
+
+/* The identity. Larger than the name claim under it by class, never by position - the three
+   paragraphs in this box have the same shape, and a rule that enlarged "the first strong" would
+   enlarge the redirect host with it. */
+.bw-client strong {
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+.bw-name,
+.bw-redirect {
+  font-size: 0.9375rem;
+}
+
+.bw-name {
+  color: var(--muted);
+}
+
+.bw-client-logo {
+  vertical-align: text-bottom;
+  border-radius: 4px;
+}
+
+.bw-redirect strong {
+  overflow-wrap: anywhere;
+}
+
+/* What is being asked for, as rows. The marker is drawn rather than a list bullet so the rows
+   can be ruled off without the bullet hanging outside the rule. */
+.bw-scopes,
+.bw-resources {
+  margin: 0 0 0.875rem;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.bw-scopes li,
+.bw-resources li {
+  display: flow-root;
+  margin: 0;
+  padding: 0.55rem 0;
+  padding-inline-start: 1.25rem;
+  border-bottom: 1px solid var(--line);
+  position: relative;
+}
+
+.bw-scopes li::before,
+.bw-resources li::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0.25rem;
+  top: 1.15rem;
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.bw-resources li::before {
+  background: var(--muted);
+}
+
+/* Approve and deny, the same size. A deny that is smaller or greyer than the approve beside it
+   is a page nudging the answer. */
+.bw-decision {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+/* ── Errors ───────────────────────────────────────────────────────────────── */
+
+.bw-reference {
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+/* The half written for whoever built the client. */
+.bw-developer {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.bw-developer p {
+  margin-bottom: 0.5rem;
+}
+
+/* ── The account pages ────────────────────────────────────────────────────── */
+
+/* The way back, above the heading. The arrow is generated so the link's text stays the sentence
+   a deployment translated, and it points the way the page reads. */
+.bw-back {
+  margin: 0 0 1rem;
+  font-size: 0.875rem;
+}
+
+.bw-back a {
+  text-decoration: none;
+  color: var(--muted);
+}
+
+.bw-back a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.bw-back a::before {
+  content: "\2190\00a0";
+}
+
+[dir="rtl"] .bw-back a::before {
+  content: "\2192\00a0";
+}
+
+/* Handle, address, roles: a label column and a value column. A <dd> with no <dt> of its own -
+   the verification button, and its receipt - stays in the value column under the address. */
+.bw-profile {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.5rem 1.25rem;
+  margin: 0 0 1.5rem;
+}
+
+.bw-profile dt {
+  grid-column: 1;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.bw-profile dd {
+  grid-column: 2;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.bw-profile form {
+  margin: 0.125rem 0 0;
+}
+
+.bw-profile button {
+  min-height: 2.25rem;
+  padding-block: 0.3rem;
+  font-size: 0.9375rem;
+}
+
+/* What can be done here, as rows to press. Each is a whole-width target, because the links were
+   three short underlined phrases in a bulleted list and the page they sit on is mostly opened on
+   a phone. A row with no link - "this account has no password to change" - is the same row,
+   quieter, with nothing to press. */
+.bw-actions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.bw-actions li {
+  margin: 0;
+  padding: 0.875rem 1rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.bw-actions li + li {
+  border-top: 1px solid var(--line);
+}
+
+.bw-actions li:has(> a) {
+  padding: 0;
+}
+
+.bw-actions a {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.875rem 1rem;
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.bw-actions a::after {
+  content: "\203a";
+  color: var(--muted);
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+[dir="rtl"] .bw-actions a::after {
+  content: "\2039";
+}
+
+.bw-actions a:hover {
+  background: var(--surface-quiet);
+}
+
+.bw-actions a:focus-visible {
+  outline-offset: -2px;
+}
+
+.bw-signout {
+  margin-top: 1.25rem;
+}
+
+/* Linked providers and the ones that can be. */
+.bw-links {
+  display: grid;
+  gap: 0.625rem;
+  justify-items: start;
+}
+
+.bw-links form,
+.bw-links p {
+  margin: 0;
+}
+
+.bw-linked {
+  color: var(--muted);
+}
+
+/* One application and what it may do: a card per authorization, on both the sessions page and
+   the approvals page, because they are two views of the same thing. */
+.bw-grants {
+  display: grid;
+  gap: 0.875rem;
+  margin: 0 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.bw-grant {
+  margin: 0;
+  padding: 1rem 1.125rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.bw-grant p {
+  margin: 0;
+}
+
+.bw-grant-client strong {
+  font-size: 1.0625rem;
+  overflow-wrap: anywhere;
+}
+
+/* The full client id under its host. Chosen by the client and, for a CIMD client, a URL: shown
+   whole, and quiet. */
+.bw-grant-id {
+  margin-bottom: 0.75rem !important;
+}
+
+.bw-grant-id code {
+  padding: 0;
+  font-size: 0.8125rem;
+  color: var(--muted);
+  background: none;
+  border: 0;
+}
+
+.bw-grant-at {
+  margin-top: 0.75rem !important;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.bw-grant .bw-scopes,
+.bw-grant .bw-resources {
+  margin-bottom: 0.75rem;
+  font-size: 0.9375rem;
+}
+
+.bw-grant .bw-resources {
+  margin-top: 0.375rem;
+}
+
+.bw-grant-meta {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.bw-grant form {
+  margin-top: 0.875rem;
+}
+
+.bw-grant button {
+  min-height: 2.25rem;
+  padding-block: 0.3rem;
+  font-size: 0.9375rem;
+}
+
+.bw-endall {
+  margin: 0 0 1.25rem;
+}
+
+/* "End every session?", the button that does it, and the way out. */
+.bw-confirm {
+  padding: 1rem 1.125rem;
+  margin-bottom: 1.25rem;
+  background: var(--danger-bg);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line));
+  border-radius: var(--radius);
+}
+
+.bw-confirm form {
+  margin-top: 0.75rem;
+}
+
+.bw-confirm p:last-child {
+  margin: 0.75rem 0 0;
+  font-size: 0.9375rem;
+}
+
+/* On the two list pages the footnote's one link sits where the reader finishes reading, at the
+   start of the line rather than centred under a card. */
+.bw-page-consents .bw-aside {
+  margin-top: 0;
+  text-align: start;
+}
+
+/* ── A phone ──────────────────────────────────────────────────────────────── */
+
+@media (max-width: 30rem) {
+  .bw-shell {
+    padding: 1.25rem 0.75rem 2rem;
+  }
+
+  .bw-content {
+    padding: 1.25rem;
+  }
+
+  /* The label over the value instead of beside it: a handle and an address do not fit next to
+     their labels at this width without one of them wrapping mid-word. */
+  .bw-profile {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.125rem;
+  }
+
+  .bw-profile dt,
+  .bw-profile dd {
+    grid-column: 1;
+  }
+
+  .bw-profile dd + dt {
+    margin-top: 0.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  input,
+  .bw-actions a {
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
 }

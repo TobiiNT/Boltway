@@ -229,7 +229,9 @@ the page itself has to remain the client's hostname, which is what N-14 is about
 
 The stylesheet lives at `/app/wwwroot/css/authorization.css` in the image. A deployment with its
 own design mounts a volume over `/app/wwwroot/css` and points `UI_STYLESHEETS` at what it put
-there - no rebuild and no fork.
+there - no rebuild and no fork. A deployment that only wants its own colours keeps the shipped
+sheet and names a second one after it: every colour is a custom property, listed at the top of the
+file, and [`docs/INTERACTION-PAGES.md`](../../docs/INTERACTION-PAGES.md) says which.
 
 ### `FEDERATED_CLIENTS`: a service account with no secret to store
 

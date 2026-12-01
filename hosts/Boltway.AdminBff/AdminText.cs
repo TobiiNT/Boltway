@@ -186,6 +186,13 @@ public sealed class AdminText
     /// <summary>The cursor link to the next page of accounts.</summary>
     public const string NextPage = nameof(NextPage);
 
+    /// <summary>Said under the accounts table when the API answered with an empty list.</summary>
+    /// <remarks>
+    /// "On this page" and not "in this directory": the list is keyset-paged, and the page after the
+    /// last account is an empty one that a followed link can land on.
+    /// </remarks>
+    public const string AccountsNone = nameof(AccountsNone);
+
     // ── one account ─────────────────────────────────────────────────────────
 
     /// <summary>Label: the account's stable identifier.</summary>
@@ -368,6 +375,9 @@ public sealed class AdminText
 
     /// <summary>Column: anything else worth recording.</summary>
     public const string ColumnDetail = nameof(ColumnDetail);
+
+    /// <summary>Said under the audit table when the API answered with an empty list.</summary>
+    public const string AuditNone = nameof(AuditNone);
 
     // ── roles ───────────────────────────────────────────────────────────────
 
@@ -599,6 +609,7 @@ public sealed class AdminText
         [StateActive] = "active",
         [StateDisabled] = "disabled",
         [NextPage] = "Next page",
+        [AccountsNone] = "No accounts on this page.",
 
         [FieldSubject] = "Subject",
         [FieldRealm] = "Realm",
@@ -676,6 +687,7 @@ public sealed class AdminText
         [ColumnTarget] = "Target",
         [ColumnOutcome] = "Outcome",
         [ColumnDetail] = "Detail",
+        [AuditNone] = "Nothing has been recorded yet.",
 
         [NavRoles] = "Roles",
         [RoleIdFixed] = "The id cannot be changed. It is what tokens carry and what a resource "

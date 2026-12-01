@@ -129,9 +129,17 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
 
         var body = new StringBuilder(Notice(model.Notice, model.NoticeValue));
 
-        body.Append("<h1>").Append(_text[AdminText.NavAccounts]).Append("</h1>")
-            .Append("<p><a href=\"/users/new\">").Append(_text[AdminText.CreateAccount]).Append("</a></p>")
-            .Append("<table><thead><tr><th>").Append(_text[AdminText.ColumnHandle])
+        // The heading and the one thing this page lets an operator start, on one line. The link was
+        // a paragraph of its own under the heading and read as a sentence about the table; it is
+        // the page's primary action, and `action` is what lets a sheet draw it as one.
+        //
+        // The table sits in a box of its own because a table cannot scroll sideways and a box can:
+        // on a phone the fourth column was off the edge of the page with no way to reach it.
+        body.Append("<div class=\"page-head\"><h1>").Append(_text[AdminText.NavAccounts]).Append("</h1>")
+            .Append("<a class=\"action\" href=\"/users/new\">")
+            .Append(_text[AdminText.CreateAccount]).Append("</a></div>")
+            .Append("<div class=\"table-wrap\"><table><thead><tr><th>")
+            .Append(_text[AdminText.ColumnHandle])
             .Append("</th><th>").Append(_text[AdminText.ColumnEmail])
             .Append("</th><th>").Append(_text[AdminText.ColumnRole])
             .Append("</th><th>").Append(_text[AdminText.ColumnState])
@@ -143,17 +151,21 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
             : model.Page.TryGetProperty("users", out var b) ? b
             : default;
 
+        var listed = 0;
+
         if (users.ValueKind is JsonValueKind.Array)
         {
             foreach (var user in users.EnumerateArray())
             {
                 var handle = Text(user, "handle");
 
+                listed++;
+
                 body.Append("<tr><td><a href=\"/users/").Append(Encode(Uri.EscapeDataString(handle))).Append("\">")
                     .Append(Encode(handle)).Append("</a></td><td>")
                     .Append(Encode(Text(user, "email")))
-                    .Append(Flag(user, "email_verified") ? " ✓" : string.Empty)
-                    .Append("</td><td>").Append(Encode(TextList(user, "role")))
+                    .Append(Flag(user, "email_verified") ? " <span class=\"verified\">✓</span>" : string.Empty)
+                    .Append("</td><td>").Append(Chips(Texts(user, "role")))
                     // Marked in the list as well as on the detail page, because "who can administer
                     // this directory" is a question asked of the whole table, and answering it
                     // one account at a time means opening every row.
@@ -163,18 +175,21 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
                         && Texts(user, "role").Any(r => _adminRoles.Contains(r, StringComparer.Ordinal))
                             ? " <span class=\"admin-badge\">" + _text[AdminText.AdminBadge] + "</span>"
                             : string.Empty)
-                    // Classed by which state it is, not just that it is one. "Active" and "disabled"
-                    // are the two answers in the column an operator scans this table for, and a
-                    // stylesheet that can only find "the state cell" can mark neither of them.
                     .Append("</td><td>")
-                    .Append(Text(user, "disabled_at") is { Length: > 0 }
-                        ? "<span class=\"state disabled\">" + _text[AdminText.StateDisabled] + "</span>"
-                        : "<span class=\"state active\">" + _text[AdminText.StateActive] + "</span>")
+                    .Append(State(Text(user, "disabled_at") is { Length: > 0 }))
                     .Append("</td></tr>");
             }
         }
 
-        body.Append("</tbody></table>");
+        body.Append("</tbody></table></div>");
+
+        // Said, rather than left as a header row over nothing: a table with no rows is what a failed
+        // read looks like too. Only when the API answered with a list - anything else is a shape
+        // this app did not understand, and "there are none" would be a claim about it.
+        if (listed == 0 && users.ValueKind is JsonValueKind.Array)
+        {
+            body.Append("<p class=\"empty\">").Append(_text[AdminText.AccountsNone]).Append("</p>");
+        }
 
         // The cursor, not a page number. E-25 is keyset-paged because subjects are ULIDs, and an
         // offset would make the last page read every page before it.
@@ -182,7 +197,8 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
             && model.Page.TryGetProperty("next", out var next)
             && next.ValueKind is JsonValueKind.String)
         {
-            body.Append("<p><a href=\"/?after=").Append(Encode(Uri.EscapeDataString(next.GetString()!)))
+            body.Append("<p class=\"pager\"><a href=\"/?after=")
+                .Append(Encode(Uri.EscapeDataString(next.GetString()!)))
                 .Append("\">").Append(_text[AdminText.NextPage]).Append("</a></p>");
         }
 
@@ -203,8 +219,22 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
         var hidden = Hidden(model.Antiforgery);
         var body = new StringBuilder(Notice(model.Notice, model.NoticeValue));
 
-        body.Append("<h1>").Append(Encode(handle)).Append("</h1>")
-            .Append("<dl>")
+        var disabled = Text(user, "disabled_at") is { Length: > 0 };
+
+        // The way back first, then whose page this is and the two facts about them an operator
+        // checks before changing anything: whether they can sign in, and whether they administer
+        // this directory. Both were on the accounts list and nowhere on the page the list links to,
+        // so an operator arriving from a search or an audit row had to read the form's checkbox to
+        // learn the account was disabled.
+        body.Append(Back("/", AdminText.BackToAccounts))
+            .Append("<div class=\"page-head\"><h1>").Append(Encode(handle)).Append("</h1>")
+            .Append(State(disabled))
+            .Append(_adminRoles is not null
+                && Texts(user, "role").Any(r => _adminRoles.Contains(r, StringComparer.Ordinal))
+                    ? "<span class=\"admin-badge\">" + _text[AdminText.AdminBadge] + "</span>"
+                    : string.Empty)
+            .Append("</div>")
+            .Append("<dl class=\"facts\">")
             .Append("<dt>").Append(_text[AdminText.FieldSubject]).Append("</dt><dd><code>")
             .Append(Encode(Text(user, "subject"))).Append("</code></dd>")
             .Append("<dt>").Append(_text[AdminText.FieldRealm]).Append("</dt><dd>")
@@ -213,10 +243,9 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
             .Append(Flag(user, "has_password") ? _text[AdminText.PasswordSet] : _text[AdminText.PasswordNone])
             .Append("</dd></dl>");
 
-        var disabled = Text(user, "disabled_at") is { Length: > 0 };
-
         body.Append("<h2>").Append(_text[AdminText.SectionChange]).Append("</h2>")
-            .Append("<form method=\"post\" action=\"/users/").Append(Encode(Uri.EscapeDataString(handle)))
+            .Append("<form method=\"post\" class=\"card\" action=\"/users/")
+            .Append(Encode(Uri.EscapeDataString(handle)))
             .Append("/patch\">")
             .Append(hidden)
             .Append("<label for=\"role\">").Append(_text[AdminText.ColumnRole]).Append("</label>")
@@ -242,14 +271,16 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
             .Append(disabled ? string.Empty : " checked")
             .Append("> ").Append(_text[AdminText.SignInAllowed]).Append("</label>")
             .Append("<p class=\"field-note\">").Append(_text[AdminText.SignInAllowedNote]).Append("</p>")
-            .Append("<button type=\"submit\">").Append(_text[AdminText.Apply]).Append("</button></form>");
+            .Append("<button type=\"submit\" class=\"primary\">")
+            .Append(_text[AdminText.Apply]).Append("</button></form>");
 
         // Each of the three is its own form and its own verb, which is the shape the API has and the
         // reason it has it: none of them is a field somebody could pass to an update by accident.
         body.Append("<h2>").Append(_text[AdminText.SectionOperations]).Append("</h2><div class=\"ops\">")
             .Append(Op(handle, "password", hidden, _text[AdminText.OpPassword], _text[AdminText.OpPasswordCaveat]))
             .Append(Op(handle, "sessions", hidden, _text[AdminText.OpSessions], _text[AdminText.OpSessionsCaveat]))
-            .Append(Op(handle, "anonymise", hidden, _text[AdminText.OpAnonymise], _text[AdminText.OpAnonymiseCaveat]))
+            .Append(Op(handle, "anonymise", hidden, _text[AdminText.OpAnonymise], _text[AdminText.OpAnonymiseCaveat],
+                danger: true))
             .Append("</div>")
             .Append(ServiceAccount(model, handle, hidden))
             .Append(RoleDatalist());
@@ -343,7 +374,7 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
                 .Append("<p class=\"field-note\">")
                 .Append(_text[AdminText.ServiceAccountCeiling]).Append(' ')
                 .Append(Encode(TextList(model.Account, "role"))).Append("</p>")
-                .Append("<button type=\"submit\">")
+                .Append("<button type=\"submit\" class=\"primary\">")
                 .Append(_text[AdminText.ServiceAccountCreate]).Append("</button></form>")
                 .Append("</div></details>")
                 .ToString();
@@ -371,7 +402,8 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
             .Append(Op(handle, "service-account/rotate", hidden,
                 _text[AdminText.ServiceAccountRotate], _text[AdminText.ServiceAccountRotateCaveat]))
             .Append(Op(handle, "service-account/delete", hidden,
-                _text[AdminText.ServiceAccountDelete], _text[AdminText.ServiceAccountDeleteCaveat]))
+                _text[AdminText.ServiceAccountDelete], _text[AdminText.ServiceAccountDeleteCaveat],
+                danger: true))
             .Append("</div>")
             .Append("</div></details>")
             .ToString();
@@ -563,14 +595,15 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
     {
         ArgumentNullException.ThrowIfNull(model);
 
-        var body = new StringBuilder("<h1>").Append(_text[AdminText.CreateAccount]).Append("</h1>");
+        var body = new StringBuilder(Back("/", AdminText.BackToAccounts))
+            .Append("<h1>").Append(_text[AdminText.CreateAccount]).Append("</h1>");
 
         if (model.Error is { Length: > 0 })
         {
             body.Append("<p class=\"notice\" role=\"alert\">").Append(Encode(model.Error)).Append("</p>");
         }
 
-        body.Append("<form method=\"post\" action=\"/users/new\">")
+        body.Append("<form method=\"post\" class=\"card\" action=\"/users/new\">")
             .Append(Hidden(model.Antiforgery))
             .Append("<label for=\"handle\">").Append(_text[AdminText.ColumnHandle])
             .Append("</label><input id=\"handle\" name=\"handle\" required>")
@@ -582,8 +615,13 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
             .Append('>')
             // No password field, and its absence is the control: the API generates one and has no
             // parameter for anything else. A field here would be the first half of adding one there.
-            .Append("<button type=\"submit\">").Append(_text[AdminText.Create]).Append("</button>")
-            .Append("<p>").Append(_text[AdminText.CreateCaveat]).Append("</p></form>")
+            //
+            // The caveat is above the button it qualifies, and it used to be under it: "a password is
+            // generated and shown once" is what an operator needs to know before pressing, and the
+            // page after the press is the one place it is too late to learn it.
+            .Append("<p class=\"field-note\">").Append(_text[AdminText.CreateCaveat]).Append("</p>")
+            .Append("<button type=\"submit\" class=\"primary\">")
+            .Append(_text[AdminText.Create]).Append("</button></form>")
             .Append(RoleDatalist());
 
         return Wrap(
@@ -597,7 +635,8 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
         ArgumentNullException.ThrowIfNull(model);
 
         var body = new StringBuilder("<h1>").Append(_text[AdminText.NavAudit]).Append("</h1>")
-            .Append("<table><thead><tr><th>").Append(_text[AdminText.ColumnWhen])
+            .Append("<div class=\"table-wrap\"><table class=\"audit\"><thead><tr><th>")
+            .Append(_text[AdminText.ColumnWhen])
             .Append("</th><th>").Append(_text[AdminText.ColumnActor])
             .Append("</th><th>").Append(_text[AdminText.ColumnAction])
             .Append("</th><th>").Append(_text[AdminText.ColumnTarget])
@@ -605,21 +644,41 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
             .Append("</th><th>").Append(_text[AdminText.ColumnDetail])
             .Append("</th></tr></thead><tbody>");
 
+        var listed = 0;
+
         if (model.Entries.ValueKind is JsonValueKind.Array)
         {
             foreach (var entry in model.Entries.EnumerateArray())
             {
-                body.Append("<tr><td>").Append(Encode(Moment(Text(entry, "at"))))
+                listed++;
+
+                var outcome = Text(entry, "outcome");
+
+                // The outcome rides in an attribute as well as in the cell, because it is the column
+                // this table is scanned for and the value is the API's word rather than one of ours.
+                // A class built from it would be a class name chosen by another process; an
+                // attribute is a value a sheet may match or ignore, and one it has never heard of
+                // matches nothing and renders as plain text.
+                //
+                // The action is a literal an operator searches logs for, so it is shown as one.
+                body.Append("<tr><td class=\"when\">").Append(Encode(Moment(Text(entry, "at"))))
                     .Append("</td><td>").Append(Encode(Text(entry, "actor_kind")))
-                    .Append("</td><td>").Append(Encode(Text(entry, "action")))
-                    .Append("</td><td>").Append(Encode(Text(entry, "target_handle")))
-                    .Append("</td><td>").Append(Encode(Text(entry, "outcome")))
-                    .Append("</td><td>").Append(Encode(Text(entry, "detail")))
+                    .Append("</td><td><code>").Append(Encode(Text(entry, "action")))
+                    .Append("</code></td><td>").Append(Encode(Text(entry, "target_handle")))
+                    .Append("</td><td><span class=\"outcome\" data-outcome=\"").Append(Encode(outcome))
+                    .Append("\">").Append(Encode(outcome))
+                    .Append("</span></td><td>").Append(Encode(Text(entry, "detail")))
                     .Append("</td></tr>");
             }
         }
 
-        body.Append("</tbody></table>");
+        body.Append("</tbody></table></div>");
+
+        // The same rule as the accounts list: an empty answer is said, and only when it was a list.
+        if (listed == 0 && model.Entries.ValueKind is JsonValueKind.Array)
+        {
+            body.Append("<p class=\"empty\">").Append(_text[AdminText.AuditNone]).Append("</p>");
+        }
 
         return Wrap(
             AdminPageKind.Audit, _text.Plain(AdminText.NavAudit), body.ToString(),
@@ -715,7 +774,8 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
             .Append("<input id=\"new-name\" name=\"name\" value=\"\">")
             .Append("<p class=\"field-note\">").Append(_text[AdminText.RoleNameNote]).Append("</p>")
             .Append(PermissionsField("new", []))
-            .Append("<button type=\"submit\">").Append(_text[AdminText.RoleDefine]).Append("</button>")
+            .Append("<button type=\"submit\" class=\"primary\">")
+            .Append(_text[AdminText.RoleDefine]).Append("</button>")
             .Append("</form></div></details>");
 
         return Wrap(
@@ -830,7 +890,8 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
             .Append("<input id=\"name-").Append(Encode(id)).Append("\" name=\"name\" value=\"")
             .Append(Encode(Text(role, "name"))).Append("\">")
             .Append(PermissionsField(id, Texts(role, "permissions")))
-            .Append("<button type=\"submit\">").Append(_text[AdminText.Apply]).Append("</button>")
+            .Append("<button type=\"submit\" class=\"primary\">")
+            .Append(_text[AdminText.Apply]).Append("</button>")
             .Append("</form>")
 
             // `danger` rather than a stylesheet matching the action's suffix, which is how the one
@@ -999,6 +1060,38 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
             : "<p class=\"notice\">" + sentence + "</p>";
     }
 
+    /// <summary>The way back to the page this one was reached from, above the heading.</summary>
+    /// <param name="href">A constant path. Never a value from the request.</param>
+    /// <param name="key">The link's sentence, in <see cref="AdminText"/>.</param>
+    /// <remarks>
+    /// The account page and the create form had no way back at all except the navigation rail, and
+    /// the rail's "Accounts" is the same destination only by coincidence of there being one list.
+    /// A page reached from a row says where the row was.
+    /// </remarks>
+    private string Back(string href, string key) =>
+        "<p class=\"back\"><a href=\"" + Encode(href) + "\">" + _text[key] + "</a></p>";
+
+    /// <summary>Whether an account may sign in, as the marker both account pages draw.</summary>
+    /// <remarks>
+    /// Classed by which state it is, not just that it is one. "Active" and "disabled" are the two
+    /// answers an operator scans for, and a stylesheet that can only find "the state" can mark
+    /// neither of them. One method, so the list and the page it links to cannot come to disagree
+    /// about what a disabled account looks like.
+    /// </remarks>
+    private string State(bool disabled) =>
+        disabled
+            ? "<span class=\"state disabled\">" + _text[AdminText.StateDisabled] + "</span>"
+            : "<span class=\"state active\">" + _text[AdminText.StateActive] + "</span>";
+
+    /// <summary>The roles an account holds, each as its own marked word.</summary>
+    /// <remarks>
+    /// Separated by a space as well as by markup, so the cell's text is still the space-separated
+    /// list the patch form shows and posts - a reader comparing the two sees one value, and a page
+    /// with no stylesheet reads exactly as it did.
+    /// </remarks>
+    private static string Chips(IReadOnlyList<string> roles) =>
+        string.Join(' ', roles.Select(r => "<span class=\"role-chip\">" + Encode(r) + "</span>"));
+
     /// <summary>The antiforgery field, rendered.</summary>
     private static string Hidden(AntiforgeryTokens antiforgery) =>
         $"<input type=\"hidden\" name=\"{Encode(antiforgery.FieldName)}\" "
@@ -1073,15 +1166,21 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
     /// <param name="hidden">The antiforgery field, already rendered.</param>
     /// <param name="label">Already encoded - it comes from <see cref="AdminText"/>.</param>
     /// <param name="caveat">Already encoded, same reason.</param>
+    /// <param name="danger">
+    /// Whether the operation cannot be undone. Said here rather than left for a stylesheet to work
+    /// out from the action's last segment, which is how the two irreversible operations on this page
+    /// used to be found - the same reason the role page's delete form has always carried the class.
+    /// </param>
     /// <remarks>
     /// <b>No <see cref="AdminMarkup.Encode"/> on those two.</b> They arrive encoded from the text
     /// table, and encoding again is not harmless: the authorization server's renderer carries a
     /// comment about exactly this, where a second pass rendered <c>Café</c> as <c>Caf&amp;#233;</c>.
     /// Vietnamese is entirely made of characters that would go the same way.
     /// </remarks>
-    private static string Op(string handle, string verb, string hidden, string label, string caveat) =>
+    private static string Op(
+        string handle, string verb, string hidden, string label, string caveat, bool danger = false) =>
         $"""
-         <form method="post" action="/users/{Encode(Uri.EscapeDataString(handle))}/{Encode(verb)}">
+         <form method="post"{(danger ? " class=\"danger\"" : string.Empty)} action="/users/{Encode(Uri.EscapeDataString(handle))}/{Encode(verb)}">
            {hidden}<button type="submit">{label}</button><p>{caveat}</p>
          </form>
          """;
