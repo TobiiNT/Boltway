@@ -24,6 +24,19 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
 
 ### Added
 
+- **A service account's scopes can be changed without issuing it again.**
+  `PATCH /admin/users/{handle}/service-account` takes `scopes`, the whole new list, beside
+  `enabled`, and leaves the client id and the secret where they were. Until now the only way to
+  change them was to `POST` again, which stores the scopes it is handed and mints a new secret, so
+  one more scope for a running service meant redeploying it with a new credential. An empty list
+  is refused with `400` before anything is written, an account with no service account answers
+  `404`, a disabled service account stays disabled, and the audit line is `client.scopes` with the
+  set it held before. A token already issued keeps its scopes until it expires. New public
+  surface: `UserAdministration.SetServiceAccountScopesAsync` and
+  `PatchServiceAccountRequest.Scopes`, an init property so the record's constructor is unchanged.
+  `Boltway.AdminBff` grows the form for it on the account page, with the held scopes ticked, and
+  two keys in `AdminText`: `ServiceAccountScopesKept` and `ServiceAccountScopesApply`.
+
 - **Federated client credentials, built and off.** A service account authenticates at `/token` with
   a short-lived JWT from an external issuer the deployment trusts for it - a CI system's per-run
   identity token - instead of a stored secret: `client_assertion_type` jwt-bearer, the external

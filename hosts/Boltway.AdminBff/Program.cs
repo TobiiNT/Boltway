@@ -536,6 +536,30 @@ app.MapPost("/users/{handle}/service-account", async (
     return await AccountPageAsync(http, api, antiforgery, renderer, handle, issued, ct);
 }).RequireAuthorization();
 
+// Change what it may ask for, and nothing else. The admin API's PATCH takes the whole new set and
+// leaves the client id and the secret where they were, so a service already deployed with them
+// keeps running and its next token carries the new scopes.
+//
+// The fragment on the redirect is the section's own id, so the operator lands back on the form
+// they pressed rather than at the top of a long page with a banner about something below it.
+app.MapPost("/users/{handle}/service-account/scopes", async (
+    HttpContext http, AdminApi api, IAntiforgery antiforgery, string handle, CancellationToken ct) =>
+{
+    await antiforgery.ValidateRequestAsync(http);
+
+    var form = await http.Request.ReadFormAsync(ct);
+
+    var result = await api.SetServiceAccountScopesAsync(
+        http, handle, new { scopes = AdminForm.Scopes(form["scopes"]) }, ct);
+
+    // Nothing ticked is sent as an empty list, and the API refuses it by name: a service account
+    // with no scope can never obtain a token. That refusal is the page the operator gets.
+    return result.Ok
+        ? Results.Redirect(
+            $"/users/{Uri.EscapeDataString(handle)}?notice={AdminText.NoticeApplied}#service-account")
+        : Refused(http, result);
+}).RequireAuthorization();
+
 // Rotate. The admin API has no separate verb for it - POSTing to /service-account a second time
 // rotates - but the scopes it stores are the ones in the request body, so a form that sent none
 // would empty the grant and one that sent hidden fields would let a tampered post silently widen

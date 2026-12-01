@@ -666,16 +666,50 @@ public static class AdminEndpoints
     {
         if (Refuse(http, AdminScopes.Write, out var actor) is { } refusal) return refusal;
 
-        if (body?.Enabled is not { } enabled)
+        if (body is null || (body.Enabled is null && body.Scopes is null))
         {
             return Problem(
-                StatusCodes.Status400BadRequest, "invalid_request", "Send `enabled`, true or false.");
+                StatusCodes.Status400BadRequest,
+                "invalid_request",
+                "Send `enabled` (true or false), `scopes` (the whole new list), or both.");
         }
 
-        var result = await Administration(http)
-            .SetServiceAccountEnabledAsync(actor, Realm(http), handle, enabled, cancellationToken);
+        var service = Administration(http);
 
-        return result.Status is AdministrationStatus.NoSuchAccount ? NotFound() : Results.NoContent();
+        // Scopes first, because they are the half that can be refused for what was sent. A body
+        // carrying both must not flip the switch and then answer 400 for the scopes: that is a
+        // refusal that had already written, which is the defect PatchUserAsync above documents
+        // having had.
+        if (body.Scopes is { } scopes)
+        {
+            try
+            {
+                var changed = await service
+                    .SetServiceAccountScopesAsync(actor, Realm(http), handle, scopes, cancellationToken);
+
+                if (changed.Status is AdministrationStatus.NoSuchAccount)
+                {
+                    return NotFound();
+                }
+            }
+            catch (ArgumentException malformed)
+            {
+                return Problem(StatusCodes.Status400BadRequest, "invalid_request", malformed.Message);
+            }
+        }
+
+        if (body.Enabled is { } enabled)
+        {
+            var result = await service
+                .SetServiceAccountEnabledAsync(actor, Realm(http), handle, enabled, cancellationToken);
+
+            if (result.Status is AdministrationStatus.NoSuchAccount)
+            {
+                return NotFound();
+            }
+        }
+
+        return Results.NoContent();
     }
 
     /// <summary>Remove it. The credential is gone; tokens already issued are not.</summary>
@@ -842,10 +876,33 @@ public sealed record CreateUserRequest(
 public sealed record CreateServiceAccountRequest(
     [property: JsonPropertyName("scopes")] IReadOnlyList<string>? Scopes = null);
 
-/// <summary>Whether a service account may obtain tokens.</summary>
-/// <param name="Enabled">True to allow, false to stop.</param>
+/// <summary>What to change about a service account, leaving its credential alone.</summary>
+/// <param name="Enabled">True to allow it to obtain tokens, false to stop. Absent is unchanged.</param>
+/// <remarks>
+/// Neither field touches the secret. Issuing a new one is <c>POST</c>, which is its own act.
+/// </remarks>
 public sealed record PatchServiceAccountRequest(
-    [property: JsonPropertyName("enabled")] bool? Enabled = null);
+    [property: JsonPropertyName("enabled")] bool? Enabled = null)
+{
+    /// <summary>
+    /// The scopes it holds from now on, replacing the ones it held. Absent is unchanged.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The whole new set rather than a delta, the same shape creation takes, so what a caller
+    /// sends is what the next token carries and there is no order of adds and removes to get
+    /// wrong. An empty array is refused rather than read as "none": a service account with no
+    /// scope cannot obtain a token, and the way to stop one is <see cref="Enabled"/>.
+    /// </para>
+    /// <para>
+    /// A property rather than a second constructor parameter, because the constructor is in the
+    /// published surface and a parameter added to it is a removed signature to anything compiled
+    /// against the release before.
+    /// </para>
+    /// </remarks>
+    [JsonPropertyName("scopes")]
+    public IReadOnlyList<string>? Scopes { get; init; }
+}
 
 /// <summary>A service account, as the admin API returns it.</summary>
 /// <param name="ClientId">What it presents as.</param>

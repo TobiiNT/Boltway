@@ -378,6 +378,84 @@ public sealed class ConsoleFlowTests
         Assert.DoesNotContain("<span class=\"state active\">", html, StringComparison.Ordinal);
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // changing a service account's scopes
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private static string WithServiceAccount(string scopesJson, IReadOnlyList<string>? supported) =>
+        Renderer.RenderAccount(new AccountViewModel(Render.Account(), Render.Tokens, null, "ada")
+        {
+            ServiceAccount = Render.Json(
+                $$"""{"client_id":"svc-grace","scopes":{{scopesJson}},"enabled":true}"""),
+            ScopesSupported = supported,
+        });
+
+    /// <summary>
+    /// An existing service account's scopes are a form, with the ones it holds ticked.
+    /// </summary>
+    /// <remarks>
+    /// They used to be readable on the row and editable nowhere, so one more scope meant deleting
+    /// the service account and creating it again. The unticked box is the control: a form that
+    /// ticked everything the server publishes would widen the grant on the first save.
+    /// </remarks>
+    [Fact]
+    public void An_existing_service_accounts_scopes_can_be_changed_in_place()
+    {
+        var html = WithServiceAccount("""["docs:read"]""", ["docs:read", "docs:write"]);
+
+        Assert.Contains(
+            "<form method=\"post\" action=\"/users/grace/service-account/scopes\">", html, StringComparison.Ordinal);
+        Assert.Contains(
+            "<input type=\"checkbox\" name=\"scopes\" value=\"docs:read\" checked>", html, StringComparison.Ordinal);
+        Assert.Contains(
+            "<input type=\"checkbox\" name=\"scopes\" value=\"docs:write\">", html, StringComparison.Ordinal);
+        Assert.Contains("keeps the client id and the secret", html, StringComparison.Ordinal);
+        Assert.Contains(
+            "<button type=\"submit\" class=\"primary\">Change scopes</button>", html, StringComparison.Ordinal);
+    }
+
+    /// <summary>A held scope the server no longer publishes is kept ticked.</summary>
+    [Fact]
+    public void A_held_scope_the_server_no_longer_publishes_is_kept_ticked()
+    {
+        var html = WithServiceAccount("""["docs:read","legacy:export"]""", ["docs:read", "docs:write"]);
+
+        Assert.Contains(
+            "<input type=\"checkbox\" name=\"scopes\" value=\"legacy:export\" checked>", html,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>Without a published list the form is a box holding what it has.</summary>
+    [Fact]
+    public void Without_a_published_list_the_scopes_are_a_box_holding_the_current_ones()
+    {
+        var html = WithServiceAccount("""["docs:read","docs:write"]""", null);
+
+        Assert.Contains(
+            "<input id=\"scopes\" name=\"scopes\" value=\"docs:read docs:write\">", html, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The create form still starts with nothing ticked, and has no change-scopes form.
+    /// </summary>
+    /// <remarks>
+    /// The two share a picker. An account with no service account must get the create form alone:
+    /// a change form posting to a service account that does not exist answers 404.
+    /// </remarks>
+    [Fact]
+    public void An_account_with_no_service_account_gets_the_create_form_and_no_change_form()
+    {
+        var html = Renderer.RenderAccount(new AccountViewModel(Render.Account(), Render.Tokens, null, "ada")
+        {
+            ServiceAccount = Render.Json("null"),
+            ScopesSupported = ["docs:read", "docs:write"],
+        });
+
+        Assert.DoesNotContain("/service-account/scopes", html, StringComparison.Ordinal);
+        Assert.Contains("<input type=\"checkbox\" name=\"scopes\" value=\"docs:read\">", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("name=\"scopes\" value=\"docs:read\" checked", html, StringComparison.Ordinal);
+    }
+
     /// <summary>The page is a destination, and it marks itself as the current one.</summary>
     [Fact]
     public void The_service_accounts_page_is_in_the_navigation_and_marks_itself()

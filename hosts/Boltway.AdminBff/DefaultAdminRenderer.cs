@@ -379,6 +379,19 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
         var enabled = Flag(model.ServiceAccount, "enabled");
 
         return body
+            // What it may ask for, first, and changeable in place. The scopes used to be readable
+            // here and nowhere editable: the create form asks for them and "issue a new secret"
+            // re-sends the ones it found, so the only way to give a service account one more scope
+            // was to delete it and make it again, with a new secret to deploy. This form keeps
+            // both the client id and the secret, and says so under the boxes.
+            .Append("<form method=\"post\" action=\"").Append(Encode(action)).Append("/scopes\">")
+            .Append(hidden)
+            .Append(ScopeField(model.ScopesSupported, Texts(model.ServiceAccount, "scopes")))
+            .Append("<p class=\"field-note\">")
+            .Append(_text[AdminText.ServiceAccountScopesKept]).Append("</p>")
+            .Append("<button type=\"submit\" class=\"primary\">")
+            .Append(_text[AdminText.ServiceAccountScopesApply]).Append("</button></form>")
+
             .Append("<form method=\"post\" action=\"").Append(Encode(action)).Append("/enabled\">")
             .Append(hidden)
             .Append("<label><input type=\"checkbox\" name=\"enabled\" value=\"true\"")
@@ -529,10 +542,14 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
     }
 
     /// <summary>
-    /// How the scopes for a new service account are chosen.
+    /// How a service account's scopes are chosen, when it is created and when they are changed.
     /// </summary>
     /// <param name="supported">
     /// What the server publishes, or <see langword="null"/> when this app could not find out.
+    /// </param>
+    /// <param name="held">
+    /// The scopes an existing service account holds, ticked. Empty on the create form, where
+    /// nothing is chosen yet.
     /// </param>
     /// <remarks>
     /// <para>
@@ -557,24 +574,35 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
     /// a document that omits <c>scopes_supported</c> has not said there are none.
     /// </para>
     /// </remarks>
-    private string ScopeField(IReadOnlyList<string>? supported)
+    private string ScopeField(IReadOnlyList<string>? supported, IReadOnlyList<string>? held = null)
     {
+        held ??= [];
+
         if (supported is not { Count: > 0 })
         {
             return "<label for=\"scopes\">" + _text[AdminText.ServiceAccountScopes] + "</label>"
-                + "<input id=\"scopes\" name=\"scopes\" value=\"\">";
+                + "<input id=\"scopes\" name=\"scopes\" value=\"" + Encode(string.Join(' ', held)) + "\">";
         }
 
         var field = new StringBuilder("<fieldset class=\"scopes\"><legend>")
             .Append(_text[AdminText.ServiceAccountScopesChoose]).Append("</legend>");
 
-        foreach (var scope in supported)
+        // A scope the service account holds and the server no longer publishes is still drawn,
+        // ticked - the same union the role and permission pickers make. The form posts the whole
+        // set, so a held scope left off the list would be dropped by ticking an unrelated box.
+        // Ordinal, like every scope comparison.
+        var offered = supported
+            .Concat(held.Where(h => !supported.Contains(h, StringComparer.Ordinal)));
+
+        foreach (var scope in offered)
         {
             // The value and the visible text are the same string, and it is shown as code rather
             // than prose: this is the literal an operator will later find in a service's
             // configuration, so it has to be readable as one.
             field.Append("<label><input type=\"checkbox\" name=\"scopes\" value=\"")
-                .Append(Encode(scope)).Append("\"> <code>")
+                .Append(Encode(scope)).Append('"')
+                .Append(held.Contains(scope, StringComparer.Ordinal) ? " checked" : string.Empty)
+                .Append("> <code>")
                 .Append(Encode(scope)).Append("</code></label>");
         }
 
