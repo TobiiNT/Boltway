@@ -257,6 +257,39 @@ public class CustomerSeamsCompileTests
     /// nothing behaves as it did" is asserted rather than assumed.
     /// </remarks>
     [Fact]
+    public async Task A_deployment_can_say_which_roles_may_use_a_client_or_a_resource()
+    {
+        // X-43, from outside: the client's list is an init property a customer's resolver sets, the
+        // resource's is one a customer's registry sets with `with`, and the shipped registry takes
+        // its lists through an overload, so all three compile with no InternalsVisibleTo grant.
+        var client = await NewClientAsync() with { AllowedRoles = ["editor"] };
+
+        if (!ScopeSet.TryParse("read", out var scopes, out var invalid))
+        {
+            throw new InvalidOperationException($"'{invalid}' is not a scope name.");
+        }
+
+        var registry = ConfiguredResourceRegistry.Create(
+            new Dictionary<string, (string Name, ScopeSet Scopes)>(StringComparer.Ordinal)
+            {
+                [Canonical] = ("Customer MCP", scopes),
+            },
+            requireResourceParameter: true,
+            oidcResource: null,
+            allowedRoles: new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+            {
+                [Canonical] = ["staff"],
+            });
+
+        var registration = (await registry.AllAsync(CancellationToken.None)).Single();
+        var customers = registration with { AllowedRoles = ["staff", "editor"] };
+
+        Assert.Equal(["editor"], client.AllowedRoles!);
+        Assert.Equal(["staff"], registration.AllowedRoles!);
+        Assert.Equal(["staff", "editor"], customers.AllowedRoles!);
+    }
+
+    [Fact]
     public async Task The_shipped_registry_nominates_no_oidc_resource_by_default()
     {
         var registry = Registry(requireResourceParameter: false, (Canonical, "Customer MCP"));

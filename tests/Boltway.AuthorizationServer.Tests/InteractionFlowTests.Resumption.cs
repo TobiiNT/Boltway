@@ -2,6 +2,7 @@ using System.Net;
 using Boltway.AuthorizationServer.Abstractions.Clients;
 using Boltway.AuthorizationServer.Abstractions.Consent;
 using Boltway.AuthorizationServer.Interaction;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Boltway.AuthorizationServer.Tests;
 
@@ -51,6 +52,53 @@ public sealed partial class InteractionFlowTests
         Assert.Contains("error=access_denied", start.Headers.Location!.ToString(), StringComparison.Ordinal);
 
         // The attacker's move: skip /authorize and drive the consent page directly.
+        var (field, token, returnUrl) = await ConsentFormAsync(fixture, ConsentDecision.Denied);
+
+        var approve = await fixture.Client.PostAsync("/consent", new FormUrlEncodedContent(
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [field] = token,
+                ["returnUrl"] = returnUrl,
+                ["decision"] = "approve",
+            }));
+
+        var location = approve.Headers.Location?.ToString() ?? string.Empty;
+
+        Assert.DoesNotContain("code=", location, StringComparison.Ordinal);
+        Assert.Contains("error=access_denied", location, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A client's role list cannot be bypassed by posting to the consent page. X-43.
+    /// </summary>
+    /// <remarks>
+    /// The same attack as the denied policy above, against the role gate: the account holds none of
+    /// the client's roles, <c>/authorize</c> refuses, and the consent POST carrying the same
+    /// <c>returnUrl</c> has to refuse too. The gate is applied in the resumption as well as the
+    /// endpoint for exactly the reason that test records.
+    /// </remarks>
+    [Fact]
+    public async Task A_clients_role_list_cannot_be_bypassed_by_posting_to_the_consent_page()
+    {
+        await using var fixture = await FlowFixture.StartAsync(seed =>
+        {
+            seed.Client = Build.Client(ClientId, ClientType.Public) with { AllowedRoles = ["editor"] };
+
+            seed.ConfigureServices = services =>
+            {
+                var directory = new InMemoryDirectory();
+                directory.Add(seed.SignedInUser!.Value.Subject, ["staff"]);
+                services.AddSingleton<Abstractions.Users.IUserStore>(directory.Users);
+                services.AddSingleton<Abstractions.Users.IRoleStore>(directory.Roles);
+            };
+        });
+
+        var start = await fixture.Client.GetAsync(AuthorizeUrl());
+
+        Assert.Equal(HttpStatusCode.SeeOther, start.StatusCode);
+        Assert.Contains("error=access_denied", start.Headers.Location!.ToString(), StringComparison.Ordinal);
+
+        // Borrowed from a fixture that renders the page, as above: the returnUrl is all the POST carries.
         var (field, token, returnUrl) = await ConsentFormAsync(fixture, ConsentDecision.Denied);
 
         var approve = await fixture.Client.PostAsync("/consent", new FormUrlEncodedContent(

@@ -118,6 +118,24 @@ public static class AuthorizeResumption
         context.Subject = user!.Value.Subject;
         context.AuthTime = user.Value.AuthenticatedAt;
 
+        // The role gate, again, for the reason the entitlement filter below is repeated: a check that
+        // ran only at /authorize is reachable by posting the consent form. X-43.
+        if (await RoleGate.RefusalAsync(
+                services, context.Subject.Value, context.Client!,
+                context.Resources.Select(r => r.Canonical), cancellationToken) is { } roleRefusal)
+        {
+            return new ResumedAuthorization(null, AuthorizeResults.Redirect(AuthorizeRedirectError.Create(
+                context.Redirect!,
+                Rejection.Of(
+                    ReasonCode.RoleNotAllowed,
+                    OAuthErrorCode.AccessDenied,
+                    "This account may not use this application.",
+                    roleRefusal),
+                context.State,
+                context.Issuer,
+                correlationId)));
+        }
+
         // The same entitlement filter the endpoint applies, through the same helper. This path is
         // where the endpoint's checks have historically failed to be repeated - the comment below
         // records two of them - and an entitlement filter that ran only at /authorize would be a

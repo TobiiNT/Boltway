@@ -280,6 +280,33 @@ public sealed record ClientRecord
     /// </para>
     /// </remarks>
     public bool IdTokenCarriesEmail { get; init; }
+
+    /// <summary>
+    /// The roles whose accounts may sign in to this client at all; <see langword="null"/> for any
+    /// account. X-43.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>The question scopes cannot answer.</b> <see cref="Users.IScopeEntitlementPolicy"/> narrows
+    /// what an account may be granted and never sees the client, so a client that asks for nothing
+    /// but <c>openid</c> - every ordinary sign-in - is open to every account in the directory. This
+    /// is the list that closes it: an account holding none of these roles is refused with
+    /// <c>access_denied</c> at <c>/authorize</c>, before the consent page, and a grant it already
+    /// holds stops at its next refresh with <c>invalid_grant</c>.
+    /// </para>
+    /// <para>
+    /// <b>Holding any one role is enough</b>, compared ordinally, the way every other consumer of a
+    /// role string compares it. <b>An empty list admits nobody</b>: empty is not absent, and reading
+    /// it as "no restriction" would make removing a list's last role open the client to everybody.
+    /// </para>
+    /// <para>
+    /// <b>Only an operator's registration may set it.</b> A client describing itself would be choosing
+    /// who may use it on its own word, which restricts nothing; the shipped resolvers that read such
+    /// sources leave it <see langword="null"/>. A resource that only some accounts may use, whatever
+    /// client asks, says so with <see cref="Resources.ResourceRegistration.AllowedRoles"/> instead.
+    /// </para>
+    /// </remarks>
+    public IReadOnlyList<string>? AllowedRoles { get; init; }
 }
 
 /// <summary>Why a client could not be resolved.</summary>

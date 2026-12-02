@@ -62,6 +62,14 @@ internal sealed class TestResourceRegistry : IResourceRegistry
         return this;
     }
 
+    /// <summary>Gives a registered resource a list of the roles that may obtain a token for it.</summary>
+    public TestResourceRegistry AllowRoles(string canonical, IReadOnlyList<string> roles)
+    {
+        var index = _registrations.FindIndex(r => r.Name == canonical);
+        _registrations[index] = _registrations[index] with { AllowedRoles = roles };
+        return this;
+    }
+
     public ValueTask<ResourceIdentifier?> ResolveAsync(
         RequestedResource requested, ClientRecord client, CancellationToken cancellationToken)
     {

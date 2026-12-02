@@ -314,6 +314,25 @@ public static class AuthorizeEndpoint
         context.Subject = user!.Value.Subject;
         context.AuthTime = user.Value.AuthenticatedAt;
 
+        // Who may use this client, and these resources, at all - X-43. Ahead of the entitlement
+        // filter because it is the larger question: an account the client does not admit has no
+        // narrower grant to be given, and the consent page should not be shown to it either.
+        if (await RoleGate.RefusalAsync(
+                services, context.Subject.Value, context.Client!,
+                context.Resources.Select(r => r.Canonical), cancellationToken) is { } roleRefusal)
+        {
+            return AuthorizeResults.Redirect(AuthorizeRedirectError.Create(
+                redirect,
+                Rejection.Of(
+                    ReasonCode.RoleNotAllowed,
+                    OAuthErrorCode.AccessDenied,
+                    "This account may not use this application.",
+                    roleRefusal),
+                context.State,
+                context.Issuer,
+                context.CorrelationId));
+        }
+
         // The entitlement filter, before consent so the page shows what can actually be granted, and
         // before the code is issued so nothing is minted that this account may not hold. Scope is
         // what a client may do on somebody's behalf; whether that somebody may do it is this.

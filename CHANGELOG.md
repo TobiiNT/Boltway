@@ -24,6 +24,18 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
 
 ### Added
 
+- **A client or a resource can say which roles' accounts may use it at all.** `AllowedRoles` on
+  `ClientRecord` (and `ConfiguredClient`) and on `ResourceRegistration`, set in the host image with
+  `"allowedRoles":"role-a role-b"` on an entry in `CLIENTS` or `RESOURCES`. An account holding none
+  of them is refused with `access_denied` at `/authorize` and at the consent POST, before the consent
+  page, and a grant it holds ends at its next refresh with `invalid_grant`; a service account whose
+  owner holds none is refused at `client_credentials`. Until now every account in the directory could
+  sign in to every client: `IScopeEntitlementPolicy` never sees the client, and a bare `openid`
+  sign-in leaves it nothing to remove. No list admits every account, so nothing changes for an
+  existing deployment. `ConfiguredResourceRegistry.Create` gains an overload taking the lists, beside
+  the one it had, so a compiled caller binds to the same signature. New reason code `RoleNotAllowed`,
+  X-43 in `spec/REQUIREMENTS.md`.
+
 - **A service account's scopes can be changed without issuing it again.**
   `PATCH /admin/users/{handle}/service-account` takes `scopes`, the whole new list, beside
   `enabled`, and leaves the client id and the secret where they were. Until now the only way to
