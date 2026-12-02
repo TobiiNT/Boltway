@@ -220,6 +220,23 @@ public sealed class ClientCredentialsGrant(
             return resourceError;
         }
 
+        // The role gate, against every resource the client's scopes reach - the set the grant row
+        // records - and refused rather than narrowed, for the reason the entitlement check above
+        // gives: a service account whose owner may not use a resource it is scoped for is a
+        // configuration mistake, and this is the first place in a position to say so. Without it a
+        // gated resource would be reachable by minting a service account for an account the gate
+        // refuses in a browser. X-43.
+        if (await Authorize.RoleGate
+                .RefusalAsync(_services, owner, client, permitted, cancellationToken)
+                .ConfigureAwait(false) is { } roleRefusal)
+        {
+            return Failed(
+                ReasonCode.RoleNotAllowed,
+                OAuthErrorCode.InvalidGrant,
+                "The account this client acts as may not use this application.",
+                $"client_id={client.ClientId.Value}; {roleRefusal}");
+        }
+
         var grant = existing ?? new GrantRecord(
             GrantId: grantId,
             Subject: owner,

@@ -462,6 +462,16 @@ public sealed class RefreshTokenGrant(
             return scopeError;
         }
 
+        // The role gate, against the whole grant's resources rather than the narrower audience this
+        // exchange asks for: the refresh token is bound to the full grant (RFC 8707 §2.2), so an
+        // account that lost a role one of them requires has lost the grant. X-43.
+        if (await Authorize.RoleGate
+                .RefusalAsync(_services, grant.Subject, client, grant.Resources, cancellationToken)
+                .ConfigureAwait(false) is { } roleRefusal)
+        {
+            return Dead(ReasonCode.RoleNotAllowed, roleRefusal);
+        }
+
         // The entitlement filter, again. Applying it only at /authorize would mean a consent granted
         // while somebody was entitled keeps minting the scope after they are not, for as long as the
         // refresh family lives - which is the longest-lived thing this server issues.

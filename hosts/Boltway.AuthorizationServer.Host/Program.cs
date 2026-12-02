@@ -465,12 +465,22 @@ if (bearerSurface)
 // variable is what keeps that impossible rather than merely unlikely.
 var oidcResource = bearerSurface ? adminResource : null;
 
+// `allowedRoles` on an entry - who may obtain a token for that resource at all, X-43. Only the
+// entries that carry one are passed, so a resource without it admits every account exactly as
+// before; the registry refuses an empty list and a blank role id, naming each.
 builder.Services.AddSingleton<IResourceRegistry>(ConfiguredResourceRegistry.Create(
     resources.ToDictionary(
         r => r.Key,
         r => (r.Value.Name ?? r.Key, ParseScopes(r.Key, r.Value.Scopes)),
         StringComparer.Ordinal),
-    oidcResource: oidcResource));
+    requireResourceParameter: true,
+    oidcResource: oidcResource,
+    allowedRoles: resources
+        .Where(r => r.Value.AllowedRoles is not null)
+        .ToDictionary(
+            r => r.Key,
+            r => (IReadOnlyList<string>)ParseRoleList(r.Value.AllowedRoles!),
+            StringComparer.Ordinal)));
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Clients this deployment registered by hand
@@ -2463,6 +2473,18 @@ static ConfiguredClient ParseClient(KeyValuePair<string, ClientEntry> entry, IRe
             + "to call the one endpoint it exists for. Mint one with `new-client-secret`.");
     }
 
+    var allowedRoles = value.AllowedRoles is { } rolesWire ? ParseRoleList(rolesWire) : null;
+
+    // A client that only introspects authorizes nobody and acts as nobody, so there is no account
+    // for a role list to be checked against. Refused rather than dropped, like the flags below.
+    if (value.IntrospectionOnly && allowedRoles is not null)
+    {
+        throw new InvalidOperationException(
+            $"CLIENTS entry `{id}` sets both introspectionOnly and allowedRoles. A client that only "
+            + "introspects signs nobody in, so there is no account for the list to admit or refuse. "
+            + "Drop it.");
+    }
+
     if (value.Owner is not { Length: > 0 } owner)
     {
         return new ConfiguredClient(clientId, value.Name, redirects, secret)
@@ -2470,6 +2492,7 @@ static ConfiguredClient ParseClient(KeyValuePair<string, ClientEntry> entry, IRe
             RedirectProvesIdentity = value.RedirectProvesIdentity,
             RefreshTokenExpiryIsFixed = value.RefreshTokenExpiryIsFixed,
             IdTokenCarriesEmail = value.IdTokenCarriesEmail,
+            AllowedRoles = allowedRoles,
         };
     }
 
@@ -2525,6 +2548,7 @@ static ConfiguredClient ParseClient(KeyValuePair<string, ClientEntry> entry, IRe
         Owner = SubjectId.FromStorage(owner),
         Scopes = scopes,
         FederatedCredentialsOnly = federationOnly,
+        AllowedRoles = allowedRoles,
     };
 }
 
@@ -2559,6 +2583,12 @@ static FederatedClientTrust ParseFederatedClient(KeyValuePair<string, FederatedC
 
     return trust;
 }
+
+// Space separated, like `scopes` and `redirectUris` beside it. An empty or all-blank string parses
+// to an empty list, which the library then refuses by name rather than reading as "no restriction":
+// a key that is present means somebody meant to restrict.
+static List<string> ParseRoleList(string wire) =>
+    [.. wire.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
 
 static ScopeSet ParseScopes(string resource, string? wire)
 {
@@ -2630,6 +2660,12 @@ internal sealed class ResourceEntry
 {
     public string? Name { get; set; }
     public string? Scopes { get; set; }
+
+    /// <summary>
+    /// Space separated role ids; an account must hold one to obtain a token for this resource.
+    /// Absent admits every account. <c>ResourceRegistration.AllowedRoles</c> carries the argument.
+    /// </summary>
+    public string? AllowedRoles { get; set; }
 }
 
 /// <summary>One entry in SEED_ROLES. See the migrate verb.</summary>
@@ -2727,6 +2763,13 @@ internal sealed class ClientEntry
     /// <c>AddConfiguredClients</c>: neither is ever issued an ID token.
     /// </remarks>
     public bool IdTokenCarriesEmail { get; set; }
+
+    /// <summary>
+    /// Space separated role ids; an account must hold one to sign in to this client at all, and a
+    /// service account's owner must hold one for it to be issued a token. Absent admits every
+    /// account. <c>ClientRecord.AllowedRoles</c> carries the argument.
+    /// </summary>
+    public string? AllowedRoles { get; set; }
 
     /// <summary>
     /// The subject of the account this client acts as. Present only for a service account.

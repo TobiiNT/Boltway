@@ -380,4 +380,53 @@ public sealed class ConfiguredClientTests
         Assert.Contains("northwind-svc", error.Message, StringComparison.Ordinal);
         Assert.Contains("idTokenCarriesEmail", error.Message, StringComparison.Ordinal);
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // allowedRoles - X-43
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /// <summary>A configured list reaches the resolved client, where the role gate reads it.</summary>
+    [Fact]
+    public async Task A_role_list_reaches_the_resolved_client()
+    {
+        var resolution = await ResolverFor(Admin() with { AllowedRoles = ["editor", "reviewer"] })
+            .ResolveAsync(ClientIdentifier.ForPreRegistered("northwind-admin"), CancellationToken.None);
+
+        Assert.Equal(["editor", "reviewer"], resolution.Client!.AllowedRoles!);
+    }
+
+    /// <summary>No list is no restriction: an existing configuration resolves exactly as before.</summary>
+    [Fact]
+    public async Task No_role_list_resolves_to_none()
+    {
+        var resolution = await ResolverFor(Admin())
+            .ResolveAsync(ClientIdentifier.ForPreRegistered("northwind-admin"), CancellationToken.None);
+
+        Assert.Null(resolution.Client!.AllowedRoles);
+    }
+
+    /// <summary>
+    /// An empty list is refused at startup, naming the client.
+    /// </summary>
+    /// <remarks>
+    /// It would admit nobody at request time, and nobody configures that on purpose: it is what
+    /// removing a list's last role produces, by somebody who meant to open the client.
+    /// </remarks>
+    [Fact]
+    public void An_empty_role_list_is_refused_at_startup()
+    {
+        var error = Assert.Throws<InvalidOperationException>(
+            () => new ServiceCollection().AddConfiguredClients([Admin() with { AllowedRoles = [] }]));
+
+        Assert.Contains("northwind-admin", error.Message, StringComparison.Ordinal);
+        Assert.Contains("allowedRoles", error.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A blank role id is refused at startup: it is a role no account can hold.</summary>
+    [Fact]
+    public void A_blank_role_id_is_refused_at_startup()
+    {
+        Assert.Throws<InvalidOperationException>(
+            () => new ServiceCollection().AddConfiguredClients([Admin() with { AllowedRoles = ["editor", " "] }]));
+    }
 }

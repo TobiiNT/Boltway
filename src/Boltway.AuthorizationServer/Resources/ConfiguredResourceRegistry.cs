@@ -123,7 +123,30 @@ public sealed class ConfiguredResourceRegistry : IResourceRegistry
     public static ConfiguredResourceRegistry Create(
         IReadOnlyDictionary<string, (string Name, ScopeSet Scopes)> resources,
         bool requireResourceParameter = true,
-        string? oidcResource = null)
+        string? oidcResource = null) =>
+        Create(resources, requireResourceParameter, oidcResource, allowedRoles: null);
+
+    /// <summary>
+    /// The same, with the roles that may obtain a token for some of the resources. X-43.
+    /// </summary>
+    /// <param name="resources">As on the overload above.</param>
+    /// <param name="requireResourceParameter">As on the overload above.</param>
+    /// <param name="oidcResource">As on the overload above.</param>
+    /// <param name="allowedRoles">
+    /// Keyed by the same canonical identifiers as <paramref name="resources"/>; a resource absent from
+    /// it admits every account. See <see cref="ResourceRegistration.AllowedRoles"/>. A key that is not
+    /// one of <paramref name="resources"/>, an empty list, and a blank role id are each refused,
+    /// with every failure named at once.
+    /// </param>
+    /// <remarks>
+    /// An overload rather than a fourth optional parameter on the method above, so the signature a
+    /// compiled caller binds to does not change.
+    /// </remarks>
+    public static ConfiguredResourceRegistry Create(
+        IReadOnlyDictionary<string, (string Name, ScopeSet Scopes)> resources,
+        bool requireResourceParameter,
+        string? oidcResource,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? allowedRoles)
     {
         ArgumentNullException.ThrowIfNull(resources);
 
@@ -147,7 +170,37 @@ public sealed class ConfiguredResourceRegistry : IResourceRegistry
                 continue;
             }
 
-            registrations.Add(new ResourceRegistration(resource!, name, scopes, requireResourceParameter));
+            var registration = new ResourceRegistration(resource!, name, scopes, requireResourceParameter);
+
+            if (allowedRoles is not null && allowedRoles.TryGetValue(canonical, out var roles))
+            {
+                if (roles.Count == 0)
+                {
+                    errors.Add($"'{canonical}' has an empty allowedRoles list, which admits no account. "
+                        + "Name the roles that may use it, or remove the list to admit every account.");
+                    continue;
+                }
+
+                if (roles.Any(string.IsNullOrWhiteSpace))
+                {
+                    errors.Add($"'{canonical}' has a blank entry in allowedRoles, a role no account can hold.");
+                    continue;
+                }
+
+                registration = registration with { AllowedRoles = roles };
+            }
+
+            registrations.Add(registration);
+        }
+
+        // A list keyed by a resource that is not registered would protect nothing, silently - most
+        // likely a canonical identifier spelled differently in the two places.
+        foreach (var key in allowedRoles?.Keys ?? [])
+        {
+            if (!resources.ContainsKey(key))
+            {
+                errors.Add($"allowedRoles names '{key}', which is not a registered resource.");
+            }
         }
 
         if (errors.Count > 0)

@@ -599,6 +599,53 @@ public sealed class ServiceAccountEndToEndTests
     }
 
     /// <summary>
+    /// A resource's role list binds a service account: an owner holding none of its roles is refused.
+    /// X-43.
+    /// </summary>
+    /// <remarks>
+    /// Otherwise a resource gated to some roles would be reachable by minting a service account for an
+    /// account the gate refuses in a browser. Refused rather than narrowed, like the owner's scope
+    /// ceiling: there is no narrower token for a resource the owner may not use.
+    /// </remarks>
+    [Fact]
+    public async Task A_service_account_is_refused_a_resource_its_owner_may_not_use()
+    {
+        await using var server = await StartAsync(registry: new TestResourceRegistry()
+            .Add(Build.Resource, "docs:read docs:write")
+            .Add(Build.OtherResource, "users:read users:write")
+            .AllowRoles(Build.Resource, ["staff"]));
+
+        await CreateAccountAsync(server);
+
+        var (clientId, secret) = await CreateServiceAccountAsync(server, "docs:read");
+
+        using var token = await TokenAsync(server, clientId, secret);
+
+        await ShouldBeAsync(token, HttpStatusCode.BadRequest);
+
+        var body = await token.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("invalid_grant", body.GetProperty("error").GetString());
+    }
+
+    /// <summary>The control: an owner holding the resource's role is issued the token.</summary>
+    [Fact]
+    public async Task A_service_account_whose_owner_holds_the_resources_role_obtains_a_token()
+    {
+        await using var server = await StartAsync(registry: new TestResourceRegistry()
+            .Add(Build.Resource, "docs:read docs:write")
+            .Add(Build.OtherResource, "users:read users:write")
+            .AllowRoles(Build.Resource, ["founder"]));
+
+        await CreateAccountAsync(server);
+
+        var (clientId, secret) = await CreateServiceAccountAsync(server, "docs:read");
+
+        using var token = await TokenAsync(server, clientId, secret);
+
+        await ShouldBeAsync(token, HttpStatusCode.OK);
+    }
+
+    /// <summary>
     /// A scope the registry declares for nothing does not stop that.
     /// </summary>
     /// <remarks>

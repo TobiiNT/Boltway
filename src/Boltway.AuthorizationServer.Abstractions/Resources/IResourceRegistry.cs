@@ -19,7 +19,32 @@ public sealed record ResourceRegistration(
     ResourceIdentifier Resource,
     string Name,
     ScopeSet Scopes,
-    bool RequireResourceParameter = true);
+    bool RequireResourceParameter = true)
+{
+    /// <summary>
+    /// The roles whose accounts may obtain a token for this resource at all; <see langword="null"/>
+    /// for any account. X-43.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The resource's half of <see cref="ClientRecord.AllowedRoles"/>, and the half that reaches
+    /// clients nobody registered: a client that describes itself by a metadata URL has no entry to
+    /// carry a list, so a resource only some accounts may use has to say so itself. Every resource a
+    /// request names is checked, and so is the one a bare sign-in is audienced at by default.
+    /// </para>
+    /// <para>
+    /// <b>It binds service accounts too.</b> A <c>client_credentials</c> token is issued for the
+    /// account the client names as its owner, and that account has to hold one of these roles like
+    /// anybody else - otherwise a gated resource would be reachable by minting a service account
+    /// for an account that may not use it.
+    /// </para>
+    /// <para>
+    /// A property rather than a fifth positional parameter, so that the record's constructor - which
+    /// every <see cref="IResourceRegistry"/> implementation calls - keeps its signature.
+    /// </para>
+    /// </remarks>
+    public IReadOnlyList<string>? AllowedRoles { get; init; }
+}
 
 /// <summary>
 /// The only source of a <see cref="ResourceIdentifier"/>.

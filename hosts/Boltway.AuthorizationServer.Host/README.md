@@ -24,8 +24,8 @@ scale event, which is a data-loss bug wearing a default's clothing.
 | `FORWARDED_HOPS` | How many proxies stand in front, for `X-Forwarded-For`. `1` if unset; behind a CDN *and* a reverse proxy it is `2`. A value that does not parse is refused rather than clamped - see below, because getting it wrong is silent. |
 | `SIGNING_KEYS` | **required.** The JSON key ring. See below. |
 | `REFRESH_TOKEN_DERIVATION_KEY` | **required.** 32 random bytes, base64. Every refresh token is derived from it, so a value that differs between restarts or replicas silently breaks all of them. |
-| `RESOURCES` | **required.** `{"https://connector.example.com/mcp":{"name":"…","scopes":"docs:read docs:write email"}}`. The URL is the audience, compared byte for byte. Add `email` to a resource's scopes to release the caller's address to it - see below. |
-| `CLIENTS` | Clients registered by hand: `{"<client_id>":{"name":"…","redirectUris":"https://app.example.com/signin-oidc","secretSha256":"…"}}`. Optional - a client identifying itself by a metadata URL needs no entry. **This is where the admin UI is registered**, and where a resource server that calls `/introspect` (`"introspectionOnly":true`) or a service account (`"owner":"<subject>"`, `"scopes":"…"`) is. A browser application with no secret and only `https` redirect URIs may carry `"redirectProvesIdentity":true`, so that with `REMEMBER_CONSENT` it is not asked to consent on every authorization - refused at startup on anything else. A relying party that reads the address from the ID token and never calls `/userinfo` - an identity-aware proxy is the usual one - may carry `"idTokenCarriesEmail":true`, so that its ID token holds `email` and `email_verified` when `email` is granted; refused at startup on a service account and on an entry with no redirect URI. The same browser application should also carry `"refreshTokenExpiryIsFixed":true`: OAuth 2.1 -17 §9.3.2 forbids a browser-based application's rotated refresh token from outliving the first one, and without it each rotation starts a fresh `REFRESH_TOKEN_LIFETIME` - refused at startup on a service account, which is issued no refresh token. `secretSha256` is base64 of SHA-256 of the secret, so it is not itself a credential; mint the pair with `new-client-secret`. See below. |
+| `RESOURCES` | **required.** `{"https://connector.example.com/mcp":{"name":"…","scopes":"docs:read docs:write email"}}`. The URL is the audience, compared byte for byte. Add `email` to a resource's scopes to release the caller's address to it - see below. An entry may carry `"allowedRoles":"role-a role-b"`, space separated: an account must hold one of them to obtain a token for that resource, whichever client asks - see *Who may use a client or a resource* below. |
+| `CLIENTS` | Clients registered by hand: `{"<client_id>":{"name":"…","redirectUris":"https://app.example.com/signin-oidc","secretSha256":"…"}}`. Optional - a client identifying itself by a metadata URL needs no entry. **This is where the admin UI is registered**, and where a resource server that calls `/introspect` (`"introspectionOnly":true`) or a service account (`"owner":"<subject>"`, `"scopes":"…"`) is. A browser application with no secret and only `https` redirect URIs may carry `"redirectProvesIdentity":true`, so that with `REMEMBER_CONSENT` it is not asked to consent on every authorization - refused at startup on anything else. A relying party that reads the address from the ID token and never calls `/userinfo` - an identity-aware proxy is the usual one - may carry `"idTokenCarriesEmail":true`, so that its ID token holds `email` and `email_verified` when `email` is granted; refused at startup on a service account and on an entry with no redirect URI. The same browser application should also carry `"refreshTokenExpiryIsFixed":true`: OAuth 2.1 -17 §9.3.2 forbids a browser-based application's rotated refresh token from outliving the first one, and without it each rotation starts a fresh `REFRESH_TOKEN_LIFETIME` - refused at startup on a service account, which is issued no refresh token. `secretSha256` is base64 of SHA-256 of the secret, so it is not itself a credential; mint the pair with `new-client-secret`. Any entry but an introspection-only one may carry `"allowedRoles":"role-a role-b"`, the roles whose accounts may sign in to it at all, or whose account a service account may act as. See below, and *Who may use a client or a resource*. |
 | `FEDERATED_CLIENTS` | Federated client credentials, **off unless set.** `{"<client_id>":{"issuers":[{"issuer":"https://issuer.example.com","jwksUri":"https://issuer.example.com/jwks","claims":{"sub":"…"},"allowedValuesClaim":"environment","allowedValues":["production"]}]}}`. A service account presents a short-lived token from one of its issuers at `/token` instead of a secret. Every issuer needs at least one claim constraint; matching is exact. A `CLIENTS` entry named here without `secretSha256` becomes federation-only. Read strictly - an unknown member is refused. See below. |
 | `FEDERATED_AUDIENCE` | Optional, read only with `FEDERATED_CLIENTS`. The exact `aud` a federated token must carry, and nothing beside it. `ISSUER` if unset. |
 | `FEDERATED_MAX_TOKEN_LIFETIME` | Optional, read only with `FEDERATED_CLIENTS`. `10m` if unset, at most `1h`. Same spelling as the other durations. A federated token whose `exp - iat`, or whose remaining time, exceeds it is refused. |
@@ -378,6 +378,47 @@ documentation an in-process exporter must attach Application Default Credentials
 **That auth header is not wired here** - `OTEL_EXPORTER_OTLP_HEADERS` carries a static header, not
 a refreshed ADC token - so pointing this variable straight at Google still needs a collector
 configured with `googleclientauth`. Any gateway authenticated by a static header works as-is.
+
+### Who may use a client or a resource
+
+Every account in the directory may sign in to every client unless something says otherwise, and the
+role-based check this server already had cannot say it: `IScopeEntitlementPolicy` (what `ADMIN_ROLES`
+turns on) narrows scopes per account and is never shown the client, so a client asking for nothing
+but `openid email` - every ordinary relying party - is open to every account. Measured 2026-12-02 with
+a third-party CMS signing in through this image: an account holding none of the roles the CMS was set
+up for was signed in, and the CMS created a user for it.
+
+`allowedRoles` closes that, on either side:
+
+```
+CLIENTS='{"cms":{"name":"Content editor","redirectUris":"https://cms.example.com/auth/callback",
+          "secretSha256":"…","allowedRoles":"cms_editor cms_reviewer"}}'
+RESOURCES='{"https://api.example.com":{"name":"API","scopes":"read write","allowedRoles":"staff"}}'
+```
+
+- **On a client**, it is who may sign in to that client at all, and, on a service account, which
+  owner it may act as.
+- **On a resource**, it is who may obtain a token for it, whichever client asks. That is the one to use
+  for a resource that clients describing themselves by a metadata URL reach, because those have no
+  `CLIENTS` entry to carry a list.
+- **An account must hold any one listed role**, compared exactly, on every list that applies: the
+  client's, and each resource's the request or the grant covers. Somebody who needs two applications
+  with different lists holds a role from each (`set-roles`).
+- **Refused with `access_denied`** at `/authorize`, after sign-in and before the consent page, and at
+  the consent POST; a grant the account already holds ends at its next refresh with `invalid_grant`,
+  so removing a role takes effect within one `ACCESS_TOKEN_LIFETIME`. The client is told only that
+  the account may not use it; the log line (X-43) names the list and what the account holds.
+- **No list admits every account**, which is every existing entry. An empty list is refused at
+  startup rather than read as "nobody", and so is a list on an introspection-only client, which signs
+  nobody in.
+
+**Spell it exactly.** `CLIENTS` and `RESOURCES` are not read strictly - `FEDERATED_CLIENTS` is - so a
+misspelled `allowedRoles` is ignored, and the entry admits every account. Check what a deployment
+serves by signing in once with an account that should be refused.
+
+**What this does not reach.** A session a relying party opened before the role was removed is the
+relying party's: this server stops issuing to it, and cannot end a session it never held. A client
+that keeps its own session for a day keeps it for a day; end it there too.
 
 ### `/userinfo`, and what it is for
 

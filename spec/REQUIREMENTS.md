@@ -377,7 +377,7 @@ Every redirect below **MUST** also carry `state` verbatim (if it was sent) and `
 | X-03 | `invalid_client` | 400 | html | CIMD: fetch failed / status ≠ 200 / redirect encountered / >5 KB / resolved to a special-use IP / body not JSON / `client_id` field ≠ fetch URL / `client_secret*` present / `jwks`+`jwks_uri` both present / private key material present |
 | X-04 | `invalid_request` | 303 | redirect | `code_challenge` absent; `code_challenge_method` absent (defaults to `plain`, unsupported) or not `S256`; `code_challenge` violates `43*128unreserved` (padding, `+`/`/`, wrong length); any parameter repeated (except `resource`); `prompt` contains `none` with another value; `max_age` not a non-negative integer |
 | X-05 | `unauthorized_client` | 303 | redirect | Client is known but `authorization_code` is not among its grant types, or `code` not among its response types |
-| X-06 | `access_denied` | 303 | redirect | User clicked Deny; policy refusal |
+| X-06 | `access_denied` | 303 | redirect | User clicked Deny; policy refusal; an account a client or resource does not admit (X-43) |
 | X-07 | `unsupported_response_type` | 303 | redirect | `response_type` ≠ `code` |
 | X-08 | `invalid_scope` | 303 | redirect | Unknown scope token; scope not permitted for this client; (RFC 9068 §3) `resource` absent and the scopes map to two different default audiences |
 | X-09 | `invalid_target` | 303 | redirect | `resource` not an absolute URI / has a fragment / non-`https` scheme; unknown to the resource registry; client not permitted for it (**same string and description as "unknown" — never distinguish, it is an enumeration oracle**); policy requires `resource` and it was omitted |
@@ -837,6 +837,7 @@ from the two above — see `N-17`.
 | ID | Condition | Response |
 |---|---|---|
 | **X-42** | The entitlement filter leaves the requested scope set empty | `invalid_scope`. The client asked for nothing this subject can have; a filtered-to-narrower set is a normal grant and is not an error |
+| **X-43** | The account holds none of the roles a client's `AllowedRoles`, or a requested or granted resource's, lists | `access_denied` at `/authorize` and at the consent POST that resumes it, before the consent page; `invalid_grant` on a refresh and for a `client_credentials` request whose owner is refused. Holding any one listed role is enough, compared ordinally; no list admits every account; an empty list admits nobody, and the shipped configuration refuses one at startup. The refusal names neither the list nor the roles held: which roles a list contains is the deployment's to know, and the detail goes to the log |
 
 ## 11.5 Deferred
 

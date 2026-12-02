@@ -122,6 +122,17 @@ public sealed record ConfiguredClient(
     /// </summary>
     public bool IdTokenCarriesEmail { get; init; }
 
+    /// <summary>
+    /// The roles whose accounts may use this client at all, or <see langword="null"/> for any.
+    /// <c>ClientRecord.AllowedRoles</c> carries the argument.
+    /// </summary>
+    /// <remarks>
+    /// Refused by <c>AddConfiguredClients</c> when empty or when one entry is blank: an operator
+    /// writing a list means some roles, and a list that admits nobody is a mistake to name at startup
+    /// rather than at the first sign-in it refuses.
+    /// </remarks>
+    public IReadOnlyList<string>? AllowedRoles { get; init; }
+
     internal static readonly string[] InteractiveGrants = ["authorization_code", "refresh_token"];
 
     internal static readonly string[] ServiceAccountGrants = ["client_credentials"];
@@ -204,6 +215,7 @@ public sealed class ConfiguredClientResolver(IReadOnlyDictionary<string, Configu
             RedirectProvesIdentity = configured.RedirectProvesIdentity,
             RefreshTokenExpiryIsFixed = configured.RefreshTokenExpiryIsFixed,
             IdTokenCarriesEmail = configured.IdTokenCarriesEmail,
+            AllowedRoles = configured.AllowedRoles,
         }));
     }
 }
@@ -279,6 +291,7 @@ public static class ConfiguredClientServiceCollectionExtensions
             RefuseUnprovableRedirectClaim(client);
             RefuseEmailNoIdTokenCanCarry(client);
             RefuseInconsistentFederation(client);
+            RefuseRoleListThatAdmitsNobody(client);
 
             if (client.Owner is null)
             {
@@ -356,6 +369,38 @@ public static class ConfiguredClientServiceCollectionExtensions
                 $"Client '{client.ClientId.Value}' is marked federated-credentials-only and names no owner. "
                 + "A federated credential is accepted for client_credentials only, which needs an owner, "
                 + "so this client could never obtain a token.");
+        }
+    }
+
+    /// <summary>
+    /// Refuse an <see cref="ConfiguredClient.AllowedRoles"/> list that is empty or holds a blank id.
+    /// </summary>
+    /// <remarks>
+    /// The empty list is honoured as "nobody" at request time, which is the safe reading, and is still
+    /// refused here, because nobody configures a client for no one on purpose: removing a list's last
+    /// role is the way it arises, and the person doing it meant to open the client, which is
+    /// <see langword="null"/>. A blank id is a role nobody can hold, so it is the same mistake one
+    /// entry at a time.
+    /// </remarks>
+    private static void RefuseRoleListThatAdmitsNobody(ConfiguredClient client)
+    {
+        if (client.AllowedRoles is not { } roles)
+        {
+            return;
+        }
+
+        if (roles.Count == 0)
+        {
+            throw new InvalidOperationException(
+                $"Client '{client.ClientId.Value}' has an empty allowedRoles list, which admits no account. "
+                + "Name the roles that may use it, or remove the list to admit every account.");
+        }
+
+        if (roles.Any(string.IsNullOrWhiteSpace))
+        {
+            throw new InvalidOperationException(
+                $"Client '{client.ClientId.Value}' has a blank entry in allowedRoles. A role id is matched "
+                + "exactly, so a blank one is a role no account can hold.");
         }
     }
 

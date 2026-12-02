@@ -680,6 +680,20 @@ public enum ReasonCode
     /// specific one rather than a reason to read it as any of the others.
     /// </remarks>
     FederatedAssertionInvalid,
+
+    // ── who may use a client or a resource at all ───────────────────────────
+
+    /// <summary>
+    /// The account holds none of the roles the client, or a resource the request or grant covers,
+    /// allows. X-43.
+    /// </summary>
+    /// <remarks>
+    /// <c>access_denied</c> at <c>/authorize</c>, <c>invalid_grant</c> on a refresh, and
+    /// <c>invalid_grant</c> for a service account whose owner is refused. Its detail names which
+    /// boundary refused and what the account holds; the client is told only that it was refused,
+    /// because which roles a list contains is the deployment's to know.
+    /// </remarks>
+    RoleNotAllowed,
 }
 
 /// <summary>
