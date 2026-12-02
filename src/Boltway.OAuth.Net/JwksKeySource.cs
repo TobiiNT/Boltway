@@ -160,6 +160,18 @@ public sealed class JwksKeySource : IDisposable
     private string? _lastFailureDetail;
 
     private int _refreshInFlight;
+
+    /// <summary>
+    /// How <see cref="CurrentKeys"/> hands a refresh to the background. The thread pool, always,
+    /// outside this repository's tests.
+    /// </summary>
+    /// <remarks>
+    /// A seam for one test, and the only way that test can be ordered rather than timed: run inline,
+    /// the refresh is guaranteed to finish before <see cref="CurrentKeys"/> returns, which is the
+    /// interleaving a busy pool produces only sometimes. Measured 2026-12-02 on CI, where it
+    /// produced it once and the test that relied on it not happening failed.
+    /// </remarks>
+    internal Action<Func<Task>> StartInBackground { get; init; } = static work => _ = Task.Run(work);
     private bool _disposed;
 
     /// <summary>Construct.</summary>
@@ -239,12 +251,17 @@ public sealed class JwksKeySource : IDisposable
     /// <returns>The current snapshot, which is empty until the first successful fetch.</returns>
     public IReadOnlyList<SecurityKey> CurrentKeys()
     {
+        // Read before the refresh is handed off, not after. Afterwards is a race with the pool: a
+        // refresh that finishes first swaps the field, and this caller - the one that noticed the
+        // snapshot was stale - returns the new one, sometimes. CI met it on 2026-12-02.
+        var snapshot = _keys;
+
         if (!_disposed && DueForRefresh(_time.GetUtcNow()))
         {
             StartBackgroundRefresh();
         }
 
-        return _keys;
+        return snapshot;
     }
 
     /// <summary>
@@ -327,7 +344,7 @@ public sealed class JwksKeySource : IDisposable
             return;
         }
 
-        _ = Task.Run(async () =>
+        StartInBackground(async () =>
         {
             try
             {

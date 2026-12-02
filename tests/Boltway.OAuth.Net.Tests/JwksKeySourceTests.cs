@@ -94,7 +94,8 @@ public sealed class JwksKeySourceTests : IDisposable
     private static (JwksKeySource Source, ScriptedClient Client, MovableClock Clock) NewSource(
         string? discoveryBody = null,
         string? jwksBody = null,
-        JwksKeySourceOptions? options = null)
+        JwksKeySourceOptions? options = null,
+        Action<Func<Task>>? startInBackground = null)
     {
         const string JwksUrl = Issuer + "/.well-known/jwks.json";
 
@@ -110,7 +111,11 @@ public sealed class JwksKeySourceTests : IDisposable
 
         _ = IssuerString.TryCreate(Issuer, out var issuer, out _);
 
-        return (new JwksKeySource(issuer, client, options, clock), client, clock);
+        var source = startInBackground is null
+            ? new JwksKeySource(issuer, client, options, clock)
+            : new JwksKeySource(issuer, client, options, clock) { StartInBackground = startInBackground };
+
+        return (source, client, clock);
     }
 
     /// <summary>
@@ -344,7 +349,9 @@ public sealed class JwksKeySourceTests : IDisposable
         clock.Advance(TimeSpan.FromMinutes(6));
 
         // Returns the old snapshot, and does not block on the fetch it just started. This half is
-        // the one with no timing in it: it is true on the first call or not at all.
+        // the one with no timing in it, because the snapshot is read before the refresh is handed
+        // to the pool - which was not true until 2026-12-02, when CI caught the pool finishing
+        // first. The test below forces that interleaving instead of waiting for it.
         Assert.Equal("k1", source.CurrentKeys()[0].KeyId);
 
         // Thirty seconds to observe work that takes microseconds, because the refresh runs on the
@@ -360,6 +367,34 @@ public sealed class JwksKeySourceTests : IDisposable
             await Task.Delay(25);
         }
 
+        Assert.Equal("k2", source.CurrentKeys()[0].KeyId);
+    }
+
+    /// <summary>
+    /// The caller that notices a stale snapshot gets that snapshot, even when the refresh it starts
+    /// finishes before it returns.
+    /// </summary>
+    /// <remarks>
+    /// The refresh runs inline here, so it is complete before <see cref="JwksKeySource.CurrentKeys"/>
+    /// returns - the interleaving a busy pool produces only sometimes, and that failed the test
+    /// above once on CI on 2026-12-02. Reading the field after starting the refresh returned the new
+    /// keys on exactly that interleaving. Either answer verifies a token, but only one is the
+    /// documented one, and a method whose result depends on which thread won is not one a test can
+    /// pin.
+    /// </remarks>
+    [Fact]
+    public async Task The_caller_that_starts_a_refresh_gets_the_snapshot_it_saw_even_when_the_refresh_wins()
+    {
+        var (source, client, clock) = NewSource(startInBackground: work => work().GetAwaiter().GetResult());
+        _disposables.Add(source);
+
+        await source.RefreshAsync(CancellationToken.None);
+        client.Answers[Issuer + "/.well-known/jwks.json"] = Json(KeySet("k2"));
+        clock.Advance(TimeSpan.FromMinutes(6));
+
+        Assert.Equal("k1", source.CurrentKeys()[0].KeyId);
+
+        // The control: the refresh did run, and the next caller sees its result.
         Assert.Equal("k2", source.CurrentKeys()[0].KeyId);
     }
 

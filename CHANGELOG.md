@@ -295,6 +295,12 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
 
 ### Fixed
 
+- **`JwksKeySource.CurrentKeys()` returns the snapshot it found stale, as documented, rather than
+  sometimes the one its own refresh had just put in place.** It read the field after handing the
+  refresh to the thread pool, so a refresh that finished first won the race. Either set of keys
+  verifies, which is why nothing failed outside the test that pinned the documented answer - and
+  that test failed once on CI, 2026-12-02. The snapshot is now read first.
+
 - **A newly issued service-account secret no longer travels in a URL.** `Boltway.AdminBff` answered
   creating or rotating a service account with a redirect to `/users/{handle}?secret=...`, and the
   account page read the value back off the query string. That put a live client secret in the
