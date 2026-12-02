@@ -167,7 +167,12 @@ the tests against this one with BOLTWAY_TEST_POSTGRES=…Port=${configured_port}
     # machine is a cost with no matching benefit.
     #
     # Idempotent through DO rather than `createuser`, because this runs on every `up`.
-    as_postgres "psql -qtAX -v ON_ERROR_STOP=1 -c \"
+    #
+    # `-p` names the cluster this function just created or started. Without it psql reaches the
+    # default port, so with BOLTWAY_PG_PORT set to anything else the role was written to whatever
+    # server holds 5432 (when one does) and never to this cluster, and `up` then waited 60s for a
+    # login that could not succeed.
+    as_postgres "psql -p ${PG_PORT} -qtAX -v ON_ERROR_STOP=1 -c \"
         DO \\\$\\\$ BEGIN
             IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${PG_USER}') THEN
                 CREATE ROLE ${PG_USER} LOGIN CREATEDB PASSWORD '${PG_PASSWORD}';
