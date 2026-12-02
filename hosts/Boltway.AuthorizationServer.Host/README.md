@@ -412,9 +412,11 @@ RESOURCES='{"https://api.example.com":{"name":"API","scopes":"read write","allow
   startup rather than read as "nobody", and so is a list on an introspection-only client, which signs
   nobody in.
 
-**Spell it exactly.** `CLIENTS` and `RESOURCES` are not read strictly - `FEDERATED_CLIENTS` is - so a
-misspelled `allowedRoles` is ignored, and the entry admits every account. Check what a deployment
-serves by signing in once with an account that should be refused.
+**A misspelling refuses startup.** `CLIENTS`, `RESOURCES`, `SEED_ROLES` and `FEDERATED_CLIENTS` are
+read strictly: a member this image does not know stops the server with a message naming the setting
+and the member, rather than being ignored - which, for `allowedRoles`, would have been an entry that
+admits every account while looking restricted. Member names still match without regard to case.
+Signing in once with an account that should be refused is still the way to see what is enforced.
 
 **What this does not reach.** A session a relying party opened before the role was removed is the
 relying party's: this server stops issuing to it, and cannot end a session it never held. A client

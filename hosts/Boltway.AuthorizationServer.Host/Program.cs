@@ -380,10 +380,8 @@ var selfService = Flag(config, "SELF_SERVICE", @default: false);
 // then had happened to have one of these two flags on.
 var bearerSurface = adminApi || selfService;
 
-var resources = JsonSerializer.Deserialize<Dictionary<string, ResourceEntry>>(
-    Required("RESOURCES", "a JSON map of resource URL to {name, scopes}"),
-    JsonSerializerOptions.Web)
-    ?? throw new InvalidOperationException("RESOURCES is not a JSON object.");
+var resources = ReadStrict<Dictionary<string, ResourceEntry>>(
+    "RESOURCES", Required("RESOURCES", "a JSON map of resource URL to {name, scopes}"));
 
 if (resources.Count == 0) throw new InvalidOperationException("RESOURCES names no resource, so no token could ever be issued.");
 
@@ -590,22 +588,7 @@ List<FederatedClientTrust> federatedTrust = [];
 
 if (config["FEDERATED_CLIENTS"] is { Length: > 0 } federatedJson)
 {
-    var strict = new JsonSerializerOptions(JsonSerializerOptions.Web)
-    {
-        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
-    };
-
-    Dictionary<string, FederatedClientEntry> federated;
-
-    try
-    {
-        federated = JsonSerializer.Deserialize<Dictionary<string, FederatedClientEntry>>(federatedJson, strict)
-            ?? throw new InvalidOperationException("FEDERATED_CLIENTS is not a JSON object.");
-    }
-    catch (JsonException ex)
-    {
-        throw new InvalidOperationException($"FEDERATED_CLIENTS is not valid: {ex.Message}", ex);
-    }
+    var federated = ReadStrict<Dictionary<string, FederatedClientEntry>>("FEDERATED_CLIENTS", federatedJson);
 
     federatedTrust = [.. federated.Select(ParseFederatedClient)];
 }
@@ -614,9 +597,7 @@ var federatedIds = federatedTrust.Select(t => t.ClientId).ToHashSet(StringCompar
 
 if (config["CLIENTS"] is { Length: > 0 } clientsJson)
 {
-    var configured = JsonSerializer.Deserialize<Dictionary<string, ClientEntry>>(
-        clientsJson, JsonSerializerOptions.Web)
-        ?? throw new InvalidOperationException("CLIENTS is not a JSON object.");
+    var configured = ReadStrict<Dictionary<string, ClientEntry>>("CLIENTS", clientsJson);
 
     var clients = configured.Select(entry => ParseClient(entry, federatedIds)).ToArray();
     serviceAccounts = clients.Any(c => c.Owner is not null);
@@ -2590,6 +2571,31 @@ static FederatedClientTrust ParseFederatedClient(KeyValuePair<string, FederatedC
 static List<string> ParseRoleList(string wire) =>
     [.. wire.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
 
+// Every setting read into an *Entry type comes through here, and HostStrictConfigurationTests holds
+// that rule over this file. A member this image does not know refuses startup, naming the setting
+// and the member, rather than being ignored - ignored was the reading that let a misspelled
+// `allowedRoles` leave a client open to every account while the configuration looked restricted,
+// and a misspelled `permissions` define a role that stands for nothing. Names still match without
+// regard to case, as the web defaults always have, so a configuration that started before this
+// starts now unless it carried a member nothing read.
+static T ReadStrict<T>(string variable, string json) where T : class
+{
+    var strict = new JsonSerializerOptions(JsonSerializerOptions.Web)
+    {
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+    };
+
+    try
+    {
+        return JsonSerializer.Deserialize<T>(json, strict)
+            ?? throw new InvalidOperationException($"{variable} is not a JSON object.");
+    }
+    catch (JsonException ex)
+    {
+        throw new InvalidOperationException($"{variable} is not valid: {ex.Message}", ex);
+    }
+}
+
 static ScopeSet ParseScopes(string resource, string? wire)
 {
     if (!ScopeSet.TryParse(wire ?? string.Empty, out var parsed, out var error))
@@ -2604,9 +2610,7 @@ static ScopeSet ParseScopes(string resource, string? wire)
 // purpose. Read only by the migrate verb; the serving process never parses this.
 static IReadOnlyList<RoleSeed> ParseRoleSeeds(string json)
 {
-    var entries = JsonSerializer.Deserialize<Dictionary<string, RoleSeedEntry>>(
-        json, JsonSerializerOptions.Web)
-        ?? throw new InvalidOperationException("SEED_ROLES is not a JSON object.");
+    var entries = ReadStrict<Dictionary<string, RoleSeedEntry>>("SEED_ROLES", json);
 
     // The ADMIN_ROLES lesson again: set-but-empty is never what anyone meant, and accepting it
     // silently turns a quoting mistake into a seeding step that reports nothing forever.
