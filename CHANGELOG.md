@@ -160,6 +160,14 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
 
 ### Changed
 
+- **Breaking for a host configuration carrying a member nothing read: `CLIENTS`, `RESOURCES` and
+  `SEED_ROLES` are read strictly**, as `FEDERATED_CLIENTS` already was. A member the image does not
+  know now refuses startup, naming the setting and the member, where it used to be ignored. Ignored
+  was the dangerous reading: a misspelled `allowedRoles` left a client or resource open to every
+  account while the configuration looked restricted, and a misspelled `permissions` in `SEED_ROLES`
+  defined a role that stood for nothing. Names still match without regard to case. Before upgrading,
+  check those three settings for a member the host README does not list.
+
 - **Breaking for a stylesheet that selects by position: the shipped pages were rebuilt.** No class
   was renamed or removed, and every form field, action and wire value is what it was. What moved is
   structure, on both the authorization server's pages and the admin console's:
