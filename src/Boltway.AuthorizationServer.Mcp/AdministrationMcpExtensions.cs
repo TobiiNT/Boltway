@@ -1,9 +1,12 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Boltway.Mcp;
 using Boltway.ResourceServer.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using ModelContextProtocol;
 
 namespace Boltway.AuthorizationServer.Mcp;
 
@@ -57,9 +60,9 @@ public static class AdministrationMcpExtensions
 
         services.AddMcpServer(o => o.ServerInfo = new() { Name = "boltway-administration", Version = ThisVersion })
             .WithHttpTransport()
-            .WithTools<AdministrationTools>()
-            .WithTools<AdministrationWriteTools>()
-            .WithTools<AdministrationProposalTools>()
+            .WithTools<AdministrationTools>(Wire)
+            .WithTools<AdministrationWriteTools>(Wire)
+            .WithTools<AdministrationProposalTools>(Wire)
             .WithBoltwayToolPolicy();
 
         return services;
@@ -91,6 +94,35 @@ public static class AdministrationMcpExtensions
         ArgumentNullException.ThrowIfNull(endpoints);
 
         return endpoints.MapMcp(path).RequireBearer();
+    }
+
+    /// <summary>The SDK's options, except that a null is written rather than left out.</summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Because the output schema says the key is there.</b> The SDK's default leaves a null property out of
+    /// the result, while the schema it generates from the same view lists every constructor parameter as
+    /// required, nullable or not. A client that checks the result against the schema then refuses all of it:
+    /// measured 2026-12-03 through a hosted MCP client, where every account listing failed on
+    /// <c>disabled_at</c> and the write tools reported an error after making their change. Writing the null is
+    /// what the HTTP admin API already does, so the two surfaces now say the same thing.
+    /// </para>
+    /// <para>
+    /// One setting for the surface rather than an attribute per property: the first fix was an attribute on
+    /// <c>next_after</c>, and the next view with a nullable field had none. <c>OutputSchemaTests</c> checks
+    /// every tool's result against its advertised schema.
+    /// </para>
+    /// </remarks>
+    private static readonly JsonSerializerOptions Wire = CreateWire();
+
+    private static JsonSerializerOptions CreateWire()
+    {
+        var options = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions)
+        {
+            DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+        };
+
+        options.MakeReadOnly();
+        return options;
     }
 
     private static string ThisVersion =>

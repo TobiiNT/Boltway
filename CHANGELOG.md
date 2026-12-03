@@ -331,6 +331,17 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
 
 ### Fixed
 
+- **The admin MCP surface writes a null rather than leaving the key out, because its output schemas
+  say the key is there.** The SDK's default drops a null property, while the schema it advertises for
+  the same view lists every constructor parameter as required. A client that checks results against
+  the schema, as a hosted MCP client did when measured on 2026-12-03, refused the whole result:
+  `admin_user_list` and `admin_user_get` for any enabled account (`disabled_at`), `admin_audit_read`
+  for any page with a line about a role (`target_subject`), and `admin_user_roles_change`,
+  `admin_user_enable` and `admin_user_disable` after they had made their change, so the change was
+  reported to the model as an error. `AddBoltwayAdministrationMcp` now serializes every tool with
+  `JsonIgnoreCondition.Never`, which is what `/admin/*` already wrote, and `OutputSchemaTests` checks
+  every tool's result against the schema `tools/list` advertises.
+
 - **The admin UI read the account listing's cursor under the wrong name.** `GET /admin/users` writes
   `next_after`; the account list, the roles page and the service accounts page each read `next`. So
   with more than fifty accounts the list offered no next page, the roles page counted holders among

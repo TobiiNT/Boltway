@@ -839,6 +839,11 @@ The changes left over - a protected role, a role's permissions, a credential - a
 asks, and E-54 is where a person answers, from a client that is not the one that asked. A minted
 credential reaches that person in that response and nobody else.
 
+**Every tool's result conforms to the output schema the same tool advertises**, for E-51, E-53 and E-55
+alike, and a null is written rather than left out, as `/admin/*` writes it. A client that checks the
+result refuses all of it otherwise, and for a write that means a change made and reported as an error
+(measured 2026-12-03). `OutputSchemaTests` holds it for every listed tool.
+
 Pages, because a link in an email lands on one and `E-40`/`E-41` on their own mail somebody a URL
 that answers `405`. Cookie-authenticated where they need a principal, and under prefixes disjoint
 from the two above — see `N-17`.
