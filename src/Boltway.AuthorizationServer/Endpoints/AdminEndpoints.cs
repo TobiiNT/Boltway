@@ -269,6 +269,13 @@ public static class AdminEndpoints
         var realm = Realm(http);
         var applied = 0;
 
+        // Before any write, like every refusal above.
+        if ((body.Role is not null || body.Roles is not null)
+            && await ProtectedRoleRefusalAsync(http, realm, handle, actor, body, cancellationToken) is { } guarded)
+        {
+            return guarded;
+        }
+
         if (body.Role is not null)
         {
             var role = body.Role == "-" ? null : body.Role;
@@ -415,6 +422,54 @@ public static class AdminEndpoints
         StatusCodes.Status400BadRequest,
         "invalid_request",
         $"'{value}' is not an account kind. Send \"person\" or \"service\", exactly.");
+
+    /// <summary>
+    /// The refusal when a service account's token would give or take away a protected role, or null.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Server-side because the client-side version protected nothing.</b> A script that refused to
+    /// assign an administrative role stopped that script, and every other holder of a service
+    /// account's secret could still send the same <c>PATCH</c>. The token's client is looked up rather
+    /// than trusted: a client with an owner is a service account, and the token cannot say otherwise.
+    /// </para>
+    /// <para>
+    /// A person's token is not refused, because that is the admin console - the place a protected role
+    /// is meant to be assigned. An unknown handle answers null and falls through to the write's own
+    /// <c>404</c>, so this adds no second way to ask whether an account exists.
+    /// </para>
+    /// </remarks>
+    private static async Task<IResult?> ProtectedRoleRefusalAsync(
+        HttpContext http, RealmId realm, string handle, Actor actor, PatchUserRequest body,
+        CancellationToken cancellationToken)
+    {
+        var protectedRoles = http.RequestServices.GetRequiredService<AuthorizationServerOptions>().ProtectedRoles;
+
+        if (protectedRoles.Count == 0
+            || !await ProtectedRoleRules.IsServiceAccountAsync(
+                http.RequestServices.GetService<IClientStore>(), actor.Client, cancellationToken))
+        {
+            return null;
+        }
+
+        if (await Users(http).FindByUsernameAsync(realm, handle, cancellationToken) is not { } account)
+        {
+            return null;
+        }
+
+        IReadOnlyList<string> after = body.Roles
+            ?? (body.Role is null or "-" ? [] : [body.Role]);
+
+        var touched = ProtectedRoleRules.Touched(protectedRoles, account.Roles, after);
+
+        return touched.Count == 0
+            ? null
+            : Problem(
+                StatusCodes.Status403Forbidden,
+                "protected_role",
+                $"A service account's token may not give or take away {string.Join(", ", touched)}: "
+                + "it is a protected role. An administrator assigns it from a person's session. Nothing was changed.");
+    }
 
     // ─────────────────────────────────────────────────────────────────────────
     // E-29  POST /admin/users/{handle}/password

@@ -411,6 +411,28 @@ public sealed class AuthorizationServerOptions
     public bool AdministrationEnabled { get; set; }
 
     /// <summary>
+    /// Roles that a service account's token, and the administration MCP tools, never give or take
+    /// away. Empty by default: this library defines no role and compares none to a constant.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>The roles whose holders administer the directory are the ones to name here</b> - on Boltway's
+    /// host image that is <c>ADMIN_ROLES</c> unless <c>PROTECTED_ROLES</c> says otherwise. A token
+    /// obtained by a service account (a client with an owner) that tries to add or remove one of these
+    /// on any account is refused with <c>protected_role</c> before anything is written. A person's
+    /// token - the admin console's - still can: the rule is about which credential is asking, because a
+    /// service account's secret sits in scripts and CI where a person is not watching.
+    /// </para>
+    /// <para>
+    /// The MCP write tools go further and treat an account holding one of these as out of reach
+    /// altogether, and refuse every write while this is empty, because a model that may be reading a
+    /// stranger's document cannot be allowed to decide which roles matter.
+    /// </para>
+    /// <para>Compared ordinally, like every role id.</para>
+    /// </remarks>
+    public ISet<string> ProtectedRoles { get; } = new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>
     /// Whether to serve the self-service HTTP surface, <c>/account/*</c>.
     /// </summary>
     /// <remarks>

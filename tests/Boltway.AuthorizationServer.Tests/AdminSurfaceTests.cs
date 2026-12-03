@@ -48,6 +48,9 @@ public sealed class AdminSurfaceTests
         internal static string Scopes { get; set; } = string.Empty;
 
         internal static string Subject { get; set; } = "01J8XKQ7M3N4P5R6S7T8V9W0AD";
+
+        /// <summary>The token's <c>client_id</c>, or null for a token that names none.</summary>
+        internal static string? Client { get; set; }
     }
 
     private static Task<FlowFixture> StartAsync(bool administration = true) =>
@@ -111,6 +114,9 @@ public sealed class AdminSurfaceTests
                 // carrying them.
                 o.ScopesSupported.Add(AdminScopes.RolesRead);
                 o.ScopesSupported.Add(AdminScopes.RolesWrite);
+
+                // The role a service account's token may neither give nor take away.
+                o.ProtectedRoles.Add("founder");
             };
 
             seed.ConfigureApp = app => app.Use(async (http, next) =>
@@ -124,6 +130,11 @@ public sealed class AdminSurfaceTests
                         ],
                         scheme);
 
+                    if (FakePrincipalMiddleware.Client is { } client)
+                    {
+                        identity.AddClaim(new Claim("client_id", client));
+                    }
+
                     http.User = new ClaimsPrincipal(identity);
                 }
 
@@ -131,10 +142,11 @@ public sealed class AdminSurfaceTests
             });
         });
 
-    private static void SignedInAs(string? scheme, string scopes)
+    private static void SignedInAs(string? scheme, string scopes, string? client = null)
     {
         FakePrincipalMiddleware.Scheme = scheme;
         FakePrincipalMiddleware.Scopes = scopes;
+        FakePrincipalMiddleware.Client = client;
     }
 
     // ─────────────────────────────────────────────────────────────────── N-17
@@ -1289,5 +1301,118 @@ public sealed class AdminSurfaceTests
         var response = await fixture.Client.GetAsync(new Uri("/admin/service-accounts", UriKind.Relative));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    // ─────────────────────────────────────────── protected roles and service accounts
+
+    /// <summary>
+    /// An account that holds a role a service account may not touch, one that does not, and a service
+    /// account (<c>svc-ops</c>) owned by a third.
+    /// </summary>
+    private static async Task SeedProtectedAsync(FlowFixture fixture)
+    {
+        SignedInAs("Bearer", AdminScopes.Write);
+
+        foreach (var (handle, role) in new[] { ("boss", "founder"), ("worker", "employee"), ("ops", "operator") })
+        {
+            var created = await fixture.Client.PostAsJsonAsync(
+                new Uri("/admin/users", UriKind.Relative), new { handle, role });
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        }
+
+        var service = await fixture.Client.PostAsJsonAsync(
+            new Uri("/admin/users/ops/service-account", UriKind.Relative),
+            new { scopes = WriteScope });
+        Assert.True(service.IsSuccessStatusCode, await service.Content.ReadAsStringAsync());
+    }
+
+    private static readonly string[] EmployeeAndFounder = ["employee", "founder"];
+    private static readonly string[] EmployeeAndOperator = ["employee", "operator"];
+    private static readonly string[] WriteScope = [AdminScopes.Write];
+
+    private static Task<HttpResponseMessage> PatchAsync(FlowFixture fixture, string handle, object body) =>
+        fixture.Client.PatchAsJsonAsync(new Uri($"/admin/users/{handle}", UriKind.Relative), body);
+
+    private static async Task<IReadOnlyList<string?>> RolesOfAsync(FlowFixture fixture, string handle)
+    {
+        SignedInAs("Bearer", AdminScopes.Read);
+        var account = JsonDocument.Parse(
+            await fixture.Client.GetStringAsync(new Uri($"/admin/users/{handle}", UriKind.Relative))).RootElement;
+        return [.. account.GetProperty("role").EnumerateArray().Select(r => r.GetString())];
+    }
+
+    /// <summary>
+    /// A service account's token cannot give an account a protected role, by either field, and the
+    /// refusal names the role and lands before anything is written.
+    /// </summary>
+    [Fact]
+    public async Task A_service_account_cannot_give_a_protected_role()
+    {
+        await using var fixture = await StartAsync();
+        await SeedProtectedAsync(fixture);
+
+        SignedInAs("Bearer", AdminScopes.Write, client: "svc-ops");
+
+        var byList = await PatchAsync(fixture, "worker", new { roles = EmployeeAndFounder });
+        var body = await byList.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.Forbidden, byList.StatusCode);
+        Assert.Contains("protected_role", body, StringComparison.Ordinal);
+        Assert.Contains("founder", body, StringComparison.Ordinal);
+
+        SignedInAs("Bearer", AdminScopes.Write, client: "svc-ops");
+        var byOne = await PatchAsync(fixture, "worker", new { role = "founder" });
+        Assert.Equal(HttpStatusCode.Forbidden, byOne.StatusCode);
+
+        Assert.Equal(["employee"], await RolesOfAsync(fixture, "worker"));
+    }
+
+    /// <summary>Nor take one away: removing the last administrator is the same escalation, inverted.</summary>
+    [Fact]
+    public async Task A_service_account_cannot_take_a_protected_role_away()
+    {
+        await using var fixture = await StartAsync();
+        await SeedProtectedAsync(fixture);
+
+        SignedInAs("Bearer", AdminScopes.Write, client: "svc-ops");
+
+        var response = await PatchAsync(fixture, "boss", new { role = "-" });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(["founder"], await RolesOfAsync(fixture, "boss"));
+    }
+
+    /// <summary>The control: the same token changes a role nobody protected.</summary>
+    [Fact]
+    public async Task A_service_account_still_changes_an_unprotected_role()
+    {
+        await using var fixture = await StartAsync();
+        await SeedProtectedAsync(fixture);
+
+        SignedInAs("Bearer", AdminScopes.Write, client: "svc-ops");
+
+        var response = await PatchAsync(fixture, "worker", new { roles = EmployeeAndOperator });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(["employee", "operator"], (await RolesOfAsync(fixture, "worker")).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// The other control: a person's token - a client that is not a service account - still assigns a
+    /// protected role. That is the admin UI, and the rule is about who holds the token, not about the
+    /// role.
+    /// </summary>
+    [Fact]
+    public async Task A_person_s_token_still_gives_a_protected_role()
+    {
+        await using var fixture = await StartAsync();
+        await SeedProtectedAsync(fixture);
+
+        SignedInAs("Bearer", AdminScopes.Write, client: "admin-console");
+
+        var response = await PatchAsync(fixture, "worker", new { roles = EmployeeAndFounder });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("founder", await RolesOfAsync(fixture, "worker"));
     }
 }

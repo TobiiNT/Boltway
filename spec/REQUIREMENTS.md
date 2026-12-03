@@ -788,7 +788,7 @@ registration both read, so a scope is gated and advertised in the same commit or
 | E-25 | `GET /admin/users` — keyset paginated, never `OFFSET` | `users:read` |
 | E-26 | `GET /admin/users/{handle}` | `users:read` |
 | E-27 | `POST /admin/users` — password returned once; `kind` `person` or `service` | `users:write` |
-| E-28 | `PATCH /admin/users/{handle}` — role, email, enabled, kind | `users:write` |
+| E-28 | `PATCH /admin/users/{handle}` — role, email, enabled, kind. A token whose client is a service account (a stored client with an owner) that would give or take away a role in `ProtectedRoles` is refused `403 protected_role` before anything is written; a person's token is not | `users:write` |
 | E-29 | `POST /admin/users/{handle}/password` | `users:write` |
 | E-30 | `DELETE /admin/users/{handle}/sessions` — revokes every grant; returns the count | `users:write` |
 | E-31 | `POST /admin/users/{handle}/anonymise` — tombstone, revoking sessions first | `users:write` |
@@ -805,8 +805,9 @@ registration both read, so a scope is gated and advertised in the same commit or
 | E-48 | `GET /admin/roles`, `POST /admin/roles` | `roles:read` **or** `users:read` to list; `roles:write` **or** `users:write` to create |
 | E-49 | `PATCH /admin/roles/{id}`, `DELETE /admin/roles/{id}` | `roles:write` **or** `users:write` |
 | E-50 | `GET·POST·PATCH·DELETE /admin/users/{handle}/service-account` — singular, because one account holds at most one. `POST` creates it, or issues a new secret for one that exists; `PATCH` takes `enabled`, `scopes` (the whole new list) or both, and never touches the secret | `users:read` to read; `users:write` to mutate |
-| E-51 | `POST /admin/mcp` - the admin API's reads as MCP tools: `admin_user_list`, `admin_user_get`, `admin_role_list`, `admin_service_account_get`, `admin_service_account_list`, `admin_audit_read`. Same resource and audience as `/admin/*`; bearer only. Read-only - a write tier is a later row | per tool: `users:read`, or `roles:read` **or** `users:read` for the role list |
+| E-51 | `POST /admin/mcp` - the admin API's reads as MCP tools: `admin_user_list`, `admin_user_get`, `admin_role_list`, `admin_service_account_get`, `admin_service_account_list`, `admin_audit_read`. Same resource and audience as `/admin/*`; bearer only. The reads; the writes are E-53 | per tool: `users:read`, or `roles:read` **or** `users:read` for the role list |
 | E-52 | `GET /admin/service-accounts?limit=&after=` - the service accounts among one keyset page of accounts: each with its owner's handle, subject and roles, its `client_id`, scopes and whether it is enabled, plus `accounts_scanned` and `next_after`. Paged by accounts walked, because the walk is what costs; an empty list with a cursor means none among those. Never a secret. One implementation, `UserAdministration.ListServiceAccountsAsync`, also behind `admin_service_account_list` | `users:read` |
+| E-53 | `POST /admin/mcp` - the writes that are cheap to undo: `admin_user_roles_change` (unprotected roles only), `admin_user_disable`, `admin_user_enable`, `admin_user_sessions_revoke`, `admin_service_account_disable`. Each is refused `protected_role` for a role in `ProtectedRoles`, `protected_account` for an account holding one, `self` for the caller's own account, and `no_protected_roles` while `ProtectedRoles` is empty. Each calls the `UserAdministration` method E-28, E-30 or E-50 calls | `users:write` |
 
 
 **E-48, E-49 and E-50 ship and had no rows here.** They are added at the end of the range rather
@@ -826,9 +827,12 @@ API's token: one audience, the same four scopes, the same `AdminRoleScopePolicy`
 them. `S-54` keeps its meaning - the administrative resource is still distinct from every connector's -
 and no second vocabulary appears for anyone to keep in step. What it does add is a model as the
 reader, possibly one that is also reading strangers' documents through another connector in the same
-session, which is why the tools are read-only: the worst a planted sentence can do with them is make
-the model repeat what an administrator could already see. Writes through this surface are a
-separate decision with their own gate, not an extension of this row.
+session. The reads are safe for that reader: the worst a planted sentence can do with them is make the
+model repeat what an administrator could already see. The writes (E-53) are not, so their gate is the
+server's rather than the model's: no protected role is given or taken away, no account holding one is
+touched, the caller's own account is not touched, and an empty `ProtectedRoles` refuses every write
+rather than guessing which roles matter. What they leave possible - switching off an ordinary account
+- is the whole of what they can be talked into, and every one of them is undone by its opposite.
 
 Pages, because a link in an email lands on one and `E-40`/`E-41` on their own mail somebody a URL
 that answers `405`. Cookie-authenticated where they need a principal, and under prefixes disjoint

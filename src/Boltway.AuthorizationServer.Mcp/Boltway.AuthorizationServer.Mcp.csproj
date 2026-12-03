@@ -8,7 +8,7 @@
          anything reaching the feed. Moving this to true is an edit to PackableProjects in
          StructuralRuleTests, made on purpose. -->
     <IsPackable>false</IsPackable>
-    <Description>The administrative API as MCP tools: the directory read through the same operations the HTTP admin API uses, gated on the same scopes.</Description>
+    <Description>The administrative API as MCP tools: the directory read, and changed only in ways that are cheap to undo, through the same operations the HTTP admin API uses and gated on the same scopes.</Description>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 

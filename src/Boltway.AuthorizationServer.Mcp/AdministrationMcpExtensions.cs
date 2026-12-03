@@ -51,9 +51,14 @@ public static class AdministrationMcpExtensions
         services.AddBoltway(ResourceServerAuthenticator.FromClaims());
         services.TryAddSingleton<IConnectorToolPolicy, AdministrationToolPolicy>();
 
+        // The write tools attribute each change to the validated token's subject and client, read from
+        // the request the way the HTTP admin API reads them.
+        services.AddHttpContextAccessor();
+
         services.AddMcpServer(o => o.ServerInfo = new() { Name = "boltway-administration", Version = ThisVersion })
             .WithHttpTransport()
             .WithTools<AdministrationTools>()
+            .WithTools<AdministrationWriteTools>()
             .WithBoltwayToolPolicy();
 
         return services;
