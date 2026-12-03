@@ -60,7 +60,7 @@
     cost twenty minutes instead of a rollback.
   -->
   <PropertyGroup>
-    <Version>0.6.1</Version>
+    <Version>0.7.0</Version>
   </PropertyGroup>
 
   <PropertyGroup>

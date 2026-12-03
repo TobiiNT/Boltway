@@ -397,6 +397,49 @@ it is designed: the connector has **no user data at all** - `src/` contains no `
 is where the directory already lives. Putting it in the connector would mean handing a database
 connection to the one process whose job is to ingest strangers' documents.
 
+### 1.15 Groups, nested, and a flattened claim - added 2026-12-03
+
+Added after this document was written, and recorded here rather than only in code because §4 used
+to say the opposite.
+
+**A group is directory data, per realm, like a role.** A stable `Name`, a `DisplayName`, and members
+that are accounts or other groups (`IGroupStore`). The name is what a token carries and what a
+resource server matches on, ordinally, so it never changes and there is no rename and no delete; the
+display name is free to be reworded. A role says what an account may do and is assigned to it; a
+group says which collection an account is part of and can contain other groups. Neither is compared
+to a constant here.
+
+**An account member is stored by subject, named by handle.** The admin API and the CLI take the
+handle a person types; the store keeps the subject, which never changes, so a membership cannot
+silently move to whoever takes an anonymised account's old handle.
+
+**A client is not a third member kind.** Every client that obtains a token for itself here is a
+service account: it names an owner account and its `client_credentials` token is issued for the
+owner's subject (`ClientCredentialsGrant`). Putting the owner in a group is putting the client in
+it, and the token reads the groups of its `sub` the same way a person's does. A separate kind would
+be a second answer to one question, free to disagree with the first.
+
+**A loop is refused when it is written, and the refusal names the chain.** `AddMemberAsync` checks
+inside the same write transaction that would store the edge, so two additions that close a loop
+together cannot both land (`GroupStoreContract` runs that race against PostgreSQL). Readers walk with
+a visited set anyway, so a cycle restored from a backup still terminates.
+
+**The claim (`GroupsClaimOptions`) is off by default**, so an upgrade changes no token anybody
+issues. On, the access token - and the ID token only if `IncludeInIdToken` - carries every group the
+subject reaches as an array of names, empty when there are none, so "this server looked and found
+none" stays distinguishable from "this server does not say". Names rather than ids because a
+resource server matches a name against its own configuration with no lookup; an id would need a
+second request to mean anything.
+
+**Over `MaxGroups` (100) the token is refused, not truncated** - `invalid_grant`, X-44. A truncated
+list reads as complete, and which groups fell off would decide what a person may do elsewhere. The
+check runs before an authorization code is redeemed or a refresh token rotated, so the credential
+still works once an administrator fixes the membership.
+
+**Removing a member reaches their next token, not the one they hold.** Access tokens are signed, not
+looked up, so the lag is up to one access-token lifetime unless the resource server checks
+revocation or introspects - the same caveat every role change has.
+
 ---
 
 ## 2. Interfaces
@@ -593,9 +636,10 @@ limiter in front, or accept the multiple knowingly.
 
 Stated, so that the next person does not have to work out whether it was considered.
 
-- **No role vocabulary, no groups, no permission model.** Scopes are the authorization currency and
-  the role stays an opaque string. A customer who needs groups builds them behind
-  `IScopeEntitlementPolicy`, which is the seam that exists for it.
+- **No role vocabulary and no permission model.** Scopes are the authorization currency and the
+  role stays an opaque string. This bullet used to say "no groups" too, and pointed at
+  `IScopeEntitlementPolicy` for them; groups have since been built as directory data with a claim of
+  their own - §1.15.
 - **No MFA.** Deferred with the cost named, and the cost is genuinely lower than `RealmId`'s: a
   second factor needs a **new table**, and a new empty table is a cheap migration, where a `NOT
   NULL` column on a populated `users` table is not. That asymmetry is why one is in this design and

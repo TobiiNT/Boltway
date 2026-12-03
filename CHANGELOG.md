@@ -16,9 +16,19 @@ Three conventions, because a changelog nobody can rely on is worse than none:
   method announces itself at the consumer's next build; a renamed class in the rendered markup and
   a changed default in the container never do, so they carry the same marker.
 
-## [0.6.1]
+## [0.7.0]
+
+0.7.0 rather than 0.6.1, which was never tagged: this release adds public surface - groups, their
+store seam and the groups claim - and a fix and an addition ship under one number.
+
+### Added
+
+- **Groups, nested, and a flattened groups claim in tokens.** A group is realm data with a stable name (compared ordinally, never renamed), a display name, and members that are accounts or other groups. A nesting loop is refused when it is written, inside the write that would store it, and the refusal names the chain. New `IGroupStore` (`GroupDefinition`, `GroupMember`, `GroupMemberKind`, `GroupMembershipStatus`, `GroupMembershipResult`) with in-memory, EF, PostgreSQL and SQLite implementations - the `AddGroups` migration adds `groups` and `group_members` - and `GroupStoreContract` in `Boltway.Storage.Testing`. New `GroupsClaimOptions` at `AuthorizationServerOptions.GroupsClaim`, **off by default** so no existing token changes: on, the access token (and the ID token with `IncludeInIdToken`) carries every group the subject reaches, as names, under `ClaimName` (`groups`). Over `MaxGroups` (100) the token is refused with `invalid_grant` and the new `ReasonCode.GroupClaimLimitExceeded` (X-44), never truncated, checked before a code is redeemed or a refresh token rotated. A `client_credentials` token carries the groups of the account its client acts as. Removing a member reaches their next token, up to one access-token lifetime late unless the resource server checks revocation. Startup refuses the claim on with no `IGroupStore`, a claim name this server already writes, and a limit outside 1-1000. `claims_supported` names the claim when the ID token carries it.
+- **Groups on the admin API and the host CLI** (E-56). `GET·POST /admin/groups`, `PATCH /admin/groups/{name}`, `GET·POST /admin/groups/{name}/members` and two `DELETE`s, behind `users:read` and `users:write`; `409 group_cycle` names the chain. `UserAdministration` gains the group operations, each audited, refusals included; the host gains `groups`, `new-group`, `set-group-name`, `group-members`, `add-group-member` and `remove-group-member`, and reads `GROUPS_CLAIM`, `GROUPS_CLAIM_NAME`, `GROUPS_CLAIM_LIMIT` and `GROUPS_CLAIM_IN_ID_TOKEN`. New constructors on `TokenIssuer` and `UserAdministration` take the group store; the previous ones are kept, so nothing compiled against 0.6.0 stops linking.
 
 ### Fixed
+
+- **`main` did not build.** The host's `ReadStrict` built a new `JsonSerializerOptions` per call, which CA1869 reports and this repository treats as an error. The options are now built once; what they accept is unchanged.
 
 - **The admin console's Sign out button did nothing in Chromium.** `POST /signout` answers `302` to the authorization server's `end_session_endpoint`, and the console's `form-action 'self'` refused that redirect, so the page stayed put: the console's cookie was gone, the session on the authorization server was not, and the next load signed the operator back in. The policy now names the `AUTHORITY` origin as a form destination too (`ConsoleSecurityPolicy`). Measured 2026-12-03 on a live deployment and in headless Chromium; Firefox and Safari not measured. A server whose `end_session_endpoint` is on another origin than its issuer still signs out only locally.
 
