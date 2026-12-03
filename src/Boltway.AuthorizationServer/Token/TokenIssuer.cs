@@ -4,6 +4,8 @@ using Boltway.AuthorizationServer.Abstractions.Stores;
 using Boltway.AuthorizationServer.Abstractions.Tokens;
 using Boltway.AuthorizationServer.Abstractions.Users;
 using Boltway.AuthorizationServer.Configuration;
+using Boltway.OAuth.Primitives.Diagnostics;
+using Boltway.OAuth.Primitives.Errors;
 using Boltway.OAuth.Primitives.Ids;
 using Boltway.OAuth.Primitives.Scopes;
 using Boltway.OAuth.Primitives.Secrets;
@@ -51,7 +53,8 @@ public sealed class TokenIssuer(
     AuthorizationServerOptions options,
     TimeProvider timeProvider,
     IAccessTokenClaims? subjectClaims,
-    IUserStore? users)
+    IUserStore? users,
+    IGroupStore? groups)
 {
     /// <summary>
     /// The constructor of 0.5.x, kept so that a consumer compiled against it still links: it reads
@@ -65,7 +68,25 @@ public sealed class TokenIssuer(
         AuthorizationServerOptions options,
         TimeProvider timeProvider,
         IAccessTokenClaims? subjectClaims = null)
-        : this(minter, keyRing, refreshTokens, options, timeProvider, subjectClaims, users: null)
+        : this(minter, keyRing, refreshTokens, options, timeProvider, subjectClaims, users: null, groups: null)
+    {
+    }
+
+    /// <summary>
+    /// The constructor of 0.6.x, kept so that a consumer compiled against it still links: it has no
+    /// group store, so its tokens never carry the groups claim whatever
+    /// <see cref="AuthorizationServerOptions.GroupsClaim"/> says. The registration in
+    /// <c>AddBoltwayAuthorizationServer</c> uses the primary one.
+    /// </summary>
+    public TokenIssuer(
+        JwtTokenMinter minter,
+        SigningKeyRing keyRing,
+        IRefreshTokenStore refreshTokens,
+        AuthorizationServerOptions options,
+        TimeProvider timeProvider,
+        IAccessTokenClaims? subjectClaims,
+        IUserStore? users)
+        : this(minter, keyRing, refreshTokens, options, timeProvider, subjectClaims, users, groups: null)
     {
     }
 
@@ -81,9 +102,12 @@ public sealed class TokenIssuer(
     // something registers one - see UserAccountClaims.
     private readonly IAccessTokenClaims? _subjectClaims = subjectClaims;
 
-    // Read only for a client marked IdTokenCarriesEmail, and only when the grant covers `email`:
-    // every other ID token is built from the grant alone, as it was before the flag existed.
+    // Read for a client marked IdTokenCarriesEmail when the grant covers `email`, and for the realm
+    // whose groups the groups claim reads. Every other token is built from the grant alone.
     private readonly IUserStore? _users = users;
+
+    // Read only while GroupsClaim.Enabled; startup refuses that switch without one registered.
+    private readonly IGroupStore? _groups = groups;
 
     /// <summary>The scope that releases the address, here as on <c>/userinfo</c>.</summary>
     private const string EmailScope = "email";
@@ -98,6 +122,10 @@ public sealed class TokenIssuer(
     public const string OfflineAccessScope = "offline_access";
 
     /// <summary>Issue for a freshly redeemed authorization code: a new refresh family.</summary>
+    /// <exception cref="InvalidOperationException">
+    /// The subject belongs to more groups than <see cref="GroupsClaimOptions.MaxGroups"/> allows. The
+    /// grant handlers check that before redeeming anything; a caller outside them meets it here.
+    /// </exception>
     public async Task<IssuedTokens> IssueForCodeAsync(
         GrantRecord grant,
         ClientRecord client,
@@ -105,6 +133,24 @@ public sealed class TokenIssuer(
         ScopeSet scope,
         string? nonce,
         DateTimeOffset authTime,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(grant);
+
+        return await IssueForCodeAsync(
+            grant, client, audience, scope, nonce, authTime,
+            Issuable(await GroupsAsync(grant.Subject, cancellationToken)), cancellationToken);
+    }
+
+    /// <summary>The same, with the groups already resolved by the caller.</summary>
+    internal async Task<IssuedTokens> IssueForCodeAsync(
+        GrantRecord grant,
+        ClientRecord client,
+        ResourceIdentifier audience,
+        ScopeSet scope,
+        string? nonce,
+        DateTimeOffset authTime,
+        GroupClaim groups,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(grant);
@@ -136,7 +182,7 @@ public sealed class TokenIssuer(
             refresh = secret;
         }
 
-        return await MintAsync(grant, client, audience, scope, nonce, authTime, refresh, now, cancellationToken);
+        return await MintAsync(grant, client, audience, scope, nonce, authTime, refresh, now, groups, cancellationToken);
     }
 
     /// <summary>Issue for a rotated refresh token: the successor is already persisted by the store.</summary>
@@ -146,14 +192,35 @@ public sealed class TokenIssuer(
     /// awaiting it on the code path - two ways of calling the same thing, which is how one of them
     /// ends up deadlocking on a synchronization context nobody remembered was there.
     /// </remarks>
-    public Task<IssuedTokens> IssueForRefreshAsync(
+    /// <exception cref="InvalidOperationException">
+    /// The subject belongs to more groups than <see cref="GroupsClaimOptions.MaxGroups"/> allows.
+    /// </exception>
+    public async Task<IssuedTokens> IssueForRefreshAsync(
         GrantRecord grant,
         ClientRecord client,
         ResourceIdentifier audience,
         ScopeSet scope,
         DateTimeOffset authTime,
         OpaqueSecret successor,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(grant);
+
+        return await IssueForRefreshAsync(
+            grant, client, audience, scope, authTime, successor,
+            Issuable(await GroupsAsync(grant.Subject, cancellationToken)), cancellationToken);
+    }
+
+    /// <summary>The same, with the groups already resolved by the caller.</summary>
+    internal Task<IssuedTokens> IssueForRefreshAsync(
+        GrantRecord grant,
+        ClientRecord client,
+        ResourceIdentifier audience,
+        ScopeSet scope,
+        DateTimeOffset authTime,
+        OpaqueSecret successor,
+        GroupClaim groups,
+        CancellationToken cancellationToken) =>
         MintAsync(
             grant,
             client,
@@ -168,6 +235,7 @@ public sealed class TokenIssuer(
             authTime,
             successor,
             _time.GetUtcNow(),
+            groups,
             cancellationToken);
 
     /// <summary>Issue for a service account: no refresh token, no nonce, no ID token.</summary>
@@ -197,13 +265,33 @@ public sealed class TokenIssuer(
     /// decision on it would be building the second path this paragraph is about.
     /// </para>
     /// </remarks>
-    public Task<IssuedTokens> IssueForClientCredentialsAsync(
+    /// <exception cref="InvalidOperationException">
+    /// The owner belongs to more groups than <see cref="GroupsClaimOptions.MaxGroups"/> allows.
+    /// </exception>
+    public async Task<IssuedTokens> IssueForClientCredentialsAsync(
         GrantRecord grant,
         ClientRecord client,
         ResourceIdentifier audience,
         ScopeSet scope,
         DateTimeOffset authTime,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(grant);
+
+        return await IssueForClientCredentialsAsync(
+            grant, client, audience, scope, authTime,
+            Issuable(await GroupsAsync(grant.Subject, cancellationToken)), cancellationToken);
+    }
+
+    /// <summary>The same, with the groups already resolved by the caller.</summary>
+    internal Task<IssuedTokens> IssueForClientCredentialsAsync(
+        GrantRecord grant,
+        ClientRecord client,
+        ResourceIdentifier audience,
+        ScopeSet scope,
+        DateTimeOffset authTime,
+        GroupClaim groups,
+        CancellationToken cancellationToken) =>
         MintAsync(
             grant,
             client,
@@ -216,6 +304,7 @@ public sealed class TokenIssuer(
             authTime,
             refresh: null,
             _time.GetUtcNow(),
+            groups,
             cancellationToken);
 
     private async Task<IssuedTokens> MintAsync(
@@ -227,8 +316,17 @@ public sealed class TokenIssuer(
         DateTimeOffset authTime,
         OpaqueSecret? refresh,
         DateTimeOffset now,
+        GroupClaim groups,
         CancellationToken cancellationToken)
     {
+        if (groups.Refusal is { } refused)
+        {
+            // Unreachable through the grant handlers, which return the refusal before calling here;
+            // a caller that resolved the groups itself and ignored the answer meets it as a throw
+            // rather than as a token carrying a list somebody decided was too long.
+            throw new InvalidOperationException(refused.Description + " " + refused.PrivateDetail);
+        }
+
         var expiresAt = now + _options.AccessTokenLifetime;
         var key = _keyRing.ActiveKey(_options.TokenSigningAlgorithm);
 
@@ -237,9 +335,9 @@ public sealed class TokenIssuer(
         // would give a client a token carrying a name for an hour and then, after the first
         // refresh, one without - the "it stopped working overnight" failure this class's remarks
         // are about, in the shape that is hardest to attribute.
-        var extra = _subjectClaims is null
-            ? null
-            : await _subjectClaims.ForAsync(grant.Subject, scope, cancellationToken);
+        var extra = WithGroups(
+            _subjectClaims is null ? null : await _subjectClaims.ForAsync(grant.Subject, scope, cancellationToken),
+            groups);
 
         var access = _minter.MintAccessToken(
             new AccessTokenDescriptor(
@@ -271,6 +369,13 @@ public sealed class TokenIssuer(
         {
             var idClaims = await IdTokenClaimsAsync(grant, client, scope, cancellationToken);
 
+            // Only when the deployment asked: the ID token goes to the client, and GroupsClaimOptions
+            // says why a client is not the default audience for somebody's organisation.
+            if (_options.GroupsClaim.IncludeInIdToken)
+            {
+                idClaims = WithGroups(idClaims, groups);
+            }
+
             idToken = _minter.MintIdToken(
                 new IdTokenDescriptor(
                     Issuer: _options.ValidatedIssuer,
@@ -290,6 +395,99 @@ public sealed class TokenIssuer(
         }
 
         return new IssuedTokens(access, expiresAt, scope, refresh, idToken);
+    }
+
+    /// <summary>
+    /// The groups a token for this subject would carry, or the refusal when there are more than the
+    /// deployment allows.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Internal and separate from minting so a grant handler can ask <b>before</b> it spends
+    /// anything: an authorization code redeemed, or a refresh token rotated, for a token that is then
+    /// refused, leaves the client holding a credential that is already gone when the membership is
+    /// fixed. Asked first, the refusal costs nothing and the same credential works afterwards.
+    /// </para>
+    /// <para>
+    /// The realm is the account's own, as it is for roles in <c>UserAccountClaims</c>. An account
+    /// gone since sign-in gives a token without the claim, for the reason that mapper gives: a
+    /// tidy-up must not become an outage on a path that has nothing to do with it.
+    /// </para>
+    /// </remarks>
+    internal async Task<GroupClaim> GroupsAsync(SubjectId subject, CancellationToken cancellationToken)
+    {
+        var settings = _options.GroupsClaim;
+
+        if (!settings.Enabled || _groups is null || _users is null)
+        {
+            return GroupClaim.Off;
+        }
+
+        if (await _users.FindBySubjectAsync(subject, cancellationToken) is not { } account)
+        {
+            return GroupClaim.Off;
+        }
+
+        var names = await _groups
+            .FindGroupsOfAsync(account.Realm, GroupMember.User(subject), cancellationToken)
+            .ConfigureAwait(false);
+
+        if (names.Count > settings.MaxGroups)
+        {
+            // invalid_grant, because the token endpoint has no closer code: the grant is sound and
+            // the account is not something this server will describe in a token as it stands. The
+            // count and the limit go to the log; the client is told only which rule refused, since
+            // how many groups somebody is in is the deployment's to know.
+            return new GroupClaim(
+                null,
+                Rejection.Of(
+                    ReasonCode.GroupClaimLimitExceeded,
+                    OAuthErrorCode.InvalidGrant,
+                    "The account belongs to more groups than this server puts in a token.",
+                    $"subject={subject.Value}; groups={names.Count}; limit={settings.MaxGroups}"));
+        }
+
+        return new GroupClaim(names, null);
+    }
+
+    /// <summary>The groups, or the exception a public entry point raises for a refusal.</summary>
+    private static GroupClaim Issuable(GroupClaim groups) =>
+        groups.Refusal is { } refused
+            ? throw new InvalidOperationException(refused.Description + " " + refused.PrivateDetail)
+            : groups;
+
+    /// <summary>A token's extra claims with the groups claim added, when there is one to add.</summary>
+    /// <remarks>
+    /// Refused rather than overwritten when the claims mapper already wrote a claim of that name.
+    /// Startup refuses the names this server's own mapper writes; a deployment's own mapper is the
+    /// case left, and two writers of one claim means one of them silently loses.
+    /// </remarks>
+    private IReadOnlyDictionary<string, object?>? WithGroups(
+        IReadOnlyDictionary<string, object?>? claims, GroupClaim groups)
+    {
+        if (groups.Names is not { } names)
+        {
+            return claims;
+        }
+
+        var name = _options.GroupsClaim.ClaimName;
+
+        if (claims is not null && claims.ContainsKey(name))
+        {
+            throw new InvalidOperationException(
+                $"The claims mapper wrote `{name}`, which GroupsClaim.ClaimName also names. Rename one of "
+                + "them; a token cannot carry two answers to one claim.");
+        }
+
+        var merged = claims is null
+            ? new Dictionary<string, object?>(StringComparer.Ordinal)
+            : new Dictionary<string, object?>(claims, StringComparer.Ordinal);
+
+        // An array always, empty included. Absent means this server did not say; empty means it
+        // looked and found none - and a resource server must be able to tell those apart.
+        merged[name] = names;
+
+        return merged;
     }
 
     /// <summary>
@@ -327,4 +525,13 @@ public sealed class TokenIssuer(
             ["email_verified"] = account.EmailVerified,
         };
     }
+}
+
+/// <summary>What the groups claim of one token will be.</summary>
+/// <param name="Names">The groups, or <see langword="null"/> when the claim is not written.</param>
+/// <param name="Refusal">Why no token may be issued, or <see langword="null"/>.</param>
+internal sealed record GroupClaim(IReadOnlyList<string>? Names, Rejection? Refusal)
+{
+    /// <summary>No claim: the switch is off, or there is no account to describe.</summary>
+    internal static GroupClaim Off { get; } = new(null, null);
 }

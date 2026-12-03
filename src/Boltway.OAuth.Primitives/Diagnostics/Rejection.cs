@@ -694,6 +694,20 @@ public enum ReasonCode
     /// because which roles a list contains is the deployment's to know.
     /// </remarks>
     RoleNotAllowed,
+
+    // ── what a token would say about the subject ────────────────────────────
+
+    /// <summary>
+    /// The subject belongs to more groups than the deployment's groups-claim limit, so no token is
+    /// issued. X-44.
+    /// </summary>
+    /// <remarks>
+    /// <c>invalid_grant</c> at <c>/token</c>, for every grant. Refused rather than truncated: a
+    /// shortened list reads as complete, and which groups fell off would decide what the person may
+    /// do elsewhere. The detail carries the count and the limit; the client is told only that the
+    /// account belongs to more groups than a token may carry.
+    /// </remarks>
+    GroupClaimLimitExceeded,
 }
 
 /// <summary>

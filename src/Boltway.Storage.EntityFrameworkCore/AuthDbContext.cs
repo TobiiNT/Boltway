@@ -53,6 +53,12 @@ public class AuthDbContext(DbContextOptions<AuthDbContext> options) : DbContext(
     /// <summary>Which accounts hold which of them.</summary>
     internal DbSet<UserRoleRow> UserRoles => Set<UserRoleRow>();
 
+    /// <summary>Groups each realm defines.</summary>
+    internal DbSet<GroupRow> Groups => Set<GroupRow>();
+
+    /// <summary>Who belongs to each group, directly.</summary>
+    internal DbSet<GroupMemberRow> GroupMembers => Set<GroupMemberRow>();
+
     /// <summary>Clients this deployment created. Never written on the CIMD path - A-08.</summary>
     internal DbSet<ClientRow> Clients => Set<ClientRow>();
 
@@ -346,6 +352,47 @@ public class AuthDbContext(DbContextOptions<AuthDbContext> options) : DbContext(
             // which is well past any vocabulary a person can keep in their head - and a column that
             // could hold more would be a column somebody keeps a policy document in.
             entity.Property(e => e.Permissions).HasColumnName("permissions").HasMaxLength(1024);
+        });
+
+        modelBuilder.Entity<GroupRow>(entity =>
+        {
+            entity.ToTable("groups");
+
+            // Realm first, the same ordering and the same reason as `roles`.
+            entity.HasKey(e => new { e.Realm, e.Name });
+            entity.Property(e => e.Realm).HasColumnName("realm").HasMaxLength(64).HasDefaultValue("default");
+            entity.Property(e => e.Name).HasColumnName("name").HasMaxLength(64);
+            entity.Property(e => e.DisplayName).HasColumnName("display_name").HasMaxLength(128);
+        });
+
+        modelBuilder.Entity<GroupMemberRow>(entity =>
+        {
+            entity.ToTable("group_members");
+
+            // The whole row is the key: a membership has no attributes, so a second identical row
+            // could only ever be a duplicate, and the key is what makes adding twice a no-op that
+            // the database enforces rather than one the store hopes for.
+            entity.HasKey(e => new { e.Realm, e.GroupName, e.MemberKind, e.MemberId });
+            entity.Property(e => e.Realm).HasColumnName("realm").HasMaxLength(64).HasDefaultValue("default");
+            entity.Property(e => e.GroupName).HasColumnName("group_name").HasMaxLength(64);
+            entity.Property(e => e.MemberKind).HasColumnName("member_kind");
+
+            // 64, the width of both a subject and a group name.
+            entity.Property(e => e.MemberId).HasColumnName("member_id").HasMaxLength(64);
+
+            // The other direction, which is the one the token issuer reads on every token: "which
+            // groups is this member in". Without it the flattening walk is a scan per level.
+            entity.HasIndex(e => new { e.Realm, e.MemberKind, e.MemberId })
+                .HasDatabaseName("ix_group_members_member");
+
+            // A membership outliving its group is a row nothing can reach. Groups are never deleted
+            // today, so this cascade is the database's statement of the rule rather than a path that
+            // runs.
+            entity.HasOne<GroupRow>()
+                .WithMany()
+                .HasForeignKey(e => new { e.Realm, e.GroupName })
+                .HasPrincipalKey(g => new { g.Realm, g.Name })
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<ClientRow>(entity =>

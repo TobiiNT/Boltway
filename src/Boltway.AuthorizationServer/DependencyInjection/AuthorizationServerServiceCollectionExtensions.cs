@@ -198,8 +198,12 @@ public static class AuthorizationServerServiceCollectionExtensions
             sp.GetRequiredService<TimeProvider>(),
             sp.GetService<Abstractions.Tokens.IAccessTokenClaims>(),
 
-            // Read only for a client marked IdTokenCarriesEmail (ClientRecord says why).
-            sp.GetService<Abstractions.Users.IUserStore>()));
+            // Read for a client marked IdTokenCarriesEmail (ClientRecord says why), and for the
+            // realm the groups claim reads.
+            sp.GetService<Abstractions.Users.IUserStore>(),
+
+            // Read only while GroupsClaim.Enabled, and startup refuses that switch without one.
+            sp.GetService<Abstractions.Users.IGroupStore>()));
 
         services.AddScoped(sp => new AuthorizationCodeGrant(
             sp.GetRequiredService<Abstractions.Stores.IAuthorizationCodeStore>(),
@@ -489,6 +493,7 @@ public static class AuthorizationServerServiceCollectionExtensions
         RequireAdvertisedLocalesAreServed(endpoints.ServiceProvider);
         RequireASenderForTheEmailFlows(endpoints.ServiceProvider);
         RequireAReplayStoreForClientAssertions(endpoints.ServiceProvider);
+        RequireAGroupStoreForTheGroupsClaim(endpoints.ServiceProvider);
 
         var document = endpoints.ServiceProvider.GetRequiredService<MetadataDocument>();
         var keyRing = endpoints.ServiceProvider.GetRequiredService<SigningKeyRing>();
@@ -653,6 +658,34 @@ public static class AuthorizationServerServiceCollectionExtensions
         if (missing.Count > 0)
         {
             throw new AuthorizationServerConfigurationException(missing);
+        }
+    }
+
+    /// <summary>
+    /// The groups claim needs somewhere to read groups from.
+    /// </summary>
+    /// <remarks>
+    /// Without a store, the switch would produce tokens with no claim at all - which a resource
+    /// server reads as "this server does not say", the state the deployment just tried to leave -
+    /// or, if the issuer guessed, an empty array saying everybody belongs to nothing. Both are wrong
+    /// quietly, so the server does not start. Both storage packages register one.
+    /// </remarks>
+    private static void RequireAGroupStoreForTheGroupsClaim(IServiceProvider services)
+    {
+        if (!services.GetRequiredService<AuthorizationServerOptions>().GroupsClaim.Enabled)
+        {
+            return;
+        }
+
+        if (services.GetService<Abstractions.Users.IGroupStore>() is null)
+        {
+            throw new AuthorizationServerConfigurationException(
+            [
+                "GroupsClaim.Enabled is true and no IGroupStore is registered, so there is nowhere to "
+                + "read anybody's groups from. Both storage packages register one - "
+                + "AddBoltwayInMemoryStores() for development, AddBoltwayPostgreSqlStores(...) for a "
+                + "deployment - or turn the claim off.",
+            ]);
         }
     }
 

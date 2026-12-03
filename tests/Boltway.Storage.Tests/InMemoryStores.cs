@@ -68,6 +68,13 @@ public sealed class InMemoryUserStoreTests : UserStoreContract
     }
 }
 
+/// <summary>The group contract, against the in-memory store.</summary>
+public sealed class InMemoryGroupStoreTests : GroupStoreContract
+{
+    /// <inheritdoc />
+    protected override IGroupStore NewGroupStore() => new InMemory.InMemoryGroupStore();
+}
+
 /// <summary>The contract, against the in-memory store.</summary>
 public sealed class InMemoryUserTokenStoreTests : UserTokenStoreContract
 {

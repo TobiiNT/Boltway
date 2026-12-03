@@ -237,6 +237,17 @@ public sealed class ClientCredentialsGrant(
                 $"client_id={client.ClientId.Value}; {roleRefusal}");
         }
 
+        // The owner's groups, before the grant row below is written, so a refused request leaves
+        // nothing behind for a token that was never issued - the reason resources are resolved first.
+        // The token is the owner's, so its groups are the owner's: putting the account a client acts
+        // as in a group is putting the client in it. X-44.
+        var groups = await _issuer.GroupsAsync(owner, cancellationToken);
+
+        if (groups.Refusal is { } tooManyGroups)
+        {
+            return new GrantOutcome.Failed(tooManyGroups);
+        }
+
         var grant = existing ?? new GrantRecord(
             GrantId: grantId,
             Subject: owner,
@@ -269,6 +280,7 @@ public sealed class ClientCredentialsGrant(
             resolved.Resource!,
             client.AllowedScopes,
             now,
+            groups,
             cancellationToken);
 
         return new GrantOutcome.Issued(tokens);

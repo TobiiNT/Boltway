@@ -153,7 +153,13 @@ public static class MetadataBuilder
             // than through a stale list; a hand-maintained second list would be the same defect
             // waiting for somebody to make the issuing algorithm configurable, which it now is.
             IdTokenSigningAlgValuesSupported = [options.TokenSigningAlgorithm.ToJwaName()],
-            ClaimsSupported = ClaimsSupported,
+            // The groups claim, under the deployment's name, only when the ID token carries it. The
+            // field describes the ID token and /userinfo, and the access token is in neither - so a
+            // claim that goes only there is not this field's to advertise, and advertising it would
+            // tell an RP to look for it where it never appears.
+            ClaimsSupported = options.GroupsClaim is { Enabled: true, IncludeInIdToken: true }
+                ? [.. ClaimsSupported, options.GroupsClaim.ClaimName]
+                : ClaimsSupported,
             ClaimTypesSupported = ["normal"],
 
             ClaimsParameterSupported = false,

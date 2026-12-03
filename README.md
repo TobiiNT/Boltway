@@ -68,7 +68,7 @@ Four states, kept apart on purpose. Full lists and the reasoning behind each:
 | State | Examples |
 |---|---|
 | **On** | The table above |
-| **Built, off by default** | `/revoke`, `/introspect`, `/logout`, `private_key_jwt`, `client_credentials`, admin API and CLI, admin reads over MCP, self-service, password recovery |
+| **Built, off by default** | `/revoke`, `/introspect`, `/logout`, `private_key_jwt`, `client_credentials`, admin API and CLI, admin reads over MCP, self-service, password recovery, a nested-groups claim |
 | **Absent on purpose** | jwt-bearer grant, pairwise `sub`, CIMD persistence |
 | **Not built yet** | Dynamic registration, `net8.0` targeting, rate limiting past two paths |
 

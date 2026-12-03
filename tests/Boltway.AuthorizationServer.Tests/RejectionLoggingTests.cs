@@ -970,6 +970,13 @@ public sealed partial class RejectionLoggingTests
         [ReasonCode.FederatedClaimValueNotAllowed] =
             "FederatedClientCredentialsTests.A_value_outside_the_allowlist_is_refused, and An_allowlisted_claim_that_is_not_a_string_is_not_allowed.",
 
+        // Needs a group store holding more groups for the account than the limit, and the claim on.
+        // Both tests assert the reason in the log line as well as invalid_grant on the wire, and
+        // that the credential was not spent.
+        [ReasonCode.GroupClaimLimitExceeded] =
+            "GroupsClaimTests.Over_the_limit_the_exchange_is_refused_and_the_code_is_not_spent, and "
+            + "Over_the_limit_a_refresh_is_refused_and_the_refresh_token_survives.",
+
         [ReasonCode.TokenParameterMissing] =
             "IntrospectionEndpointTests.An_authenticated_caller_that_sends_no_token_is_told_so_and_it_is_logged_once. "
             + "Needs a fixture with IntrospectionEnabled and a confidential client holding a secret, "

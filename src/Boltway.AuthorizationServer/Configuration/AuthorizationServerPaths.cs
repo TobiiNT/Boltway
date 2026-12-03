@@ -150,6 +150,21 @@ public static class AuthorizationServerPaths
     /// <summary>One role, by its immutable id. E-49.</summary>
     public const string AdminRole = "/admin/roles/{id}";
 
+    /// <summary>The groups a realm defines. E-56.</summary>
+    public const string AdminGroups = "/admin/groups";
+
+    /// <summary>One group, by its name, which never changes. E-56.</summary>
+    public const string AdminGroup = "/admin/groups/{name}";
+
+    /// <summary>A group's direct members. E-56.</summary>
+    public const string AdminGroupMembers = "/admin/groups/{name}/members";
+
+    /// <summary>One account's membership of a group, by the account's handle. E-56.</summary>
+    public const string AdminGroupUserMember = "/admin/groups/{name}/members/users/{handle}";
+
+    /// <summary>One group's membership of another, by the member group's name. E-56.</summary>
+    public const string AdminGroupGroupMember = "/admin/groups/{name}/members/groups/{member}";
+
     /// <summary>The administrative audit trail. E-32.</summary>
     public const string AdminAudit = "/admin/audit";
 
