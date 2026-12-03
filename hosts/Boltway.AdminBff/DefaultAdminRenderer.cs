@@ -193,12 +193,10 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
 
         // The cursor, not a page number. E-25 is keyset-paged because subjects are ULIDs, and an
         // offset would make the last page read every page before it.
-        if (model.Page.ValueKind is JsonValueKind.Object
-            && model.Page.TryGetProperty("next", out var next)
-            && next.ValueKind is JsonValueKind.String)
+        if (AdminMarkup.NextCursor(model.Page) is { } next)
         {
             body.Append("<p class=\"pager\"><a href=\"/?after=")
-                .Append(Encode(Uri.EscapeDataString(next.GetString()!)))
+                .Append(Encode(Uri.EscapeDataString(next)))
                 .Append("\">").Append(_text[AdminText.NextPage]).Append("</a></p>");
         }
 

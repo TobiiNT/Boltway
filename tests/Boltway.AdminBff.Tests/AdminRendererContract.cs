@@ -56,7 +56,7 @@ public abstract class AdminRendererContract
             """);
 
         yield return ("accounts", Renderer.RenderAccounts(new AccountsViewModel(
-            Render.Json($$"""{"users":[{"handle":{{JsonString(Hostile)}},"role":"employee"}],"next":{{JsonString(Hostile)}}}"""),
+            Render.Json($$"""{"users":[{"handle":{{JsonString(Hostile)}},"role":"employee"}],"next_after":{{JsonString(Hostile)}}}"""),
             new AntiforgeryTokens("__t", Hostile), Hostile, Hostile)));
 
         yield return ("account", Renderer.RenderAccount(

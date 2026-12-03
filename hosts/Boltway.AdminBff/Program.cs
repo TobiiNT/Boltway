@@ -801,7 +801,7 @@ app.MapGet("/roles", async (
             accounts.AddRange(listed.EnumerateArray());
         }
 
-        after = users.Body.TryGetProperty("next", out var next) ? next.GetString() : null;
+        after = AdminMarkup.NextCursor(users.Body);
 
         if (after is not { Length: > 0 })
         {
@@ -963,11 +963,7 @@ app.MapGet("/service-accounts", async (
             }
         }
 
-        after = users.Body.ValueKind is JsonValueKind.Object
-            && users.Body.TryGetProperty("next", out var next)
-            && next.ValueKind is JsonValueKind.String
-                ? next.GetString()
-                : null;
+        after = AdminMarkup.NextCursor(users.Body);
 
         if (after is not { Length: > 0 })
         {
