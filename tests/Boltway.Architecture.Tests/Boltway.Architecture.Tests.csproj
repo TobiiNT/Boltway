@@ -91,6 +91,9 @@
       Only_the_guarded_fetcher_touches_system_net_http is the ban that most wanted to see it.
     -->
     <ProjectReference Include="..\..\src\Boltway.Mcp\Boltway.Mcp.csproj" />
+    <!-- The administrative API as MCP tools. It reads the account directory, so it is exactly the code
+         the IL rules should be looking at, and a project outside the scan is one nobody approved. -->
+    <ProjectReference Include="..\..\src\Boltway.AuthorizationServer.Mcp\Boltway.AuthorizationServer.Mcp.csproj" />
   </ItemGroup>
 
 </Project>

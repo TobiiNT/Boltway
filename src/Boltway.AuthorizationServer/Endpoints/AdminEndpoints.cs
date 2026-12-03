@@ -1226,11 +1226,13 @@ public sealed record AnonymisedView(
 /// <summary>One page of accounts, and where the next one starts.</summary>
 /// <param name="Users">The accounts, oldest first.</param>
 /// <param name="NextAfter">
-/// The cursor for the next page, or <see langword="null"/> when this was the last one.
+/// The cursor for the next page, or <see langword="null"/> when this was the last one. Written as
+/// <c>null</c> even by a serializer that omits nulls: an absent cursor and a null one are different
+/// answers to "is there more", and the MCP surface's serializer is one that omits them.
 /// </param>
 public sealed record UserPageView(
     [property: JsonPropertyName("users")] IReadOnlyList<AdminUserView> Users,
-    [property: JsonPropertyName("next_after")] string? NextAfter);
+    [property: JsonPropertyName("next_after"), JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? NextAfter);
 
 /// <summary>A refusal, in the shape the OAuth endpoints already use.</summary>
 /// <param name="Error">A stable code.</param>

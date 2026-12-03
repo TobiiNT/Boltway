@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Boltway.AuthorizationServer.Mcp/Boltway.AuthorizationServer.Mcp.csproj" />
     <Project Path="src/Boltway.AuthorizationServer/Boltway.AuthorizationServer.csproj" />
     <Project Path="src/Boltway.AuthorizationServer.Abstractions/Boltway.AuthorizationServer.Abstractions.csproj" />
     <Project Path="src/Boltway.Federation.Google/Boltway.Federation.Google.csproj" />
@@ -33,6 +34,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Boltway.AdminBff.Tests/Boltway.AdminBff.Tests.csproj" />
     <Project Path="tests/Boltway.Architecture.Tests/Boltway.Architecture.Tests.csproj" />
+    <Project Path="tests/Boltway.AuthorizationServer.Mcp.Tests/Boltway.AuthorizationServer.Mcp.Tests.csproj" />
     <Project Path="tests/Boltway.AuthorizationServer.Tests/Boltway.AuthorizationServer.Tests.csproj" />
     <Project Path="tests/Boltway.Identity.Tests/Boltway.Identity.Tests.csproj" />
     <Project Path="tests/Boltway.Interaction.Tests/Boltway.Interaction.Tests.csproj" />

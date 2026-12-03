@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>Boltway.AuthorizationServer.Mcp</PackageId>
+    <!-- False until somebody decides to publish it. A package id on nuget.org cannot be taken back
+         (CLAUDE.md, *Public surface and version*), and this surface is new enough that its shape is
+         still a guess. The host image carries it either way, so a deployment can run it without
+         anything reaching the feed. Moving this to true is an edit to PackableProjects in
+         StructuralRuleTests, made on purpose. -->
+    <IsPackable>false</IsPackable>
+    <Description>The administrative API as MCP tools: the directory read through the same operations the HTTP admin API uses, gated on the same scopes.</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" />
+  </ItemGroup>
+
+  <!--
+    A project of its own rather than a folder in Boltway.AuthorizationServer, because the MCP SDK and
+    the resource-server half would otherwise become dependencies of every consumer of the issuer,
+    including the ones that never serve an MCP endpoint. The dependency runs this way and not the
+    other: Boltway.AuthorizationServer knows nothing about this package.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="../Boltway.AuthorizationServer/Boltway.AuthorizationServer.csproj" />
+    <ProjectReference Include="../Boltway.Mcp/Boltway.Mcp.csproj" />
+  </ItemGroup>
+
+</Project>

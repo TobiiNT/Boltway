@@ -79,6 +79,32 @@ public interface IConnectorToolPolicy
     /// </para>
     /// </remarks>
     bool AllowsArguments(CallerPrincipal caller, string tool, IReadOnlyDictionary<string, JsonElement>? arguments) => true;
+
+    /// <summary>
+    /// What the caller is told when <see cref="Allows"/> refuses <paramref name="tool"/> on a call.
+    /// </summary>
+    /// <param name="caller">The authenticated caller for this request.</param>
+    /// <param name="tool">The tool's protocol name.</param>
+    /// <returns>The refusal to put on the wire. Everything in it reaches the caller.</returns>
+    /// <remarks>
+    /// <para>
+    /// <b>A refusal names its boundary, and only the policy knows the boundary.</b> The default
+    /// names the tool and the policy, which is all this library can see. A policy that gates on
+    /// scopes knows which scope, and returning an <see cref="InsufficientScopeException"/> here is
+    /// what lets a caller tell "re-authorize with this scope" from "this is not yours", the
+    /// difference that exception's remarks say is worth carrying.
+    /// </para>
+    /// <para>
+    /// Asked only on a call <see cref="Allows"/> refused, never on the listing: hiding a tool takes no
+    /// reason, and a listing that explained each absence would be advertising what it hides.
+    /// </para>
+    /// <para>
+    /// A default member, so a policy written before this existed keeps compiling and keeps its
+    /// message.
+    /// </para>
+    /// </remarks>
+    ConnectorToolException Refusal(CallerPrincipal caller, string tool) =>
+        new($"Tool `{tool}` is not available to this caller. {GetType().Name} refused it.", "forbidden");
 }
 
 /// <summary>Applies an <see cref="IConnectorToolPolicy"/> to both places it has to hold.</summary>
@@ -161,10 +187,9 @@ public static class ConnectorToolPolicyExtensions
                         // Named rather than hidden. Answering "unknown tool" would be untrue and
                         // would send a reader looking for a registration bug; a refusal says which
                         // boundary refused and leaves re-authorizing as something the caller can
-                        // reason about.
-                        throw new ConnectorToolException(
-                            $"Tool `{name}` is not available to this caller. {policy.GetType().Name} refused it.",
-                            "forbidden");
+                        // reason about. Which boundary is the policy's to say: the default names the
+                        // tool and the policy, and a policy that knows the scope says the scope.
+                        throw policy.Refusal(caller.Principal, name);
                     }
 
                     // Second, and only here: the listing had no arguments to ask about. Refusing on

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Boltway.AuthorizationServer.Mcp/Boltway.AuthorizationServer.Mcp.csproj" />
+    <!-- The real stores, hasher and minter rather than fakes: what these tests assert is that the
+         tools read the directory the admin API reads, and a fake directory would only agree with
+         the test's idea of one. -->
+    <ProjectReference Include="../../src/Boltway.Storage.InMemory/Boltway.Storage.InMemory.csproj" />
+    <ProjectReference Include="../../src/Boltway.Identity/Boltway.Identity.csproj" />
+    <ProjectReference Include="../../src/Boltway.OAuth.Tokens/Boltway.OAuth.Tokens.csproj" />
+  </ItemGroup>
+
+</Project>
