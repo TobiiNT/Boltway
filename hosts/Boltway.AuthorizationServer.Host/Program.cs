@@ -2709,14 +2709,9 @@ static List<string> ParseRoleList(string wire) =>
 // starts now unless it carried a member nothing read.
 static T ReadStrict<T>(string variable, string json) where T : class
 {
-    var strict = new JsonSerializerOptions(JsonSerializerOptions.Web)
-    {
-        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
-    };
-
     try
     {
-        return JsonSerializer.Deserialize<T>(json, strict)
+        return JsonSerializer.Deserialize<T>(json, StrictJson.Options)
             ?? throw new InvalidOperationException($"{variable} is not a JSON object.");
     }
     catch (JsonException ex)
@@ -2787,6 +2782,17 @@ static string Normalise(string connectionString)
         $"Username={Uri.UnescapeDataString(credentials[0])}",
         $"Password={Uri.UnescapeDataString(credentials.Length > 1 ? credentials[1] : string.Empty)}",
         "SSL Mode=Require");
+}
+
+// The options ReadStrict uses, built once. A new JsonSerializerOptions per call is CA1869, which
+// failed the build at this file's first strict read; the instance is immutable after its first use,
+// so one shared copy reads every setting the same way.
+internal static class StrictJson
+{
+    internal static readonly JsonSerializerOptions Options = new(JsonSerializerOptions.Web)
+    {
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+    };
 }
 
 internal sealed class ResourceEntry
