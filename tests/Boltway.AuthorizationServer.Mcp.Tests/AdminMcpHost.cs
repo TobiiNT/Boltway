@@ -78,6 +78,7 @@ internal sealed class AdminMcpHost : IAsyncDisposable
                     services.AddSingleton<ISubjectIdFactory>(new UlidSubjectIdFactory(TimeProvider.System));
                     services.AddSingleton(options);
                     services.AddSingleton<UserAdministration>();
+                    services.AddSingleton<AdminProposals>();
 
                     services.AddBoltwayAdministrationMcp();
                 })

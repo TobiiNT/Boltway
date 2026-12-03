@@ -15,7 +15,7 @@ namespace Boltway.AuthorizationServer.Mcp.Tests;
 public sealed class ToolScopeTableTests
 {
     private static IEnumerable<string> ToolNames() =>
-        new[] { typeof(AdministrationTools), typeof(AdministrationWriteTools) }
+        new[] { typeof(AdministrationTools), typeof(AdministrationWriteTools), typeof(AdministrationProposalTools) }
             .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
             .Select(m => m.GetCustomAttribute<McpServerToolAttribute>()?.Name)
             .OfType<string>();

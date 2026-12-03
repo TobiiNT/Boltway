@@ -189,8 +189,8 @@ public sealed class AdminProposals(
 
         await proposals.StoreAsync(proposal, cancellationToken).ConfigureAwait(false);
 
-        await RecordAsync(actor, "proposal.create", realm, action == AdminProposalActions.RolePermissions ? null : target,
-            AdminAuditOutcome.Succeeded, $"id={proposal.Id} action={action}", cancellationToken).ConfigureAwait(false);
+        await RecordAsync(actor, "proposal.create", proposal, AdminAuditOutcome.Succeeded,
+            $"id={proposal.Id} action={action}", cancellationToken).ConfigureAwait(false);
 
         return proposal;
     }
@@ -229,6 +229,9 @@ public sealed class AdminProposals(
             return refusal;
         }
 
+        // DecidableAsync answers a proposal whenever it answers no refusal.
+        ArgumentNullException.ThrowIfNull(proposal);
+
         var now = _clock.GetUtcNow();
 
         if (!await store.TryTransitionAsync(
@@ -238,7 +241,7 @@ public sealed class AdminProposals(
             return new AdminProposalOutcome(AdminProposalDecision.NotPending, await store.FindAsync(id, cancellationToken).ConfigureAwait(false));
         }
 
-        await RecordAsync(actor, "proposal.approve", proposal!.Realm, AuditTarget(proposal), AdminAuditOutcome.Succeeded,
+        await RecordAsync(actor, "proposal.approve", proposal, AdminAuditOutcome.Succeeded,
             $"id={id} action={proposal.Action} proposed_by={proposal.ProposedBy?.Value ?? "-"} via={proposal.ProposedByClient ?? "-"}",
             cancellationToken).ConfigureAwait(false);
 
@@ -288,6 +291,9 @@ public sealed class AdminProposals(
             return refusal;
         }
 
+        // DecidableAsync answers a proposal whenever it answers no refusal.
+        ArgumentNullException.ThrowIfNull(proposal);
+
         if (!await store.TryTransitionAsync(
                 id, AdminProposalStatus.Pending, AdminProposalStatus.Rejected, actor.Subject, actor.Client,
                 _clock.GetUtcNow(), null, cancellationToken).ConfigureAwait(false))
@@ -295,7 +301,7 @@ public sealed class AdminProposals(
             return new AdminProposalOutcome(AdminProposalDecision.NotPending, await store.FindAsync(id, cancellationToken).ConfigureAwait(false));
         }
 
-        await RecordAsync(actor, "proposal.reject", proposal!.Realm, AuditTarget(proposal), AdminAuditOutcome.Succeeded,
+        await RecordAsync(actor, "proposal.reject", proposal, AdminAuditOutcome.Succeeded,
             $"id={id} action={proposal.Action}", cancellationToken).ConfigureAwait(false);
 
         return new AdminProposalOutcome(AdminProposalDecision.Ok, await store.FindAsync(id, cancellationToken).ConfigureAwait(false));
@@ -498,30 +504,41 @@ public sealed class AdminProposals(
             "This deployment registered no IAdminProposalStore, so nothing can be proposed or approved. "
             + "AddBoltwayInMemoryStores and AddBoltwayEntityFrameworkStorage both register one.");
 
-    private Task RecordAsync(
-        Actor actor, string action, RealmId realm, string? handle, AdminAuditOutcome outcome, string detail,
-        CancellationToken cancellationToken) =>
-        audit is null
-            ? Task.CompletedTask
-            : audit.RecordAsync(
-                new AdminAuditEntry(
-                    _clock.GetUtcNow(),
-                    actor.Kind is ActorKind.Cli ? "cli" : "client",
-                    actor.Subject,
-                    actor.Client,
-                    action,
-                    realm.OrDefault,
-                    null,
-                    handle,
-                    outcome,
-                    actor.CorrelationId)
-                {
-                    Detail = Truncate(detail),
-                },
-                cancellationToken);
+    /// <summary>
+    /// One audit line about a proposal, filed against the account it is about when that account exists, so
+    /// "what has been done to this account" finds the request as well as the change.
+    /// </summary>
+    private async Task RecordAsync(
+        Actor actor, string action, AdminProposal proposal, AdminAuditOutcome outcome, string detail,
+        CancellationToken cancellationToken)
+    {
+        if (audit is null)
+        {
+            return;
+        }
 
-    private static string? AuditTarget(AdminProposal proposal) =>
-        proposal.Action == AdminProposalActions.RolePermissions ? null : proposal.Target;
+        var aboutAccount = proposal.Action != AdminProposalActions.RolePermissions;
+        var account = aboutAccount
+            ? await users.FindByUsernameAsync(proposal.Realm, proposal.Target, cancellationToken).ConfigureAwait(false)
+            : null;
+
+        await audit.RecordAsync(
+            new AdminAuditEntry(
+                _clock.GetUtcNow(),
+                actor.Kind is ActorKind.Cli ? "cli" : "client",
+                actor.Subject,
+                actor.Client,
+                action,
+                proposal.Realm.OrDefault,
+                account?.Subject,
+                aboutAccount ? proposal.Target : null,
+                outcome,
+                actor.CorrelationId)
+            {
+                Detail = Truncate(aboutAccount ? detail : $"{detail} role={proposal.Target}"),
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
 
     private static AdminProposalOutcome Done(AdministrationStatus status, string handle) => status switch
     {
