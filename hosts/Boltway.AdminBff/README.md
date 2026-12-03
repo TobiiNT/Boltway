@@ -157,6 +157,17 @@ Past four pages, or when a page after the first fails, the page says the list ma
 before it draws the table, and it never says "there are none" on a partial walk. A first page that
 fails is a refusal of the whole page, naming the rule that refused.
 
+## Proposals are approved here, and nowhere an agent can reach
+
+`/proposals` lists the changes an agent asked for through the authorization server's MCP surface and may
+not make itself: a protected role, a role's permissions, a service account's secret, an account, a
+password, an anonymisation. Approving is a two-press button that posts to `/admin/proposals/{id}/approve`
+with the operator's token, and the authorization server refuses that call from the client that made the
+proposal - so this app, being a different client, is where a request made from a chat gets decided.
+
+A credential the approval mints is rendered in the approving response, in the same card as a freshly
+issued secret, and is stored nowhere: not in a URL, not in the session, not in the proposal.
+
 ## A secret is shown in the response that issued it
 
 Creating or rotating a service account answers with the account's page, the new secret on it, as

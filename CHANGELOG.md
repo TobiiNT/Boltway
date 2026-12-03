@@ -24,6 +24,16 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
 
 ### Added
 
+- **Proposals: what an agent may only ask for, a person approves** (E-54, E-55). The admin MCP surface
+  can propose giving or taking a role (protected ones included), replacing a role's permissions,
+  issuing a service account's secret, creating an account, resetting a password, and anonymising; it
+  carries none of them out and approves nothing. `GET/POST /admin/proposals` lists, approves and
+  rejects them - refused from the client that proposed and from a service account - and the admin
+  UI's new `/proposals` page is where a person does. A credential the change mints is in the
+  approving response only. New `IAdminProposalStore` with in-memory, EF, PostgreSQL and SQLite
+  implementations and an `AddAdminProposals` migration for both relational providers;
+  `AdminProposalStoreContract` in `Boltway.Storage.Testing`; `AuthorizationServerOptions.AdminProposalLifetime`,
+  24 hours by default.
 - **The admin MCP surface writes, within limits** (E-53): `admin_user_roles_change`,
   `admin_user_disable`, `admin_user_enable`, `admin_user_sessions_revoke` and
   `admin_service_account_disable`, with `users:write`. None gives or takes away a role in the new

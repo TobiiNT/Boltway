@@ -899,6 +899,50 @@ app.MapPost("/roles/{id}/delete", async (
 // and the page says so before the table - never a short list drawn as the whole one. A listing
 // endpoint on the authorization server would make this one call; that is a change to its surface,
 // and this page does not wait for it.
+// The changes an agent asked for and may not make itself (E-54). Approving is a POST through this app,
+// whose client is not the one that asked - the server refuses an approval from the asking client - and
+// a credential the change mints comes back in that response and is rendered once, never stored here.
+app.MapGet("/proposals", async (
+    HttpContext http, AdminApi api, IAntiforgery antiforgery, IAdminRenderer renderer, CancellationToken ct) =>
+{
+    var result = await api.ListProposalsAsync(http, ct);
+
+    return result.Ok
+        ? Html(renderer.RenderProposals(new ProposalsViewModel(result.Body, Tokens(http, antiforgery), Who(http))))
+        : Refused(http, result);
+}).RequireAuthorization();
+
+app.MapPost("/proposals/{id}/approve", async (
+    HttpContext http, AdminApi api, IAntiforgery antiforgery, IAdminRenderer renderer, string id,
+    CancellationToken ct) =>
+{
+    if (await Forged(http, antiforgery) is { } refusal)
+    {
+        return refusal;
+    }
+
+    var result = await api.ApproveProposalAsync(http, id, ct);
+
+    // Rendered in this response rather than redirected to, because a minted credential must not be put
+    // in a URL or a session to survive a redirect: this body is the one place it exists.
+    return result.Ok
+        ? Html(renderer.RenderProposalApproved(new ProposalApprovedViewModel(result.Body, Tokens(http, antiforgery), Who(http))))
+        : Refused(http, result);
+}).RequireAuthorization();
+
+app.MapPost("/proposals/{id}/reject", async (
+    HttpContext http, AdminApi api, IAntiforgery antiforgery, string id, CancellationToken ct) =>
+{
+    if (await Forged(http, antiforgery) is { } refusal)
+    {
+        return refusal;
+    }
+
+    var result = await api.RejectProposalAsync(http, id, ct);
+
+    return result.Ok ? Results.Redirect("/proposals") : Refused(http, result);
+}).RequireAuthorization();
+
 app.MapGet("/service-accounts", async (
     HttpContext http, AdminApi api, IAntiforgery antiforgery, IAdminRenderer renderer,
     CancellationToken ct) =>

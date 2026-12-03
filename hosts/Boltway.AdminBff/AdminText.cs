@@ -640,6 +640,45 @@ public sealed class AdminText
     /// <summary>Back to the account the password belongs to.</summary>
     public const string BackToAccount = nameof(BackToAccount);
 
+    /// <summary>The navigation label and heading of the page of changes waiting for a decision.</summary>
+    public const string NavProposals = nameof(NavProposals);
+
+    /// <summary>What the proposals page is, and that nothing on it has happened yet.</summary>
+    public const string ProposalsIntro = nameof(ProposalsIntro);
+
+    /// <summary>Nothing is waiting.</summary>
+    public const string ProposalsNone = nameof(ProposalsNone);
+
+    /// <summary>Column: what the change is.</summary>
+    public const string ColumnChange = nameof(ColumnChange);
+
+    /// <summary>Column: the rest of the change.</summary>
+    public const string ColumnDetails = nameof(ColumnDetails);
+
+    /// <summary>Column: the client that asked.</summary>
+    public const string ColumnAskedBy = nameof(ColumnAskedBy);
+
+    /// <summary>Column: until when it can be decided.</summary>
+    public const string ColumnExpires = nameof(ColumnExpires);
+
+    /// <summary>The button that approves, carrying the change out.</summary>
+    public const string ProposalApprove = nameof(ProposalApprove);
+
+    /// <summary>What approving does, beside the button.</summary>
+    public const string ProposalApproveCaveat = nameof(ProposalApproveCaveat);
+
+    /// <summary>The button that rejects.</summary>
+    public const string ProposalReject = nameof(ProposalReject);
+
+    /// <summary>The approved page's title and heading.</summary>
+    public const string ProposalApprovedTitle = nameof(ProposalApprovedTitle);
+
+    /// <summary>A credential an approval minted is shown this once.</summary>
+    public const string ProposalCredentialOnlyTime = nameof(ProposalCredentialOnlyTime);
+
+    /// <summary>Back to the proposals page.</summary>
+    public const string BackToProposals = nameof(BackToProposals);
+
     /// <summary>
     /// English, and what a missing translation falls back to one string at a time.
     /// </summary>
@@ -648,6 +687,21 @@ public sealed class AdminText
         [NavAccounts] = "Accounts",
         [NavAudit] = "Audit",
         [NavServiceAccounts] = "Service accounts",
+        [NavProposals] = "Proposals",
+        [ProposalsIntro] = "Changes an agent asked for and may not make itself. Nothing here has happened yet: "
+            + "approving carries the change out as you, and rejecting discards it. Each expires if nobody decides it.",
+        [ProposalsNone] = "Nothing is waiting for a decision.",
+        [ColumnChange] = "Change",
+        [ColumnDetails] = "Details",
+        [ColumnAskedBy] = "Asked by",
+        [ColumnExpires] = "Expires",
+        [ProposalApprove] = "Approve",
+        [ProposalApproveCaveat] = "Carries the change out now, as you. Read what it does first.",
+        [ProposalReject] = "Reject",
+        [ProposalApprovedTitle] = "Approved",
+        [ProposalCredentialOnlyTime] = "This is the only time this credential is shown. Copy it to where it will be "
+            + "used now: nothing can show it again, and issuing another replaces it.",
+        [BackToProposals] = "Back to proposals",
         [SignOut] = "Sign out",
 
         [CreateAccount] = "Create an account",

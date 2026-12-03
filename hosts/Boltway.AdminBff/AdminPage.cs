@@ -26,6 +26,12 @@ public enum AdminPageKind
     /// <summary>The audit log, <c>/audit</c>.</summary>
     Audit,
 
+    /// <summary>The changes waiting for a person's decision, <c>/proposals</c>.</summary>
+    Proposals,
+
+    /// <summary>What approving a proposal did, and what it minted, shown once.</summary>
+    ProposalApproved,
+
     /// <summary>
     /// A generated password, shown once.
     /// </summary>
