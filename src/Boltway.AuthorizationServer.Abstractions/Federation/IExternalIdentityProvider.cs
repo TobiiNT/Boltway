@@ -295,6 +295,25 @@ public interface IExternalIdentityProvider
     /// </remarks>
     string Issuer { get; }
 
+    /// <summary>
+    /// Every claim name this provider can put in <see cref="ExternalPrincipal.Claims"/>, or
+    /// <see langword="null"/> when it cannot say.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Read once, at startup, to refuse a provisioning rule on a claim this provider never surfaces:
+    /// such a rule can never match, and the only symptom would be accounts quietly holding the
+    /// defaults. A misspelt claim name is the likely way to write one.
+    /// </para>
+    /// <para>
+    /// <b>Defaulted, unlike <see cref="GetChallengeOriginAsync"/>,</b> because here the default is
+    /// an honest answer rather than a silent failure: <see langword="null"/> is "could not tell",
+    /// and startup then checks nothing about the claim rather than refusing a rule that might be
+    /// right. An implementation that surfaces a fixed allow-list should return it.
+    /// </para>
+    /// </remarks>
+    IReadOnlyCollection<string>? SurfacedClaims => null;
+
     /// <summary>Whether this method is usable for this request, and if not, why not.</summary>
     ValueTask<ProviderAvailability> GetAvailabilityAsync(
         ExternalProviderContext context, CancellationToken cancellationToken);

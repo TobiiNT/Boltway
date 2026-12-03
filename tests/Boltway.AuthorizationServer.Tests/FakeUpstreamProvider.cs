@@ -95,6 +95,9 @@ internal sealed class UpstreamBehaviour
     /// <summary>The value of <c>email_verified</c> when <see cref="Email"/> is set.</summary>
     public bool EmailVerified { get; set; } = true;
 
+    /// <summary>An <c>hd</c> claim - the hosted domain Google asserts for a managed account - or none.</summary>
+    public string? HostedDomain { get; set; }
+
     /// <summary>
     /// The PKCE challenge the token endpoint will check <c>code_verifier</c> against.
     /// </summary>
@@ -386,6 +389,11 @@ internal sealed class FakeUpstreamProvider : IAsyncDisposable
         {
             claims["email"] = email;
             claims["email_verified"] = Behaviour.EmailVerified;
+        }
+
+        if (Behaviour.HostedDomain is { } hostedDomain)
+        {
+            claims["hd"] = hostedDomain;
         }
 
         if (Behaviour.UseAlgNone)

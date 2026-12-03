@@ -89,6 +89,9 @@ public sealed partial class ExternalLoginFlowTests
         /// <summary>The deployment's default roles for new accounts, when it declares any.</summary>
         public AccountDefaults? Defaults { get; set; }
 
+        /// <summary>Provisioning rules, added to the server's options in this order.</summary>
+        public IReadOnlyList<ExternalProvisioningRule> Rules { get; set; } = [];
+
 
         /// <summary>Seed accounts and links before the server starts.</summary>
         public Func<InMemoryUserStore, FakeUpstreamProvider, Task>? Seed { get; set; }
@@ -129,7 +132,15 @@ public sealed partial class ExternalLoginFlowTests
             f.ScopeDescriptions["mcp:tools"] = "Use the tools this server provides";
             f.SignedInUser = null;
 
-            f.ConfigureOptions = o => o.ExternalLogin.UnknownIdentity = setup.UnknownIdentity;
+            f.ConfigureOptions = o =>
+            {
+                o.ExternalLogin.UnknownIdentity = setup.UnknownIdentity;
+
+                foreach (var rule in setup.Rules)
+                {
+                    o.ExternalLogin.ProvisioningRules.Add(rule);
+                }
+            };
 
             f.ConfigureServices = services =>
             {

@@ -250,6 +250,130 @@ public sealed class StartupValidationTests
         Assert.NotNull(host);
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // provisioning rules: each refusal below is a rule an operator believes is live and is not
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private static ExternalProvisioningRule Rule(string scheme = "google", string claim = "hd") =>
+        new(scheme, claim, "example.com", ["staff"]);
+
+    private static void ProvisioningHost(IServiceCollection services, IReadOnlyCollection<string>? surfaced)
+    {
+        RegisterEverythingExcept(services, null);
+        services.AddSingleton<IExternalIdentityProvider>(new StubExternalProvider("google", surfaced));
+        services.AddSingleton<ISubjectIdFactory>(new UlidSubjectIdFactory(TimeProvider.System));
+    }
+
+    /// <summary>A rule under the refuse policy never runs, so it will not start.</summary>
+    [Fact]
+    public async Task A_provisioning_rule_under_the_refuse_policy_will_not_start()
+    {
+        var error = await Assert.ThrowsAsync<AuthorizationServerConfigurationException>(
+            () => StartAsync(
+                services => ProvisioningHost(services, null),
+                o => o.ExternalLogin.ProvisioningRules.Add(Rule())));
+
+        Assert.Contains("UnknownIdentity is Refuse", error.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A rule on a scheme nothing serves never matches, so it will not start.</summary>
+    [Fact]
+    public async Task A_provisioning_rule_on_an_unregistered_scheme_will_not_start()
+    {
+        var error = await Assert.ThrowsAsync<AuthorizationServerConfigurationException>(
+            () => StartAsync(
+                services => ProvisioningHost(services, null),
+                o =>
+                {
+                    o.ExternalLogin.UnknownIdentity = UnknownExternalIdentityPolicy.Provision;
+                    o.ExternalLogin.ProvisioningRules.Add(Rule(scheme: "facebook"));
+                }));
+
+        Assert.Contains("`facebook`", error.Message, StringComparison.Ordinal);
+        Assert.Contains("Registered: `google`", error.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A rule on a claim the provider says it never surfaces never matches - a misspelt claim name is
+    /// the likely way to write one - so it will not start, and the refusal lists what is surfaced.
+    /// </summary>
+    [Fact]
+    public async Task A_provisioning_rule_on_a_claim_the_provider_never_surfaces_will_not_start()
+    {
+        var error = await Assert.ThrowsAsync<AuthorizationServerConfigurationException>(
+            () => StartAsync(
+                services => ProvisioningHost(services, ["email", "hd"]),
+                o =>
+                {
+                    o.ExternalLogin.UnknownIdentity = UnknownExternalIdentityPolicy.Provision;
+                    o.ExternalLogin.ProvisioningRules.Add(Rule(claim: "hq"));
+                }));
+
+        Assert.Contains("`hq`", error.Message, StringComparison.Ordinal);
+        Assert.Contains("It surfaces: `email`, `hd`", error.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>The control: the same rule on a surfaced claim starts.</summary>
+    [Fact]
+    public async Task A_provisioning_rule_on_a_surfaced_claim_starts()
+    {
+        using var host = await StartAsync(
+            services => ProvisioningHost(services, ["email", "hd"]),
+            o =>
+            {
+                o.ExternalLogin.UnknownIdentity = UnknownExternalIdentityPolicy.Provision;
+                o.ExternalLogin.ProvisioningRules.Add(Rule());
+            });
+
+        Assert.NotNull(host);
+    }
+
+    /// <summary>
+    /// A provider that cannot say which claims it surfaces gets the benefit of the doubt: refusing a
+    /// rule that might be right would be a startup failure for a guess.
+    /// </summary>
+    [Fact]
+    public async Task A_provisioning_rule_on_a_provider_that_cannot_say_starts()
+    {
+        using var host = await StartAsync(
+            services => ProvisioningHost(services, null),
+            o =>
+            {
+                o.ExternalLogin.UnknownIdentity = UnknownExternalIdentityPolicy.Provision;
+                o.ExternalLogin.ProvisioningRules.Add(Rule(claim: "anything"));
+            });
+
+        Assert.NotNull(host);
+    }
+
+    /// <summary>Two rules on one claim value: only the first could apply, so it is refused.</summary>
+    [Fact]
+    public void Two_provisioning_rules_on_one_claim_value_are_refused()
+    {
+        var options = new ExternalLoginOptions();
+        options.ProvisioningRules.Add(Rule());
+        options.ProvisioningRules.Add(new ExternalProvisioningRule("google", "hd", "example.com", ["member"]));
+
+        Assert.False(options.TryValidate(out var errors));
+        Assert.Contains(errors, e => e.Contains("Only the first would ever apply", StringComparison.Ordinal));
+    }
+
+    /// <summary>A rule is compared ordinally and whole, so whitespace and emptiness are refused up front.</summary>
+    [Theory]
+    [InlineData("", "hd", "example.com", "staff")]
+    [InlineData("google", "", "example.com", "staff")]
+    [InlineData("google", "hd", "", "staff")]
+    [InlineData("google", "hd", " example.com", "staff")]
+    [InlineData("google", "hd", "example.com", "")]
+    [InlineData("google", "hd", "example.com", "staff member")]
+    public void A_malformed_provisioning_rule_is_refused(string scheme, string claim, string value, string role) =>
+        Assert.Throws<ArgumentException>(() => new ExternalProvisioningRule(scheme, claim, value, [role]));
+
+    /// <summary>A rule giving no role would replace the defaults with nothing.</summary>
+    [Fact]
+    public void A_provisioning_rule_with_no_role_is_refused() =>
+        Assert.Throws<ArgumentException>(() => new ExternalProvisioningRule("google", "hd", "example.com", []));
+
     /// <summary>A nonsense pending-request lifetime is a configuration failure, not a runtime one.</summary>
     [Fact]
     public void An_out_of_range_pending_request_lifetime_is_refused()
@@ -300,9 +424,13 @@ public sealed class StartupValidationTests
     /// provider that threw on use would still satisfy the condition - which is the point. Whether a
     /// provider works is <c>ExternalLoginFlowTests</c>' subject.
     /// </remarks>
-    private sealed class StubExternalProvider(string scheme) : IExternalIdentityProvider
+    private sealed class StubExternalProvider(string scheme, IReadOnlyCollection<string>? surfaced = null)
+        : IExternalIdentityProvider
     {
         public string Scheme => scheme;
+
+        // Null unless a test names a list, which is the interface's own default: "could not tell".
+        public IReadOnlyCollection<string>? SurfacedClaims => surfaced;
 
         public string DisplayName => "Stub";
 
