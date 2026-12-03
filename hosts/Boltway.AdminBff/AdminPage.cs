@@ -163,7 +163,7 @@ public sealed record AdminPage
 /// </para>
 /// <para>
 /// What a layout must respect is the CSP this app sends - <c>default-src 'self'; frame-ancestors
-/// 'none'; form-action 'self'; base-uri 'none'</c>. No inline <c>&lt;script&gt;</c> or
+/// 'none'; form-action 'self' &lt;authority origin&gt;; base-uri 'none'</c> (<see cref="ConsoleSecurityPolicy"/>). No inline <c>&lt;script&gt;</c> or
 /// <c>&lt;style&gt;</c>, no <c>style=</c> or <c>onclick=</c> attribute, no <c>data:</c> URI, and
 /// nothing loaded from another origin. There is no nonce here and deliberately so: these pages have
 /// no inline content, and a nonce nobody uses is a token in a header inviting the next person to
