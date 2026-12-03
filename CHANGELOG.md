@@ -16,6 +16,12 @@ Three conventions, because a changelog nobody can rely on is worse than none:
   method announces itself at the consumer's next build; a renamed class in the rendered markup and
   a changed default in the container never do, so they carry the same marker.
 
+## [0.6.1]
+
+### Fixed
+
+- **The admin console's Sign out button did nothing in Chromium.** `POST /signout` answers `302` to the authorization server's `end_session_endpoint`, and the console's `form-action 'self'` refused that redirect, so the page stayed put: the console's cookie was gone, the session on the authorization server was not, and the next load signed the operator back in. The policy now names the `AUTHORITY` origin as a form destination too (`ConsoleSecurityPolicy`). Measured 2026-12-03 on a live deployment and in headless Chromium; Firefox and Safari not measured. A server whose `end_session_endpoint` is on another origin than its issuer still signs out only locally.
+
 ## [0.6.0] - 2026-12-03
 
 0.5.2 was never tagged or published - nuget.org's newest is 0.5.1, checked 2026-09-26 - so the fix

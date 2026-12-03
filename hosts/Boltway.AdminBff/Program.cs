@@ -354,11 +354,13 @@ var app = builder.Build();
 app.UseForwardedHeaders();
 
 // Zero JavaScript, so the policy can be this tight. §7.1 counted that as one of the BFF's
-// advantages; it is only an advantage if it is actually asserted.
+// advantages; it is only an advantage if it is actually asserted. form-action also names the
+// authorization server, or the sign-out redirect is refused (ConsoleSecurityPolicy says why).
+var contentSecurityPolicy = ConsoleSecurityPolicy.ContentSecurityPolicy(authority);
+
 app.Use(async (http, next) =>
 {
-    http.Response.Headers["Content-Security-Policy"] =
-        "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'";
+    http.Response.Headers["Content-Security-Policy"] = contentSecurityPolicy;
     http.Response.Headers["X-Frame-Options"] = "DENY";
     http.Response.Headers["Referrer-Policy"] = "no-referrer";
     http.Response.Headers["X-Content-Type-Options"] = "nosniff";
