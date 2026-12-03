@@ -16,7 +16,7 @@ Three conventions, because a changelog nobody can rely on is worse than none:
   method announces itself at the consumer's next build; a renamed class in the rendered markup and
   a changed default in the container never do, so they carry the same marker.
 
-## [0.7.0]
+## [0.7.0] - 2026-12-03
 
 0.7.0 rather than 0.6.1, which was never tagged: this release adds public surface - groups, their
 store seam and the groups claim - and a fix and an addition ship under one number.
