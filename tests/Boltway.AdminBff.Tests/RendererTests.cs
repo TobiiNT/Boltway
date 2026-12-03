@@ -190,7 +190,7 @@ public sealed class RendererTests
                     """
                     {"users":[{"handle":"ada","role":"founder","email_verified":true},
                               {"handle":"mai","role":"contractor","disabled_at":"2026-08-13T00:00:00+00:00"}],
-                     "next":"01K"}
+                     "next_after":"01K"}
                     """),
                 Render.Tokens, AdminText.NoticeApplied, "ada")),
             renderer.RenderAccount(new AccountViewModel(Render.Account("founder"), Render.Tokens, null, "ada")),

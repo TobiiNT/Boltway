@@ -801,7 +801,7 @@ app.MapGet("/roles", async (
             accounts.AddRange(listed.EnumerateArray());
         }
 
-        after = users.Body.TryGetProperty("next", out var next) ? next.GetString() : null;
+        after = AdminMarkup.NextCursor(users.Body);
 
         if (after is not { Length: > 0 })
         {

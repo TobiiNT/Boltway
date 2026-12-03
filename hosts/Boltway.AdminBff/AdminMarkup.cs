@@ -33,6 +33,19 @@ public static class AdminMarkup
     /// </remarks>
     public static string Encode(string? value) => WebUtility.HtmlEncode(value ?? string.Empty);
 
+    /// <summary>The cursor for the page after this one of a listing, or null on the last.</summary>
+    /// <param name="page">
+    /// The body of <c>GET /admin/users</c> (E-25) or <c>GET /admin/service-accounts</c> (E-52), which
+    /// name their cursor the same way.
+    /// </param>
+    /// <returns>The value to send as <c>after</c>, or null when there is no next page.</returns>
+    /// <remarks>
+    /// The one place that knows the field is called <c>next_after</c>. Three callers each spelled it
+    /// <c>next</c>, which the server has never written, so every listing stopped at its first page and
+    /// none of them could tell. A name typed in three places is three chances to type it wrong.
+    /// </remarks>
+    public static string? NextCursor(JsonElement page) => Text(page, "next_after") is { Length: > 0 } next ? next : null;
+
     /// <summary>A string property, or empty when it is absent or is not a string.</summary>
     /// <param name="o">An object from the admin API.</param>
     /// <param name="name">The property to read.</param>

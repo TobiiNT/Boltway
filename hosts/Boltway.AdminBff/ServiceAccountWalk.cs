@@ -93,11 +93,7 @@ public static class ServiceAccountWalk
                 }
             }
 
-            after = result.Body.ValueKind is JsonValueKind.Object
-                && result.Body.TryGetProperty("next_after", out var next)
-                && next.ValueKind is JsonValueKind.String
-                    ? next.GetString()
-                    : null;
+            after = AdminMarkup.NextCursor(result.Body);
 
             if (after is not { Length: > 0 })
             {

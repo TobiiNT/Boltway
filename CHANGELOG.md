@@ -33,10 +33,8 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
 - **`GET /admin/service-accounts`** (E-52): the service accounts among one page of accounts, with the
   owner's roles, `accounts_scanned` and a cursor, from `UserAdministration.ListServiceAccountsAsync`,
   which the MCP tool calls too. The admin UI's `/service-accounts` page reads it, one request per page
-  of a hundred accounts instead of one per account. That page's old walk read the account listing's
-  cursor as `next` while the server writes `next_after`, so it never got past the first fifty
-  accounts and never said the list was short; the new walk reads `next_after`. The same misread
-  remains on the account list's pager and the roles page.
+  of a hundred accounts instead of one per account, and reads the cursor through
+  `AdminMarkup.NextCursor` like the other listings.
 - **A tool policy can say why it refused.** `IConnectorToolPolicy.Refusal` (`Boltway.Mcp`), a
   default member, so existing policies compile and keep their message. A policy gating on scopes
   returns an `InsufficientScopeException` from it, and the caller learns which scope to re-authorize
@@ -312,6 +310,13 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
   which is the point: `NotFound` tells a thief nothing was noticed.
 
 ### Fixed
+
+- **The admin UI read the account listing's cursor under the wrong name.** `GET /admin/users` writes
+  `next_after`; the account list, the roles page and the service accounts page each read `next`. So
+  with more than fifty accounts the list offered no next page, the roles page counted holders among
+  the first fifty only, and the service accounts page never left its first page and never said it was
+  short. `AdminMarkup.NextCursor` is now the one place that reads it. The test fixtures spelled it
+  `next` too, which is how both sides agreed.
 
 - **`JwksKeySource.CurrentKeys()` returns the snapshot it found stale, as documented, rather than
   sometimes the one its own refresh had just put in place.** It read the field after handing the
