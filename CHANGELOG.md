@@ -24,6 +24,16 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
 
 ### Added
 
+- **The admin MCP surface writes, within limits** (E-53): `admin_user_roles_change`,
+  `admin_user_disable`, `admin_user_enable`, `admin_user_sessions_revoke` and
+  `admin_service_account_disable`, with `users:write`. None gives or takes away a role in the new
+  `AuthorizationServerOptions.ProtectedRoles`, touches an account holding one, or touches the caller's
+  own account, and all are refused while `ProtectedRoles` is empty. The host image fills it from
+  `PROTECTED_ROLES`, or `ADMIN_ROLES` when that is unset.
+- **A service account cannot give or take away a protected role over HTTP either.** `PATCH
+  /admin/users/{handle}` refuses it with `403 protected_role` when the token's client is a stored
+  client with an owner. A person's token, the admin console's, still can. Until now the only thing
+  standing there was a check in one client's script.
 - **The admin API's reads as MCP tools**, built and off: `Boltway.AuthorizationServer.Mcp`, mapped
   at `/admin/mcp` by the host image when `ADMIN_MCP=true` (which requires `ADMIN_API=true`). Six
   read-only tools - accounts, one account, roles, one service account, the service accounts among a

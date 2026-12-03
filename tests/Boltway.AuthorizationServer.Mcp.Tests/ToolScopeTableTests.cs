@@ -15,10 +15,21 @@ namespace Boltway.AuthorizationServer.Mcp.Tests;
 public sealed class ToolScopeTableTests
 {
     private static IEnumerable<string> ToolNames() =>
-        typeof(AdministrationTools)
-            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)
+        new[] { typeof(AdministrationTools), typeof(AdministrationWriteTools) }
+            .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
             .Select(m => m.GetCustomAttribute<McpServerToolAttribute>()?.Name)
             .OfType<string>();
+
+    /// <summary>Every write tool needs the write scope, and only that one opens it.</summary>
+    [Fact]
+    public void Every_write_tool_needs_the_write_scope()
+    {
+        Assert.All(
+            typeof(AdministrationWriteTools).GetMethods()
+                .Select(m => m.GetCustomAttribute<McpServerToolAttribute>())
+                .OfType<McpServerToolAttribute>(),
+            tool => Assert.Equal(["users:write"], AdministrationToolScopes.ByTool[tool.Name!]));
+    }
 
     [Fact]
     public void Every_tool_has_a_scope_and_every_scope_entry_has_a_tool()
@@ -29,10 +40,10 @@ public sealed class ToolScopeTableTests
     }
 
     [Fact]
-    public void Every_tool_here_is_read_only()
+    public void Every_read_tool_is_read_only()
     {
-        // D1 is the read tier. A tool that writes belongs to a later tier with its own gate, and
-        // landing one here without saying so is the change this test exists to make loud.
+        // The read tools are the tier a planted sentence can do least with. A tool that writes belongs in
+        // AdministrationWriteTools, behind its own gate, and landing one here is the change this makes loud.
         Assert.All(
             typeof(AdministrationTools).GetMethods()
                 .Select(m => m.GetCustomAttribute<McpServerToolAttribute>())

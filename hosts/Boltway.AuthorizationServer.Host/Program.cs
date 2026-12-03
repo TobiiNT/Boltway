@@ -388,6 +388,18 @@ if (adminMcp && !adminApi)
 
 const string AdminMcpPath = "/admin/mcp";
 
+// The roles a service account's token may neither give nor take away, and that the MCP write tools treat
+// as out of reach (AuthorizationServerOptions.ProtectedRoles). ADMIN_ROLES unless PROTECTED_ROLES says
+// otherwise, because the roles that administer the directory are the ones worth protecting, and a second
+// list typed by hand is a second place to forget one. Read here, beside the flags, because the options
+// callback below runs before the ADMIN_ROLES check further down.
+static string[] RoleList(string? value) =>
+    (value ?? string.Empty).Split([',', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+var protectedRoles = config["PROTECTED_ROLES"] is { Length: > 0 } listed
+    ? RoleList(listed)
+    : RoleList(config["ADMIN_ROLES"]);
+
 // One name for "is there a bearer surface here", because the registration below and the middleware
 // at the bottom of this file have to agree and they are six hundred lines apart.
 //
@@ -1012,6 +1024,11 @@ builder.Services.AddBoltwayAuthorizationServer(options =>
     // also exposing the directory.
     options.AdministrationEnabled = adminApi;
     options.SelfServiceEnabled = selfService;
+
+    foreach (var role in protectedRoles)
+    {
+        options.ProtectedRoles.Add(role);
+    }
 
     // The pages, which are a third surface rather than a rendering of the second: cookie plus
     // antiforgery instead of a bearer token, so they need no scope and a deployment can want them

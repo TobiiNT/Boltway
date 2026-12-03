@@ -17,7 +17,7 @@ namespace Boltway.AuthorizationServer.Mcp;
 /// </para>
 /// <para>
 /// <b>A tool absent from this table is refused to everyone.</b> Failing closed is the only safe
-/// default for a surface that reads the account directory: a tool added to <see cref="AdministrationTools"/>
+/// default for a surface over the account directory: a tool added to <see cref="AdministrationTools"/> or <see cref="AdministrationWriteTools"/>
 /// and forgotten here is invisible and uncallable, which a test notices, rather than open to any
 /// caller with a token, which nothing would.
 /// </para>
@@ -38,6 +38,11 @@ public static class AdministrationToolScopes
             [AdministrationTools.ServiceAccountGet] = [AdminScopes.Read],
             [AdministrationTools.ServiceAccountList] = [AdminScopes.Read],
             [AdministrationTools.AuditRead] = [AdminScopes.Read],
+            [AdministrationWriteTools.RolesChange] = [AdminScopes.Write],
+            [AdministrationWriteTools.Disable] = [AdminScopes.Write],
+            [AdministrationWriteTools.Enable] = [AdminScopes.Write],
+            [AdministrationWriteTools.SessionsRevoke] = [AdminScopes.Write],
+            [AdministrationWriteTools.ServiceAccountDisable] = [AdminScopes.Write],
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>Does <paramref name="caller"/> hold a scope that opens <paramref name="tool"/>?</summary>
