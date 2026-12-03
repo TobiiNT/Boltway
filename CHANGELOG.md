@@ -24,6 +24,7 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
 
 ### Added
 
+- **Roles for a provisioned account, chosen by one claim its upstream asserts.** New `ExternalProvisioningRule` and `ExternalLoginOptions.ProvisioningRules` (`EXTERNAL_PROVISION_ROLES` in the host image): a first federated sign-in whose upstream asserts an exact claim value - Google's `hd`, the Workspace domain that manages the account - is provisioned with the rule's roles instead of `AccountDefaults`. At account creation only, first match wins, exact and whole, never a suffix; the audit detail says `(rule <scheme> <claim>)` where it said `(defaulted)`. Startup refuses a rule under `UnknownIdentity = Refuse`, on a scheme no provider serves, or on a claim the provider never surfaces; the host's `migrate` refuses one naming an undefined role. New `IExternalIdentityProvider.SurfacedClaims`, defaulted to `null` ("could not tell"), which `OidcExternalProvider` answers with its allow-list.
 - **Proposals: what an agent may only ask for, a person approves** (E-54, E-55). The admin MCP surface
   can propose giving or taking a role (protected ones included), replacing a role's permissions,
   issuing a service account's secret, creating an account, resetting a password, and anonymising; it
@@ -331,6 +332,7 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
 
 ### Fixed
 
+- **`EXTERNAL_UNKNOWN_IDENTITY=provision` did nothing in the host image.** It was applied with `Configure<ExternalLoginOptions>`, which reaches `IOptions<ExternalLoginOptions>`, and the library reads the `ExternalLoginOptions` instance `AddBoltwayAuthorizationServer` registers - so every unknown identity was refused while the setting read as on. The host now sets it inside `AddBoltwayAuthorizationServer`. **A deployment that set `provision` starts provisioning accounts on this upgrade**, which is what it asked for and has not been getting.
 - **The admin MCP surface writes a null rather than leaving the key out, because its output schemas
   say the key is there.** The SDK's default drops a null property, while the schema it advertises for
   the same view lists every constructor parameter as required. A client that checks results against

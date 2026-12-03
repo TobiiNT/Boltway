@@ -743,6 +743,8 @@ if (bearerSurface)
 // Optional, and worth having before a demo: "Sign in with Google" tells the whole story in
 // one screen, where a password form invites the question of who is managing passwords.
 var googleClientId = config["GOOGLE_CLIENT_ID"];
+var unknownIdentity = UnknownExternalIdentityPolicy.Refuse;
+
 if (googleClientId is { Length: > 0 })
 {
     // Refused at startup, because the alternative is where it used to surface. Google requires the
@@ -773,11 +775,53 @@ if (googleClientId is { Length: > 0 })
     // upstream gets one here - including the prospect who clicks through your demo and ends up
     // in your production directory. A deployment federating to its own corporate tenant wants
     // the other value, and should have to say so.
-    builder.Services.Configure<ExternalLoginOptions>(options =>
-        options.UnknownIdentity =
-            string.Equals(config["EXTERNAL_UNKNOWN_IDENTITY"], "provision", StringComparison.OrdinalIgnoreCase)
-                ? UnknownExternalIdentityPolicy.Provision
-                : UnknownExternalIdentityPolicy.Refuse);
+    //
+    // Read into a local and applied inside AddBoltwayAuthorizationServer below, because that is the
+    // only place the library reads it: it registers options.ExternalLogin as the singleton the
+    // federation endpoints resolve. This line used to be `builder.Services.Configure<ExternalLoginOptions>`,
+    // which configures IOptions<ExternalLoginOptions> - a registration nothing in the library ever
+    // asks for - so `provision` was accepted, logged nowhere and did nothing, and every unknown
+    // identity was refused. Measured 2026-12-03 by resolving the options in this registration order
+    // (Velio.Platform defect 1W5HWCQV).
+    unknownIdentity =
+        string.Equals(config["EXTERNAL_UNKNOWN_IDENTITY"], "provision", StringComparison.OrdinalIgnoreCase)
+            ? UnknownExternalIdentityPolicy.Provision
+            : UnknownExternalIdentityPolicy.Refuse;
+}
+
+// Roles a first federated sign-in is provisioned with, chosen by one claim the upstream asserts.
+//
+//   EXTERNAL_PROVISION_ROLES='{"google":{"hd":{"example.com":"staff"}}}'
+//
+// Scheme, then claim, then the exact claim value, then the roles - space separated, like
+// DEFAULT_ROLES. The case it exists for is Google's `hd`: the Workspace domain that manages the
+// account, which is not the same statement as an `email` ending in that domain - anybody can hold a
+// personal Google account on an address in it. ExternalProvisioningRule's remarks have the rest.
+// Rules run only while EXTERNAL_UNKNOWN_IDENTITY is `provision`, only when an account is created,
+// and first match wins in the order written. The library refuses at startup a rule on a scheme with
+// no provider, on a claim the provider never surfaces, or under `refuse`; `migrate` refuses one
+// naming a role the realm does not define.
+List<ExternalProvisioningRule> provisioningRules = [];
+
+if (config["EXTERNAL_PROVISION_ROLES"] is { Length: > 0 } provisionJson)
+{
+    var bySchemes = ReadStrict<Dictionary<string, Dictionary<string, Dictionary<string, string>>>>(
+        "EXTERNAL_PROVISION_ROLES", provisionJson);
+
+    try
+    {
+        provisioningRules =
+        [
+            .. from scheme in bySchemes
+               from claim in scheme.Value
+               from value in claim.Value
+               select new ExternalProvisioningRule(scheme.Key, claim.Key, value.Key, ParseRoleList(value.Value)),
+        ];
+    }
+    catch (ArgumentException malformed)
+    {
+        throw new InvalidOperationException($"EXTERNAL_PROVISION_ROLES is not valid: {malformed.Message}", malformed);
+    }
 }
 
 // The pages' language, as configuration rather than as code.
@@ -885,6 +929,15 @@ if (Flag(config, "REMEMBER_CONSENT", @default: false))
 builder.Services.AddBoltwayAuthorizationServer(options =>
 {
     options.Issuer = issuer;
+
+    // Federated sign-in, read above. Here and not through the Options pattern: see the comment on
+    // `unknownIdentity`.
+    options.ExternalLogin.UnknownIdentity = unknownIdentity;
+
+    foreach (var rule in provisioningRules)
+    {
+        options.ExternalLogin.ProvisioningRules.Add(rule);
+    }
 
     // Federated client credentials, parsed above. Validated by the library against its own rules -
     // a constraint-free issuer, a symmetric algorithm, a lifetime past an hour - and every problem
@@ -2008,7 +2061,8 @@ if (args is ["migrate", ..])
     //
     // The vocabulary in the value is the deployment's own: permission names mean whatever its
     // resource servers say they mean, and this server stores them without interpreting them.
-    if (config["SEED_ROLES"] is { Length: > 0 } || config["DEFAULT_ROLES"] is { Length: > 0 })
+    if (config["SEED_ROLES"] is { Length: > 0 } || config["DEFAULT_ROLES"] is { Length: > 0 }
+        || provisioningRules.Count > 0)
     {
         var administration = scope.ServiceProvider.GetRequiredService<UserAdministration>();
         var realm = scope.ServiceProvider.GetRequiredService<AuthorizationServerOptions>().Realm;
@@ -2057,6 +2111,29 @@ if (args is ["migrate", ..])
             }
 
             Console.WriteLine($"Default role(s) for new accounts: {defaulted} — all defined.");
+        }
+
+        // The same check for the provisioning rules, for the same reason: a typo here would
+        // otherwise surface as a provisioned account holding nothing, logged at error, on the
+        // first sign-in the rule matches.
+        foreach (var rule in provisioningRules)
+        {
+            foreach (var id in rule.Roles)
+            {
+                if (await administration.FindRoleAsync(realm, id, CancellationToken.None) is null)
+                {
+                    Console.Error.WriteLine(
+                        $"EXTERNAL_PROVISION_ROLES gives `{id}` for `{rule.Scheme}` `{rule.Claim}` = "
+                        + $"`{rule.Value}`, and this realm does not define it. Seed it with SEED_ROLES, "
+                        + "define it with `new-role`, or drop it.");
+                    Environment.Exit(1);
+                    return;
+                }
+            }
+
+            Console.WriteLine(
+                $"Provisioning rule `{rule.Scheme}` `{rule.Claim}` = `{rule.Value}`: "
+                + $"{string.Join(' ', rule.Roles)} — all defined.");
         }
     }
 

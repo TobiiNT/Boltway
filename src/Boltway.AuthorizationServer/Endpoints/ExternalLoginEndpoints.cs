@@ -385,11 +385,21 @@ public static class ExternalLoginEndpoints
             // said so, which is at least as worth recording as a link onto one that already existed.
             if (account is not null)
             {
-                // The deployment's defaults, because a provisioned account is the "creator named no
-                // role" case every time - there is no creator. Without this, a deployment that
-                // turned provisioning on had every sign-up land on the floor while its DEFAULT_ROLES
-                // said otherwise, and the two surfaces disagreed about what "by default" means.
-                var defaulted = await AssignDefaultRolesAsync(services, account.Subject, cancellationToken);
+                // A rule the upstream's assertion matches, else the deployment's defaults, because
+                // a provisioned account is the "creator named no role" case every time - there is
+                // no creator. Without the defaults, a deployment that turned provisioning on had
+                // every sign-up land on the floor while its DEFAULT_ROLES said otherwise, and the
+                // two surfaces disagreed about what "by default" means.
+                var rule = options.ProvisioningRules.FirstOrDefault(
+                    r => r.Matches(pending.Scheme, principal.Claims));
+
+                var assigned = await AssignInitialRolesAsync(
+                    services, account.Subject, rule, cancellationToken);
+
+                // The rule is named by its scheme and claim, never its value or the person's
+                // address: the value is in the configuration already, and the detail is a log of
+                // which decision applied, not a copy of what the upstream said about somebody.
+                var source = rule is null ? "defaulted" : $"rule {rule.Scheme} {rule.Claim}";
 
                 await RecordAsync(
                     http,
@@ -397,7 +407,7 @@ public static class ExternalLoginEndpoints
                     account.Subject,
                     realm,
                     $"scheme={pending.Scheme}; iss={principal.Issuer}; sub={principal.Subject}"
-                        + (defaulted is null ? string.Empty : $"; role={defaulted} (defaulted)"),
+                        + (assigned is null ? string.Empty : $"; role={assigned} ({source})"),
                     cancellationToken);
             }
 
@@ -508,31 +518,39 @@ public static class ExternalLoginEndpoints
     }
 
     /// <summary>
-    /// Give a provisioned account the deployment's default roles, when it declares any.
+    /// Give a provisioned account the roles its matching rule names, or the deployment's default
+    /// roles when no rule matched and it declares any.
     /// </summary>
     /// <returns>The ids assigned, space-joined for the audit detail - or null when none were.</returns>
     /// <remarks>
     /// <para>
-    /// The same <see cref="AccountDefaults"/> that <c>UserAdministration.CreateAsync</c> applies,
-    /// and the same fill-an-absence semantics; a provisioned account simply hits the absence every
-    /// time, because nobody was there to name a role. Unregistered means what it means everywhere:
-    /// the account holds nothing it was not given.
+    /// The defaults are the same <see cref="AccountDefaults"/> that <c>UserAdministration.CreateAsync</c>
+    /// applies, with the same fill-an-absence semantics; a provisioned account simply hits the
+    /// absence every time, because nobody was there to name a role. A matching
+    /// <see cref="ExternalProvisioningRule"/> is the deployment naming one in advance, so it takes
+    /// the place of the defaults rather than adding to them. Unregistered means what it means
+    /// everywhere: the account holds nothing it was not given.
     /// </para>
     /// <para>
-    /// <b>A default naming a role the realm does not define costs the account the assignment, not
-    /// the person their sign-in.</b> The store refuses such an assignment on purpose, but here the
-    /// caller is a stranger mid-OAuth who can fix nothing, so the refusal is logged at error -
-    /// naming the role - and the sign-in proceeds with the account holding nothing. The floor is
-    /// the direction this tree already fails in: <c>AdminRoleScopePolicy</c> narrows rather than
-    /// refusing, and <c>IRoleStore</c> drops what it cannot resolve at claims time. The host's
-    /// <c>migrate</c> verb checks DEFAULT_ROLES against the definitions on every deploy, so
-    /// reaching this branch takes deleting a role out from under a live configuration.
+    /// <b>A role the realm does not define costs the account the assignment, not the person their
+    /// sign-in.</b> The store refuses such an assignment on purpose, but here the caller is a
+    /// stranger mid-OAuth who can fix nothing, so the refusal is logged at error - naming the role -
+    /// and the sign-in proceeds with the account holding nothing. The floor is the direction this
+    /// tree already fails in: <c>AdminRoleScopePolicy</c> narrows rather than refusing, and
+    /// <c>IRoleStore</c> drops what it cannot resolve at claims time. The host's <c>migrate</c> verb
+    /// checks the defaults and the rules against the definitions on every deploy, so reaching this
+    /// branch takes deleting a role out from under a live configuration.
     /// </para>
     /// </remarks>
-    private static async Task<string?> AssignDefaultRolesAsync(
-        IServiceProvider services, SubjectId subject, CancellationToken cancellationToken)
+    private static async Task<string?> AssignInitialRolesAsync(
+        IServiceProvider services,
+        SubjectId subject,
+        ExternalProvisioningRule? rule,
+        CancellationToken cancellationToken)
     {
-        if (services.GetService<AccountDefaults>() is not { } defaults)
+        var roles = rule?.Roles ?? services.GetService<AccountDefaults>()?.Roles;
+
+        if (roles is null)
         {
             return null;
         }
@@ -540,7 +558,7 @@ public static class ExternalLoginEndpoints
         try
         {
             await services.GetRequiredService<IUserStore>()
-                .SetRolesAsync(subject, defaults.Roles, cancellationToken);
+                .SetRolesAsync(subject, roles, cancellationToken);
         }
         catch (InvalidOperationException undefined)
         {
@@ -548,15 +566,17 @@ public static class ExternalLoginEndpoints
                 ?.CreateLogger("Boltway.AuthorizationServer.ExternalLogin")
                 .LogError(
                     new EventId(103, "ProvisionedDefaultRolesUndefined"),
-                    "A provisioned account was signed in holding no roles, because the default "
-                    + "assignment was refused: {Reason} Fix AccountDefaults or define the role; "
-                    + "`migrate` validates the pair on every deploy.",
+                    "A provisioned account was signed in holding no roles, because the {Source} "
+                    + "assignment was refused: {Reason} Fix AccountDefaults or "
+                    + "ExternalLoginOptions.ProvisioningRules, or define the role; `migrate` validates "
+                    + "both on every deploy.",
+                    rule is null ? "default" : $"provisioning rule ({rule.Scheme} {rule.Claim})",
                     undefined.Message);
 
             return null;
         }
 
-        return string.Join(' ', defaults.Roles);
+        return string.Join(' ', roles);
     }
 
     private static async Task<IResult> CompleteLinkAsync(

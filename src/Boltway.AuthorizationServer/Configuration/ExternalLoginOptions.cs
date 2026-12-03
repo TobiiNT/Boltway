@@ -83,11 +83,41 @@ public sealed class ExternalLoginOptions
     /// </remarks>
     public bool CopyEmailOnProvision { get; set; } = true;
 
+    /// <summary>
+    /// Roles for a provisioned account, chosen by one claim its upstream asserts.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Read in order, and the first rule that matches wins; an account no rule matches holds
+    /// <c>AccountDefaults</c>, exactly as it would with no rules at all. First-match rather than a
+    /// union so that an account's roles are always one decision somebody can point at.
+    /// </para>
+    /// <para>
+    /// Rules only ever run when <see cref="UnknownIdentity"/> is
+    /// <see cref="UnknownExternalIdentityPolicy.Provision"/>, and startup refuses rules under
+    /// <see cref="UnknownExternalIdentityPolicy.Refuse"/>: a rule that can never run is a
+    /// configuration somebody believes is live.
+    /// </para>
+    /// </remarks>
+    public IList<ExternalProvisioningRule> ProvisioningRules { get; } = [];
+
     /// <summary>Validate. Collects every problem rather than the first.</summary>
     /// <param name="errors">Every problem found.</param>
     public bool TryValidate(out IReadOnlyList<string> errors)
     {
         List<string> problems = [];
+
+        // Two rules on one (scheme, claim, value) can only differ in their roles, and under
+        // first-match the second is dead text that reads as though it applied.
+        foreach (var duplicate in ProvisioningRules
+            .GroupBy(r => (r.Scheme, r.Claim, r.Value))
+            .Where(g => g.Count() > 1))
+        {
+            problems.Add(
+                $"ExternalLoginOptions.ProvisioningRules has {duplicate.Count()} rules for "
+                + $"`{duplicate.Key.Scheme}` `{duplicate.Key.Claim}` = `{duplicate.Key.Value}`. Only the "
+                + "first would ever apply; keep one.");
+        }
 
         if (PendingRequestLifetime <= TimeSpan.Zero || PendingRequestLifetime > TimeSpan.FromHours(1))
         {

@@ -825,6 +825,8 @@ public static class AuthorizationServerServiceCollectionExtensions
                 + "new UlidSubjectIdFactory(TimeProvider.System) from Boltway.Identity.");
         }
 
+        CollectProvisioningRuleProblems(resolved.GetRequiredService<ExternalLoginOptions>(), providers, problems);
+
         foreach (var provider in providers)
         {
             if (!IsUsableScheme(provider.Scheme))
@@ -833,6 +835,63 @@ public static class AuthorizationServerServiceCollectionExtensions
                     $"The identity provider '{provider.GetType().Name}' has scheme "
                     + $"'{provider.Scheme}', which is not usable as a route segment. It must be 1-32 "
                     + "characters of [a-z0-9-], because it becomes part of /external/{scheme}/start.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Refuse a provisioning rule that could never apply.
+    /// </summary>
+    /// <remarks>
+    /// Each of these is a rule an operator believes is live and is not, and the only symptom of any
+    /// of them would be accounts holding the defaults - which looks exactly like the rule working on
+    /// somebody it was not meant for. A rule under the refuse policy never runs; a rule on a scheme
+    /// nothing serves never matches; and a rule on a claim the provider says it never surfaces never
+    /// matches either. A provider that cannot say which claims it surfaces gets the benefit of the
+    /// doubt, because refusing a rule that might be right is a startup failure for a guess.
+    /// </remarks>
+    private static void CollectProvisioningRuleProblems(
+        ExternalLoginOptions options,
+        List<Abstractions.Federation.IExternalIdentityProvider> providers,
+        List<string> problems)
+    {
+        if (options.ProvisioningRules.Count == 0)
+        {
+            return;
+        }
+
+        if (options.UnknownIdentity is not UnknownExternalIdentityPolicy.Provision)
+        {
+            problems.Add(
+                $"ExternalLoginOptions.ProvisioningRules declares {options.ProvisioningRules.Count} "
+                + "rule(s) and UnknownIdentity is Refuse, so no account is ever provisioned and no "
+                + "rule ever runs. Set UnknownIdentity to Provision, or remove the rules.");
+        }
+
+        foreach (var rule in options.ProvisioningRules)
+        {
+            var provider = providers.FirstOrDefault(
+                p => string.Equals(p.Scheme, rule.Scheme, StringComparison.Ordinal));
+
+            if (provider is null)
+            {
+                problems.Add(
+                    $"The provisioning rule for `{rule.Scheme}` `{rule.Claim}` = `{rule.Value}` names a "
+                    + "scheme no identity provider is registered under. Registered: "
+                    + (providers.Count == 0
+                        ? "none"
+                        : string.Join(", ", providers.Select(p => $"`{p.Scheme}`")))
+                    + ".");
+                continue;
+            }
+
+            if (provider.SurfacedClaims is { } surfaced && !surfaced.Contains(rule.Claim, StringComparer.Ordinal))
+            {
+                problems.Add(
+                    $"The provisioning rule for `{rule.Scheme}` `{rule.Claim}` = `{rule.Value}` names a "
+                    + $"claim that provider never surfaces, so it could never match. It surfaces: "
+                    + string.Join(", ", surfaced.Select(c => $"`{c}`"))
+                    + ".");
             }
         }
     }

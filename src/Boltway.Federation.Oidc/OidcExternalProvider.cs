@@ -78,6 +78,9 @@ public sealed class OidcExternalProvider : IExternalIdentityProvider, IDisposabl
     /// <inheritdoc />
     public string DisplayName => _options.DisplayName;
 
+    /// <inheritdoc />
+    public IReadOnlyCollection<string> SurfacedClaims => Surfaced;
+
     /// <summary>
     /// Whether this provider can run.
     /// </summary>
@@ -365,7 +368,7 @@ public sealed class OidcExternalProvider : IExternalIdentityProvider, IDisposabl
 
         var claims = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        foreach (var name in SurfacedClaims)
+        foreach (var name in Surfaced)
         {
             if (identity.FindFirst(name)?.Value is { Length: > 0 } value)
             {
@@ -397,7 +400,7 @@ public sealed class OidcExternalProvider : IExternalIdentityProvider, IDisposabl
     /// <c>email</c> is here for display and provisioning and is <b>never</b> read as an identity -
     /// which is the rule the whole account-resolution design rests on.
     /// </remarks>
-    private static readonly string[] SurfacedClaims = ["email", "email_verified", "name", "picture", "hd"];
+    private static readonly string[] Surfaced = ["email", "email_verified", "name", "picture", "hd"];
 
     private static string Trim(string? value) =>
         value is null ? "<none>" : value.Length <= 200 ? value : value[..200];
