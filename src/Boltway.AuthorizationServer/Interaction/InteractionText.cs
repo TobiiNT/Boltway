@@ -107,6 +107,12 @@ public static class InteractionText
     /// </remarks>
     public const string AccountLinked = nameof(AccountLinked);
 
+    /// <summary>More than one account at one provider is linked. {0} the count, {1} the provider.</summary>
+    public const string AccountLinkedMany = nameof(AccountLinkedMany);
+
+    /// <summary>The button that links one more account at a provider already linked. {0} the provider.</summary>
+    public const string AccountLinkAnother = nameof(AccountLinkAnother);
+
     /// <summary>
     /// What linking is for, said once above the buttons.
     /// </summary>
@@ -538,6 +544,8 @@ public static class InteractionText
         [AccountLinkHeading] = "Other ways to sign in",
         [AccountLinkProvider] = "Link {0}",
         [AccountLinked] = "{0} is connected to this account.",
+        [AccountLinkedMany] = "{0} {1} accounts are connected to this account.",
+        [AccountLinkAnother] = "Link another {0} account",
         [AccountLinkExplanation] =
             "Linking lets you sign in to this account with that provider, as well as with your password.",
         [LoginRejected] = "That username and password did not match.",

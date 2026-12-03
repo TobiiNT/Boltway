@@ -510,7 +510,25 @@ public sealed record VerifyEmailPageModel(bool Verified, string? Email, string? 
 /// renamed under a directory that would then quietly report every account as unlinked.
 /// </para>
 /// </remarks>
-public sealed record AccountProviderLink(string Scheme, string DisplayName, string LinkUrl, bool Linked);
+public sealed record AccountProviderLink(string Scheme, string DisplayName, string LinkUrl, bool Linked)
+{
+    /// <summary>
+    /// How many accounts at this provider are linked: 0 when <see cref="Linked"/> is false, and 1
+    /// when it is true and nobody said more.
+    /// </summary>
+    /// <remarks>
+    /// A count and not a list of addresses, because a link is stored as <c>(issuer, upstream
+    /// subject)</c> and nothing else: the page has no name to show for each one. One person with a
+    /// personal and a work account at the same provider is the case this exists for (Z0FJFB9J).
+    /// </remarks>
+    public int LinkedAccounts
+    {
+        get => _linkedAccounts ?? (Linked ? 1 : 0);
+        init => _linkedAccounts = value;
+    }
+
+    private readonly int? _linkedAccounts;
+}
 
 /// <param name="Handle">What they type at the sign-in page.</param>
 /// <param name="Email">Their address, if the directory has one.</param>
