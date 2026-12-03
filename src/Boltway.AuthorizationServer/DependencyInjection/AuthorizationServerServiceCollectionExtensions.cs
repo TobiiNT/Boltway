@@ -254,6 +254,7 @@ public static class AuthorizationServerServiceCollectionExtensions
         // deployment that never runs a password verb never builds it. That is the same shape the
         // verbs had before, moved from a GetRequiredService call to a constructor.
         services.TryAddScoped<Administration.UserAdministration>();
+        services.TryAddScoped<Administration.AdminProposals>();
 
         // Registered rather than left absent, so the seam is composed in every deployment and a
         // customer replaces one registration instead of discovering they must add one. The shipped

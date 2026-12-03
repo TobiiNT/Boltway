@@ -5,7 +5,6 @@ using Boltway.AuthorizationServer.Configuration;
 using Boltway.AuthorizationServer.Endpoints;
 using Boltway.Mcp;
 using Boltway.OAuth.Primitives.Ids;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Server;
 
@@ -234,16 +233,7 @@ public sealed class AdministrationWriteTools(ConnectorCaller caller, IServicePro
                 "no_protected_roles");
         }
 
-        // The validated token, read the way the HTTP admin API reads it, so the audit line is the same.
-        var user = services.GetRequiredService<IHttpContextAccessor>().HttpContext?.User;
-        var subject = user?.FindFirst("sub")?.Value;
-
-        var actor = new Actor(ActorKind.Client, string.IsNullOrEmpty(subject) ? null : SubjectId.FromStorage(subject))
-        {
-            Client = user?.FindFirst("client_id")?.Value,
-        };
-
-        return (actor, new HashSet<string>(protectedRoles, StringComparer.Ordinal));
+        return (CallerActor.From(services), new HashSet<string>(protectedRoles, StringComparer.Ordinal));
     }
 
     /// <summary>The account, unless it is out of this surface's reach.</summary>

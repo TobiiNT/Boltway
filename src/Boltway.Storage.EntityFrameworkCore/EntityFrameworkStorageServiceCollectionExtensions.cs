@@ -48,6 +48,7 @@ public static class EntityFrameworkStorageServiceCollectionExtensions
         services.TryAddSingleton<IUserStore, EfUserStore>();
         services.TryAddSingleton<IRoleStore, EfRoleStore>();
         services.TryAddSingleton<AuthorizationServer.Abstractions.Administration.IAdminAuditStore, EfAdminAuditStore>();
+        services.TryAddSingleton<AuthorizationServer.Abstractions.Administration.IAdminProposalStore, EfAdminProposalStore>();
         services.TryAddSingleton<IUserTokenStore, EfUserTokenStore>();
 
         // The one store whose in-memory sibling is not merely less durable but less correct: a

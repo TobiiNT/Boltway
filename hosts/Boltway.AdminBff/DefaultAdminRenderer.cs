@@ -1031,6 +1031,156 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// <para>
+    /// <b>Nothing on this page has happened yet, and the page says so first.</b> Each row is a change an
+    /// agent asked for and may not make itself; approving carries it out as the operator, rejecting
+    /// discards it. Approve is the two-press confirmation every irreversible operation here uses, because
+    /// the changes that arrive here are the ones that raise a privilege or mint a credential.
+    /// </para>
+    /// <para>
+    /// The client that asked is shown on every row, because it is the one fact that says where the request
+    /// came from - and the server refuses an approval from that same client, so it is also why this page
+    /// is the place to decide.
+    /// </para>
+    /// </remarks>
+    public string RenderProposals(ProposalsViewModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+
+        var hidden = Hidden(model.Antiforgery);
+
+        var body = new StringBuilder("<h1>").Append(_text[AdminText.NavProposals]).Append("</h1>")
+            .Append("<p class=\"field-note\">").Append(_text[AdminText.ProposalsIntro]).Append("</p>");
+
+        var rows = new StringBuilder();
+        var listed = 0;
+
+        if (model.Proposals.ValueKind is JsonValueKind.Object
+            && model.Proposals.TryGetProperty("proposals", out var proposals)
+            && proposals.ValueKind is JsonValueKind.Array)
+        {
+            foreach (var proposal in proposals.EnumerateArray())
+            {
+                var id = Text(proposal, "id");
+
+                // A row with no id has nothing to approve; drawing its buttons would post to nowhere.
+                if (id.Length == 0)
+                {
+                    continue;
+                }
+
+                listed++;
+
+                var path = "/proposals/" + Encode(Uri.EscapeDataString(id));
+
+                rows.Append("<tr><td><code>").Append(Encode(Text(proposal, "action"))).Append("</code></td><td>")
+                    .Append(Encode(Text(proposal, "target"))).Append("</td><td>")
+                    .Append(Details(proposal)).Append("</td><td><code>")
+                    .Append(Encode(Text(proposal, "proposed_by_client"))).Append("</code></td><td>")
+                    .Append(Encode(Moment(Text(proposal, "expires_at")))).Append("</td><td class=\"ops\">")
+                    .Append("<div class=\"op\"><p>").Append(_text[AdminText.ProposalApproveCaveat]).Append("</p>")
+                    .Append(Confirm(_text[AdminText.ProposalApprove], "<form method=\"post\" action=\"" + path + "/approve\">" + hidden))
+                    .Append("</div><form method=\"post\" class=\"danger\" action=\"").Append(path).Append("/reject\">")
+                    .Append(hidden).Append("<button type=\"submit\">").Append(_text[AdminText.ProposalReject])
+                    .Append("</button></form></td></tr>");
+            }
+        }
+
+        if (listed == 0)
+        {
+            body.Append("<p class=\"empty\">").Append(_text[AdminText.ProposalsNone]).Append("</p>");
+        }
+        else
+        {
+            body.Append("<div class=\"table-wrap\"><table class=\"proposals\"><thead><tr><th>")
+                .Append(_text[AdminText.ColumnChange]).Append("</th><th>")
+                .Append(_text[AdminText.ColumnTarget]).Append("</th><th>")
+                .Append(_text[AdminText.ColumnDetails]).Append("</th><th>")
+                .Append(_text[AdminText.ColumnAskedBy]).Append("</th><th>")
+                .Append(_text[AdminText.ColumnExpires]).Append("</th><th></th></tr></thead><tbody>")
+                .Append(rows).Append("</tbody></table></div>");
+        }
+
+        return Wrap(
+            AdminPageKind.Proposals, _text.Plain(AdminText.NavProposals), body.ToString(),
+            model.OperatorName, model.Antiforgery);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A credential the approval minted - a service account's secret or a generated password - is in the
+    /// approving response and nowhere else, so this page is the only time anybody sees it, in the same
+    /// card a freshly issued secret or password gets everywhere else in this app.
+    /// </remarks>
+    public string RenderProposalApproved(ProposalApprovedViewModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+
+        var proposal = model.Approved.ValueKind is JsonValueKind.Object
+            && model.Approved.TryGetProperty("proposal", out var held)
+                ? held
+                : default;
+
+        var body = new StringBuilder("<h1>").Append(_text[AdminText.ProposalApprovedTitle]).Append("</h1>")
+            .Append("<p><code>").Append(Encode(Text(proposal, "action"))).Append("</code> ")
+            .Append(Encode(Text(proposal, "target"))).Append(' ').Append(Details(proposal)).Append("</p>");
+
+        var clientId = Text(model.Approved, "client_id");
+        var secret = Text(model.Approved, "client_secret");
+        var password = Text(model.Approved, "password");
+
+        if (secret.Length > 0 || password.Length > 0)
+        {
+            body.Append("<div class=\"secret-card\"><p class=\"notice\" role=\"alert\">")
+                .Append(_text[AdminText.ProposalCredentialOnlyTime]).Append("</p>");
+
+            if (clientId.Length > 0)
+            {
+                body.Append("<p>").Append(Copyable("proposal-client-id", clientId, secret: false)).Append("</p>");
+            }
+
+            body.Append("<p class=\"secret\">")
+                .Append(Copyable("proposal-credential", secret.Length > 0 ? secret : password, secret: true))
+                .Append("</p><script src=\"").Append(ClipboardScript).Append("\" defer></script></div>");
+        }
+
+        body.Append("<p><a href=\"/proposals\">").Append(_text[AdminText.BackToProposals]).Append("</a></p>");
+
+        return Wrap(
+            AdminPageKind.ProposalApproved, _text.Plain(AdminText.ProposalApprovedTitle), body.ToString(),
+            model.OperatorName, model.Antiforgery);
+    }
+
+    /// <summary>A proposal's payload as chips: the role it names, the scopes or permissions it lists.</summary>
+    private static string Details(JsonElement proposal)
+    {
+        if (proposal.ValueKind is not JsonValueKind.Object
+            || !proposal.TryGetProperty("payload", out var payload)
+            || payload.ValueKind is not JsonValueKind.Object)
+        {
+            return string.Empty;
+        }
+
+        var parts = new List<string>();
+
+        foreach (var field in payload.EnumerateObject())
+        {
+            var values = field.Value.ValueKind switch
+            {
+                JsonValueKind.String => [field.Value.GetString()!],
+                JsonValueKind.Array => [.. field.Value.EnumerateArray()
+                    .Where(v => v.ValueKind is JsonValueKind.String).Select(v => v.GetString()!)],
+                _ => (IReadOnlyList<string>)[],
+            };
+
+            parts.Add("<span class=\"field-note\">" + Encode(field.Name) + "</span> " + Chips(values));
+        }
+
+        return string.Join(' ', parts);
+    }
+
+    /// <inheritdoc />
     public string RenderPassword(PasswordViewModel model)
     {
         ArgumentNullException.ThrowIfNull(model);

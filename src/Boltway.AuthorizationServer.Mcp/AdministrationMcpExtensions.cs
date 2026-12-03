@@ -59,6 +59,7 @@ public static class AdministrationMcpExtensions
             .WithHttpTransport()
             .WithTools<AdministrationTools>()
             .WithTools<AdministrationWriteTools>()
+            .WithTools<AdministrationProposalTools>()
             .WithBoltwayToolPolicy();
 
         return services;

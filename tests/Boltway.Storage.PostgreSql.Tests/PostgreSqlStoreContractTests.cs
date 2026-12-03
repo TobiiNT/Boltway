@@ -90,3 +90,12 @@ public sealed class PostgreSqlClientAssertionReplayStoreTests(PostgresDatabase d
     protected override IClientAssertionReplayStore NewReplayStore() =>
         database.New().GetRequiredService<IClientAssertionReplayStore>();
 }
+
+/// <summary>The proposal contract, against a live PostgreSQL server.</summary>
+public sealed class PostgreSqlAdminProposalStoreTests(PostgresDatabase database)
+    : AdminProposalStoreContract, IClassFixture<PostgresDatabase>
+{
+    /// <inheritdoc />
+    protected override AuthorizationServer.Abstractions.Administration.IAdminProposalStore NewProposalStore() =>
+        database.New().GetRequiredService<AuthorizationServer.Abstractions.Administration.IAdminProposalStore>();
+}

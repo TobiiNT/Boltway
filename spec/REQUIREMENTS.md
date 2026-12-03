@@ -808,6 +808,8 @@ registration both read, so a scope is gated and advertised in the same commit or
 | E-51 | `POST /admin/mcp` - the admin API's reads as MCP tools: `admin_user_list`, `admin_user_get`, `admin_role_list`, `admin_service_account_get`, `admin_service_account_list`, `admin_audit_read`. Same resource and audience as `/admin/*`; bearer only. The reads; the writes are E-53 | per tool: `users:read`, or `roles:read` **or** `users:read` for the role list |
 | E-52 | `GET /admin/service-accounts?limit=&after=` - the service accounts among one keyset page of accounts: each with its owner's handle, subject and roles, its `client_id`, scopes and whether it is enabled, plus `accounts_scanned` and `next_after`. Paged by accounts walked, because the walk is what costs; an empty list with a cursor means none among those. Never a secret. One implementation, `UserAdministration.ListServiceAccountsAsync`, also behind `admin_service_account_list` | `users:read` |
 | E-53 | `POST /admin/mcp` - the writes that are cheap to undo: `admin_user_roles_change` (unprotected roles only), `admin_user_disable`, `admin_user_enable`, `admin_user_sessions_revoke`, `admin_service_account_disable`. Each is refused `protected_role` for a role in `ProtectedRoles`, `protected_account` for an account holding one, `self` for the caller's own account, and `no_protected_roles` while `ProtectedRoles` is empty. Each calls the `UserAdministration` method E-28, E-30 or E-50 calls | `users:write` |
+| E-54 | `GET /admin/proposals`, `GET /admin/proposals/{id}`, `POST /admin/proposals/{id}/approve`, `POST /admin/proposals/{id}/reject` - changes somebody asked for and a person decides. Approving moves the proposal from pending to approved as a compare-and-set, then carries the change out through `UserAdministration`; a refusal then leaves it `failed` with the reason. Refused `403 same_client` from the client that proposed it, `403 service_account` from a service account's token, `409 not_pending` once decided, `410 expired` after `AdminProposalLifetime` (24 h). A credential the change mints - `client_secret`, `password` - is in the approving response and stored nowhere | `users:read` to read; `users:write` to decide |
+| E-55 | `POST /admin/mcp` - asking: `admin_propose_role_grant`, `admin_propose_role_revoke`, `admin_propose_role_permissions`, `admin_propose_service_account_issue`, `admin_propose_account_create`, `admin_propose_password_reset`, `admin_propose_anonymise`, and `admin_proposal_list`, `admin_proposal_get`. Each stores a pending proposal (E-54), checked when made - the account exists, the role is defined - and none carries a change out. No tool approves or rejects | `users:write` to propose (`roles:write` too for a role's permissions); `users:read` to read |
 
 
 **E-48, E-49 and E-50 ship and had no rows here.** They are added at the end of the range rather
@@ -833,6 +835,9 @@ server's rather than the model's: no protected role is given or taken away, no a
 touched, the caller's own account is not touched, and an empty `ProtectedRoles` refuses every write
 rather than guessing which roles matter. What they leave possible - switching off an ordinary account
 - is the whole of what they can be talked into, and every one of them is undone by its opposite.
+The changes left over - a protected role, a role's permissions, a credential - are E-55: the surface
+asks, and E-54 is where a person answers, from a client that is not the one that asked. A minted
+credential reaches that person in that response and nobody else.
 
 Pages, because a link in an email lands on one and `E-40`/`E-41` on their own mail somebody a URL
 that answers `405`. Cookie-authenticated where they need a principal, and under prefixes disjoint

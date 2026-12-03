@@ -147,6 +147,8 @@ public sealed class DirectoryReadToolsTests : IAsyncLifetime
         Assert.Equal(
             [
                 "admin_audit_read",
+                "admin_proposal_get",
+                "admin_proposal_list",
                 "admin_role_list",
                 "admin_service_account_get",
                 "admin_service_account_list",

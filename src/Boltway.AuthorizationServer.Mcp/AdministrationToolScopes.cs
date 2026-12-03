@@ -43,6 +43,15 @@ public static class AdministrationToolScopes
             [AdministrationWriteTools.Enable] = [AdminScopes.Write],
             [AdministrationWriteTools.SessionsRevoke] = [AdminScopes.Write],
             [AdministrationWriteTools.ServiceAccountDisable] = [AdminScopes.Write],
+            [AdministrationProposalTools.RoleGrant] = [AdminScopes.Write],
+            [AdministrationProposalTools.RoleRevoke] = [AdminScopes.Write],
+            [AdministrationProposalTools.RolePermissions] = [AdminScopes.RolesWrite, AdminScopes.Write],
+            [AdministrationProposalTools.ServiceAccountIssue] = [AdminScopes.Write],
+            [AdministrationProposalTools.AccountCreate] = [AdminScopes.Write],
+            [AdministrationProposalTools.PasswordReset] = [AdminScopes.Write],
+            [AdministrationProposalTools.Anonymise] = [AdminScopes.Write],
+            [AdministrationProposalTools.List] = [AdminScopes.Read],
+            [AdministrationProposalTools.Get] = [AdminScopes.Read],
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>Does <paramref name="caller"/> hold a scope that opens <paramref name="tool"/>?</summary>

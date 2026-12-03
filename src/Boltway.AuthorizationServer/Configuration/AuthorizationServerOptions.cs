@@ -432,6 +432,14 @@ public sealed class AuthorizationServerOptions
     /// </remarks>
     public ISet<string> ProtectedRoles { get; } = new HashSet<string>(StringComparer.Ordinal);
 
+    /// <summary>How long an administrative proposal can wait for a person's decision. 24 hours.</summary>
+    /// <remarks>
+    /// A proposal that outlives the reason it was made is an approval waiting to be given by somebody who
+    /// no longer remembers why. A day is long enough to reach an administrator and short enough that a
+    /// stale one expires rather than being approved by habit.
+    /// </remarks>
+    public TimeSpan AdminProposalLifetime { get; set; } = TimeSpan.FromHours(24);
+
     /// <summary>
     /// Whether to serve the self-service HTTP surface, <c>/account/*</c>.
     /// </summary>

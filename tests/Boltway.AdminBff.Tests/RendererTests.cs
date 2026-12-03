@@ -294,6 +294,17 @@ public sealed class RendererTests
             renderer.RenderRefusal(new RefusalViewModel(
                 Render.Refusal(HttpStatusCode.InternalServerError, null, null), Render.Tokens, "ada")),
 
+            // A queue with one waiting and an empty one, and an approval of each kind: one that minted a
+            // secret, one that generated a password, and one that minted nothing.
+            renderer.RenderProposals(new ProposalsViewModel(Render.Json(ProposalsPageTests.Waiting), Render.Tokens, "ada")),
+            renderer.RenderProposals(new ProposalsViewModel(Render.Json("""{"proposals":[]}"""), Render.Tokens, "ada")),
+            renderer.RenderProposalApproved(new ProposalApprovedViewModel(
+                Render.Json(ProposalsPageTests.ApprovedWithSecret), Render.Tokens, "ada")),
+            renderer.RenderProposalApproved(new ProposalApprovedViewModel(
+                Render.Json(ProposalsPageTests.ApprovedWithPassword), Render.Tokens, "ada")),
+            renderer.RenderProposalApproved(new ProposalApprovedViewModel(
+                Render.Json(ProposalsPageTests.ApprovedWithNothing), Render.Tokens, "ada")),
+
             // Every notice, driven off the set the renderer matches against rather than a list
             // written out here - a notice added to that set and to no endpoint is still a sentence
             // this build ships, and it should be swept like the rest. Each gets a value, because two

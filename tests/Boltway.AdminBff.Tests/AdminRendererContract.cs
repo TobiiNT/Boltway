@@ -94,6 +94,25 @@ public abstract class AdminRendererContract
         yield return ("password", Renderer.RenderPassword(
             new PasswordViewModel(Hostile, Hostile, new AntiforgeryTokens("__t", Hostile), Hostile)));
 
+        yield return ("proposals", Renderer.RenderProposals(new ProposalsViewModel(
+            Render.Json(
+                $$"""
+                {"proposals":[{"id":{{JsonString(Hostile)}},"action":{{JsonString(Hostile)}},
+                  "target":{{JsonString(Hostile)}},"payload":{"role":{{JsonString(Hostile)}}},
+                  "proposed_by_client":{{JsonString(Hostile)}},"proposed_at":"2026-12-03T06:00:00+00:00",
+                  "expires_at":"2026-12-04T06:00:00+00:00","status":"pending"}]}
+                """),
+            new AntiforgeryTokens("__t", Hostile), Hostile)));
+
+        yield return ("proposal-approved", Renderer.RenderProposalApproved(new ProposalApprovedViewModel(
+            Render.Json(
+                $$"""
+                {"proposal":{"id":{{JsonString(Hostile)}},"action":{{JsonString(Hostile)}},
+                  "target":{{JsonString(Hostile)}},"payload":{},"status":"approved"},
+                 "client_id":{{JsonString(Hostile)}},"client_secret":{{JsonString(Hostile)}}}
+                """),
+            new AntiforgeryTokens("__t", Hostile), Hostile)));
+
         yield return ("refusal", Renderer.RenderRefusal(new RefusalViewModel(
             Render.Refusal(HttpStatusCode.Forbidden, Hostile, Hostile), new AntiforgeryTokens("__t", Hostile), Hostile)));
     }

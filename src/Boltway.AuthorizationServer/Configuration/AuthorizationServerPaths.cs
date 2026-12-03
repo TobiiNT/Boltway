@@ -132,6 +132,18 @@ public static class AuthorizationServerPaths
     /// </remarks>
     public const string AdminServiceAccounts = "/admin/service-accounts";
 
+    /// <summary>Administrative changes waiting for a person's decision. E-54.</summary>
+    public const string AdminProposals = "/admin/proposals";
+
+    /// <summary>One proposal. E-54.</summary>
+    public const string AdminProposal = "/admin/proposals/{id}";
+
+    /// <summary>Approve one, which carries the change out. E-54.</summary>
+    public const string AdminProposalApprove = "/admin/proposals/{id}/approve";
+
+    /// <summary>Reject one. E-54.</summary>
+    public const string AdminProposalReject = "/admin/proposals/{id}/reject";
+
     /// <summary>The roles a realm defines. E-48.</summary>
     public const string AdminRoles = "/admin/roles";
 

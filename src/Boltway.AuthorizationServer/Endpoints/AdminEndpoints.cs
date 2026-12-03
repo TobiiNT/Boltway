@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Boltway.AuthorizationServer.Abstractions.Administration;
 using Boltway.AuthorizationServer.Abstractions.Clients;
@@ -108,6 +109,18 @@ public static class AdminEndpoints
 
         api.MapGet(AuthorizationServerPaths.AdminAudit, GetAuditAsync)
             .AllowAnonymous().WithName("boltway-admin-audit");
+
+        api.MapGet(AuthorizationServerPaths.AdminProposals, ListProposalsAsync)
+            .AllowAnonymous().WithName("boltway-admin-proposal-list");
+
+        api.MapGet(AuthorizationServerPaths.AdminProposal, GetProposalAsync)
+            .AllowAnonymous().WithName("boltway-admin-proposal-get");
+
+        api.MapPost(AuthorizationServerPaths.AdminProposalApprove, ApproveProposalAsync)
+            .AllowAnonymous().WithName("boltway-admin-proposal-approve");
+
+        api.MapPost(AuthorizationServerPaths.AdminProposalReject, RejectProposalAsync)
+            .AllowAnonymous().WithName("boltway-admin-proposal-reject");
 
         return endpoints;
     }
@@ -607,6 +620,133 @@ public static class AdminEndpoints
 
         return Results.Json(entries.Select(AuditEntryView.Of).ToList());
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // E-54  /admin/proposals
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /// <summary>The proposals waiting for a decision, newest first.</summary>
+    private static async Task<IResult> ListProposalsAsync(HttpContext http, CancellationToken cancellationToken)
+    {
+        if (Refuse(http, AdminScopes.Read, out _) is { } refusal)
+        {
+            return refusal;
+        }
+
+        if (Proposals(http) is not { } proposals)
+        {
+            return NoProposalStore();
+        }
+
+        var limit = int.TryParse(http.Request.Query["limit"], out var requested) ? Math.Clamp(requested, 1, 200) : 50;
+        var pending = await proposals.ListPendingAsync(Realm(http), limit, cancellationToken);
+
+        return Results.Json(new ProposalListView([.. pending.Select(ProposalView.Of)]));
+    }
+
+    /// <summary>One proposal, in whatever status. Never a secret: none is stored.</summary>
+    private static async Task<IResult> GetProposalAsync(HttpContext http, string id, CancellationToken cancellationToken)
+    {
+        if (Refuse(http, AdminScopes.Read, out _) is { } refusal)
+        {
+            return refusal;
+        }
+
+        if (Proposals(http) is not { } proposals)
+        {
+            return NoProposalStore();
+        }
+
+        return await proposals.FindAsync(id, cancellationToken) is { } proposal
+            ? Results.Json(ProposalView.Of(proposal))
+            : NotFound();
+    }
+
+    /// <summary>Approve, carrying the change out; a minted credential is in this response and nowhere else.</summary>
+    /// <remarks>
+    /// <b>Not a service account, and not the client that asked.</b> Both are refused with 403 naming which,
+    /// because each is the rule that keeps a request from approving itself: an agent proposes through its
+    /// client, and a person approves through another.
+    /// </remarks>
+    private static async Task<IResult> ApproveProposalAsync(HttpContext http, string id, CancellationToken cancellationToken)
+    {
+        if (Refuse(http, AdminScopes.Write, out var actor) is { } refusal)
+        {
+            return refusal;
+        }
+
+        if (Proposals(http) is not { } proposals)
+        {
+            return NoProposalStore();
+        }
+
+        var outcome = await proposals.ApproveAsync(actor, id, cancellationToken);
+
+        return outcome.Decision is AdminProposalDecision.Ok
+            ? Results.Json(new ApprovedProposalView(ProposalView.Of(outcome.Proposal!))
+            {
+                ClientId = outcome.ClientId,
+                ClientSecret = outcome.ClientSecret,
+                Password = outcome.Password,
+            })
+            : Undecided(outcome);
+    }
+
+    /// <summary>Reject; nothing is changed.</summary>
+    private static async Task<IResult> RejectProposalAsync(HttpContext http, string id, CancellationToken cancellationToken)
+    {
+        if (Refuse(http, AdminScopes.Write, out var actor) is { } refusal)
+        {
+            return refusal;
+        }
+
+        if (Proposals(http) is not { } proposals)
+        {
+            return NoProposalStore();
+        }
+
+        var outcome = await proposals.RejectAsync(actor, id, cancellationToken);
+
+        return outcome.Decision is AdminProposalDecision.Ok
+            ? Results.Json(ProposalView.Of(outcome.Proposal!))
+            : Undecided(outcome);
+    }
+
+    private static IResult Undecided(AdminProposalOutcome outcome) => outcome.Decision switch
+    {
+        AdminProposalDecision.NotFound => NotFound(),
+        AdminProposalDecision.NotPending => Problem(StatusCodes.Status409Conflict, "not_pending",
+            $"This proposal was already decided: it is {Status(outcome.Proposal?.Status)}."),
+        AdminProposalDecision.Expired => Problem(StatusCodes.Status410Gone, "expired",
+            "This proposal expired before anybody decided it. Nothing was changed; ask again if it is still wanted."),
+        AdminProposalDecision.SameClient => Problem(StatusCodes.Status403Forbidden, "same_client",
+            "The client that asked for this change cannot decide it. Approve it from another client, such as the admin console."),
+        AdminProposalDecision.ServiceAccount => Problem(StatusCodes.Status403Forbidden, "service_account",
+            "A service account's token never decides a proposal. A person does, from their own session."),
+        AdminProposalDecision.Failed => Problem(StatusCodes.Status409Conflict, "proposal_failed",
+            "The proposal was approved and the change was then refused: " + outcome.Detail),
+        AdminProposalDecision.NoStore => NoProposalStore(),
+        _ => Problem(StatusCodes.Status500InternalServerError, "server_error", "The decision ended in a state this build does not know."),
+    };
+
+    private static IResult NoProposalStore() =>
+        Problem(StatusCodes.Status501NotImplemented, "no_proposal_store",
+            "This deployment has no proposal store registered, so nothing can be proposed or approved. Register an IAdminProposalStore.");
+
+    // Resolved only when a store exists, so a deployment without one gets a sentence rather than a 500.
+    private static AdminProposals? Proposals(HttpContext http) =>
+        http.RequestServices.GetService<IAdminProposalStore>() is null
+            ? null
+            : http.RequestServices.GetRequiredService<AdminProposals>();
+
+    internal static string Status(AdminProposalStatus? status) => status switch
+    {
+        AdminProposalStatus.Pending => "pending",
+        AdminProposalStatus.Approved => "approved",
+        AdminProposalStatus.Rejected => "rejected",
+        AdminProposalStatus.Failed => "failed",
+        _ => "unknown",
+    };
 
     // ─────────────────────────────────────────────────────────────────────────
     // shared
@@ -1390,4 +1530,90 @@ public sealed record ServiceAccountPageView(
             page.AccountsScanned,
             page.NextAfter?.Value);
     }
+}
+
+/// <summary>An administrative proposal on the wire. E-54.</summary>
+/// <param name="Id">Its id.</param>
+/// <param name="Action">What it would do.</param>
+/// <param name="Target">The handle, or role id, it acts on.</param>
+/// <param name="Payload">The rest of it. Never a secret.</param>
+/// <param name="ProposedBy">The subject that asked.</param>
+/// <param name="ProposedByClient">The client it asked through.</param>
+/// <param name="ProposedAt">When.</param>
+/// <param name="ExpiresAt">Until when it can be decided.</param>
+/// <param name="Status">pending, approved, rejected or failed.</param>
+public sealed record ProposalView(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("action")] string Action,
+    [property: JsonPropertyName("target")] string Target,
+    [property: JsonPropertyName("payload")] JsonElement Payload,
+    [property: JsonPropertyName("proposed_by")] string? ProposedBy,
+    [property: JsonPropertyName("proposed_by_client")] string? ProposedByClient,
+    [property: JsonPropertyName("proposed_at")] DateTimeOffset ProposedAt,
+    [property: JsonPropertyName("expires_at")] DateTimeOffset ExpiresAt,
+    [property: JsonPropertyName("status")] string Status)
+{
+    /// <summary>Who decided it.</summary>
+    [JsonPropertyName("decided_by")]
+    public string? DecidedBy { get; init; }
+
+    /// <summary>Through which client.</summary>
+    [JsonPropertyName("decided_by_client")]
+    public string? DecidedByClient { get; init; }
+
+    /// <summary>When.</summary>
+    [JsonPropertyName("decided_at")]
+    public DateTimeOffset? DecidedAt { get; init; }
+
+    /// <summary>Why it failed.</summary>
+    [JsonPropertyName("detail")]
+    public string? Detail { get; init; }
+
+    /// <summary>Describe one proposal.</summary>
+    /// <param name="proposal">The proposal.</param>
+    /// <returns>The view.</returns>
+    public static ProposalView Of(AdminProposal proposal)
+    {
+        ArgumentNullException.ThrowIfNull(proposal);
+
+        return new ProposalView(
+            proposal.Id,
+            proposal.Action,
+            proposal.Target,
+            JsonDocument.Parse(proposal.Payload).RootElement.Clone(),
+            proposal.ProposedBy?.Value,
+            proposal.ProposedByClient,
+            proposal.ProposedAt,
+            proposal.ExpiresAt,
+            AdminEndpoints.Status(proposal.Status))
+        {
+            DecidedBy = proposal.DecidedBy?.Value,
+            DecidedByClient = proposal.DecidedByClient,
+            DecidedAt = proposal.DecidedAt,
+            Detail = proposal.Detail,
+        };
+    }
+}
+
+/// <summary>The proposals waiting for a decision.</summary>
+/// <param name="Proposals">Newest first.</param>
+public sealed record ProposalListView(
+    [property: JsonPropertyName("proposals")] IReadOnlyList<ProposalView> Proposals);
+
+/// <summary>An approved proposal, with what the change minted, shown once.</summary>
+/// <param name="Proposal">The proposal as it now stands.</param>
+public sealed record ApprovedProposalView(
+    [property: JsonPropertyName("proposal")] ProposalView Proposal)
+{
+    /// <summary>The service account's client id, when one was issued.</summary>
+    [JsonPropertyName("client_id")]
+    public string? ClientId { get; init; }
+
+    /// <summary>The service account's secret, when one was issued. In this response and nowhere else.</summary>
+    [JsonPropertyName("client_secret")]
+    public string? ClientSecret { get; init; }
+
+    /// <summary>A generated password, when one was. In this response and nowhere else.</summary>
+    [JsonPropertyName("password")]
+    public string? Password { get; init; }
 }

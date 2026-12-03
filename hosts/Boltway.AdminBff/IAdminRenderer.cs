@@ -291,4 +291,28 @@ public interface IAdminRenderer
     /// <summary>Render what the admin API refused.</summary>
     /// <param name="model">The refusal, in the API's own words.</param>
     string RenderRefusal(RefusalViewModel model) => DefaultAdminRenderer.Shipped.RenderRefusal(model);
+
+    /// <summary>Render the changes waiting for a person's decision.</summary>
+    /// <param name="model">The <c>GET /admin/proposals</c> body.</param>
+    string RenderProposals(ProposalsViewModel model) => DefaultAdminRenderer.Shipped.RenderProposals(model);
+
+    /// <summary>Render what approving a proposal did, and any credential it minted, once.</summary>
+    /// <param name="model">The approving response's body.</param>
+    string RenderProposalApproved(ProposalApprovedViewModel model) =>
+        DefaultAdminRenderer.Shipped.RenderProposalApproved(model);
 }
+
+/// <summary>The proposals waiting for a decision.</summary>
+/// <param name="Proposals">The <c>GET /admin/proposals</c> body: <c>{"proposals": [...]}</c>.</param>
+/// <param name="Antiforgery">This request's tokens, for the approve and reject forms.</param>
+/// <param name="OperatorName">Who is signed in, for the shell.</param>
+public sealed record ProposalsViewModel(JsonElement Proposals, AntiforgeryTokens Antiforgery, string? OperatorName);
+
+/// <summary>An approved proposal.</summary>
+/// <param name="Approved">
+/// The approving response: <c>{"proposal": {...}, "client_id"?, "client_secret"?, "password"?}</c>. The last
+/// two exist in this response and nowhere else.
+/// </param>
+/// <param name="Antiforgery">This request's tokens.</param>
+/// <param name="OperatorName">Who is signed in, for the shell.</param>
+public sealed record ProposalApprovedViewModel(JsonElement Approved, AntiforgeryTokens Antiforgery, string? OperatorName);

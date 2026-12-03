@@ -54,6 +54,18 @@ public sealed class AdminApi(IHttpClientFactory clients, AdminBffOptions options
     public Task<AdminResult> ListServiceAccountsAsync(HttpContext http, string? after, CancellationToken ct) =>
         SendAsync(http, HttpMethod.Get, "/admin/service-accounts?limit=100" + (after is { Length: > 0 } ? "&after=" + Uri.EscapeDataString(after) : ""), null, ct);
 
+    /// <summary>The proposals waiting for a decision. <c>E-54</c>.</summary>
+    public Task<AdminResult> ListProposalsAsync(HttpContext http, CancellationToken ct) =>
+        SendAsync(http, HttpMethod.Get, "/admin/proposals", null, ct);
+
+    /// <summary>Approve one, carrying the change out. <c>E-54</c>.</summary>
+    public Task<AdminResult> ApproveProposalAsync(HttpContext http, string id, CancellationToken ct) =>
+        SendAsync(http, HttpMethod.Post, "/admin/proposals/" + Uri.EscapeDataString(id) + "/approve", null, ct);
+
+    /// <summary>Reject one. <c>E-54</c>.</summary>
+    public Task<AdminResult> RejectProposalAsync(HttpContext http, string id, CancellationToken ct) =>
+        SendAsync(http, HttpMethod.Post, "/admin/proposals/" + Uri.EscapeDataString(id) + "/reject", null, ct);
+
     /// <summary>One account. <c>E-26</c>.</summary>
     public Task<AdminResult> GetUserAsync(HttpContext http, string handle, CancellationToken ct) =>
         SendAsync(http, HttpMethod.Get, "/admin/users/" + Uri.EscapeDataString(handle), null, ct);
