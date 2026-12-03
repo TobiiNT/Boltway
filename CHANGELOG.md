@@ -16,7 +16,7 @@ Three conventions, because a changelog nobody can rely on is worse than none:
   method announces itself at the consumer's next build; a renamed class in the rendered markup and
   a changed default in the container never do, so they carry the same marker.
 
-## [0.6.0]
+## [0.6.0] - 2026-12-03
 
 0.5.2 was never tagged or published - nuget.org's newest is 0.5.1, checked 2026-09-26 - so the fix
 that was waiting under that number ships here instead. 0.6.0 rather than 0.5.2 because this release
