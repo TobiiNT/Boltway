@@ -50,6 +50,10 @@ public sealed class AdminApi(IHttpClientFactory clients, AdminBffOptions options
     public Task<AdminResult> ListUsersAsync(HttpContext http, string? after, CancellationToken ct) =>
         SendAsync(http, HttpMethod.Get, "/admin/users?limit=50" + (after is { Length: > 0 } ? "&after=" + Uri.EscapeDataString(after) : ""), null, ct);
 
+    /// <summary>The service accounts among a page of a hundred accounts. <c>E-52</c>.</summary>
+    public Task<AdminResult> ListServiceAccountsAsync(HttpContext http, string? after, CancellationToken ct) =>
+        SendAsync(http, HttpMethod.Get, "/admin/service-accounts?limit=100" + (after is { Length: > 0 } ? "&after=" + Uri.EscapeDataString(after) : ""), null, ct);
+
     /// <summary>One account. <c>E-26</c>.</summary>
     public Task<AdminResult> GetUserAsync(HttpContext http, string handle, CancellationToken ct) =>
         SendAsync(http, HttpMethod.Get, "/admin/users/" + Uri.EscapeDataString(handle), null, ct);

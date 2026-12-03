@@ -903,78 +903,19 @@ app.MapGet("/service-accounts", async (
     HttpContext http, AdminApi api, IAntiforgery antiforgery, IAdminRenderer renderer,
     CancellationToken ct) =>
 {
-    var entries = new List<object>();
-    var incomplete = false;
-    string? after = null;
+    // E-52 a page at a time; ServiceAccountWalk says why, and what "incomplete" means here.
+    var walk = await ServiceAccountWalk.CollectAsync(
+        (after, token) => api.ListServiceAccountsAsync(http, after, token), ct);
 
-    for (var page = 0; ; page++)
+    if (walk.Refusal is { } refused)
     {
-        if (page == 4)
-        {
-            incomplete = true;
-            break;
-        }
-
-        var users = await api.ListUsersAsync(http, after, ct);
-
-        if (!users.Ok)
-        {
-            // The first page failing is a refusal of the whole page, and the operator is told
-            // which rule refused. A later one failing is a partial list.
-            if (page == 0)
-            {
-                return Refused(http, users);
-            }
-
-            incomplete = true;
-            break;
-        }
-
-        if (users.Body.ValueKind is JsonValueKind.Object
-            && users.Body.TryGetProperty("users", out var listed)
-            && listed.ValueKind is JsonValueKind.Array)
-        {
-            foreach (var user in listed.EnumerateArray())
-            {
-                var handle = AdminMarkup.Text(user, "handle");
-
-                if (handle.Length == 0)
-                {
-                    continue;
-                }
-
-                var service = await api.GetServiceAccountAsync(http, handle, ct);
-
-                if (!service.Ok)
-                {
-                    incomplete = true;
-                    continue;
-                }
-
-                if (service.Body.ValueKind is JsonValueKind.Object)
-                {
-                    entries.Add(new
-                    {
-                        handle,
-                        role = AdminMarkup.Texts(user, "role"),
-                        service_account = service.Body,
-                    });
-                }
-            }
-        }
-
-        after = AdminMarkup.NextCursor(users.Body);
-
-        if (after is not { Length: > 0 })
-        {
-            break;
-        }
+        return Refused(http, refused);
     }
 
     return Html(renderer.RenderServiceAccounts(new ServiceAccountsViewModel(
-        JsonSerializer.SerializeToElement(entries), Tokens(http, antiforgery), Who(http))
+        walk.Entries, Tokens(http, antiforgery), Who(http))
     {
-        Incomplete = incomplete,
+        Incomplete = walk.Incomplete,
     }));
 }).RequireAuthorization();
 

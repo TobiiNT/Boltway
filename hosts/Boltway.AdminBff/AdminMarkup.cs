@@ -33,8 +33,11 @@ public static class AdminMarkup
     /// </remarks>
     public static string Encode(string? value) => WebUtility.HtmlEncode(value ?? string.Empty);
 
-    /// <summary>The cursor for the page after this one of the account listing, or null on the last.</summary>
-    /// <param name="page">The body of <c>GET /admin/users</c> (E-25).</param>
+    /// <summary>The cursor for the page after this one of a listing, or null on the last.</summary>
+    /// <param name="page">
+    /// The body of <c>GET /admin/users</c> (E-25) or <c>GET /admin/service-accounts</c> (E-52), which
+    /// name their cursor the same way.
+    /// </param>
     /// <returns>The value to send as <c>after</c>, or null when there is no next page.</returns>
     /// <remarks>
     /// The one place that knows the field is called <c>next_after</c>. Three callers each spelled it

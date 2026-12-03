@@ -24,6 +24,22 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
 
 ### Added
 
+- **The admin API's reads as MCP tools**, built and off: `Boltway.AuthorizationServer.Mcp`, mapped
+  at `/admin/mcp` by the host image when `ADMIN_MCP=true` (which requires `ADMIN_API=true`). Six
+  read-only tools - accounts, one account, roles, one service account, the service accounts among a
+  page of accounts, the audit trail - on the admin API's own resource and scopes, so `ADMIN_ROLES`
+  decides who may use them. Never a secret or a hash in an answer. `E-51`. The project is
+  `IsPackable=false`: it ships in the image and not to NuGet until that is decided.
+- **`GET /admin/service-accounts`** (E-52): the service accounts among one page of accounts, with the
+  owner's roles, `accounts_scanned` and a cursor, from `UserAdministration.ListServiceAccountsAsync`,
+  which the MCP tool calls too. The admin UI's `/service-accounts` page reads it, one request per page
+  of a hundred accounts instead of one per account, and reads the cursor through
+  `AdminMarkup.NextCursor` like the other listings.
+- **A tool policy can say why it refused.** `IConnectorToolPolicy.Refusal` (`Boltway.Mcp`), a
+  default member, so existing policies compile and keep their message. A policy gating on scopes
+  returns an `InsufficientScopeException` from it, and the caller learns which scope to re-authorize
+  for instead of reading "not available".
+
 - **A client or a resource can say which roles' accounts may use it at all.** `AllowedRoles` on
   `ClientRecord` (and `ConfiguredClient`) and on `ResourceRegistration`, set in the host image with
   `"allowedRoles":"role-a role-b"` on an entry in `CLIENTS` or `RESOURCES`. An account holding none

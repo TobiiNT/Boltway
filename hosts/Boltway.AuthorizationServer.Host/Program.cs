@@ -50,6 +50,7 @@ using OpenTelemetry.Trace;
 using Microsoft.EntityFrameworkCore;
 using Boltway.OAuth.Primitives.Ids;
 using Boltway.AuthorizationServer.Administration;
+using Boltway.AuthorizationServer.Mcp;
 
 // What a deployment needs that is not "serve traffic", so the image is self-sufficient and CI
 // needs neither a shell recipe nor the `dotnet ef` tool.
@@ -369,6 +370,23 @@ builder.Services
 // below has to know whether either surface is served.
 var adminApi = Flag(config, "ADMIN_API", @default: false);
 var selfService = Flag(config, "SELF_SERVICE", @default: false);
+
+// The administrative API again, as MCP tools at `/admin/mcp`, read-only. It is the same resource and
+// the same scopes as `/admin/*` - a token for one is a token for the other - so it rides on
+// `ADMIN_API` rather than standing beside it: the resource, its audience and `ADMIN_ROLES` are what
+// make it safe, and those exist only when the admin API does. Refused rather than quietly ignored
+// when it is on and the admin API is off, because a flag that was set and did nothing is the
+// operator's next hour.
+var adminMcp = Flag(config, "ADMIN_MCP", @default: false);
+
+if (adminMcp && !adminApi)
+{
+    throw new InvalidOperationException(
+        "ADMIN_MCP is on and ADMIN_API is off. The MCP tools are the admin API's own resource and scopes "
+        + "reached over MCP, so they need ADMIN_API=true - and ADMIN_ROLES, which that requires.");
+}
+
+const string AdminMcpPath = "/admin/mcp";
 
 // One name for "is there a bearer surface here", because the registration below and the middleware
 // at the bottom of this file have to agree and they are six hundred lines apart.
@@ -1193,6 +1211,12 @@ if (adminApi)
     }
 
     builder.Services.AddSingleton<IScopeEntitlementPolicy>(new AdminRoleScopePolicy(adminRoles));
+
+    // The MCP tools read the same scopes, so the policy above is also what decides who may use them.
+    if (adminMcp)
+    {
+        builder.Services.AddBoltwayAdministrationMcp();
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2104,6 +2128,12 @@ if (bearerSurface)
     app.UseBoltwayProtectedResource();
 }
 
+// After the bearer gate, because the caller it binds is the token that gate validated - and only that.
+if (adminMcp)
+{
+    app.UseBoltwayAdministrationMcp(AdminMcpPath);
+}
+
 // Before the endpoints, because the pages read `CultureInfo.CurrentUICulture` while they render and
 // this is what sets it. After UseAuthentication only because nothing here depends on the order;
 // what matters is that it is upstream of MapBoltwayAuthorizationServer.
@@ -2114,6 +2144,11 @@ if (bearerSurface)
 app.UseRequestLocalization();
 
 app.MapBoltwayAuthorizationServer();
+
+if (adminMcp)
+{
+    app.MapBoltwayAdministrationMcp(AdminMcpPath);
+}
 
 // The RFC 9728 document for the administrative resource, which this server's own 401s point at.
 //

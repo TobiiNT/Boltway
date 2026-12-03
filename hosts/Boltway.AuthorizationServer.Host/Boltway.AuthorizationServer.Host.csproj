@@ -25,6 +25,9 @@
       that sentence true of this image rather than only of the design.
     -->
     <ProjectReference Include="..\..\src\Boltway.ResourceServer\Boltway.ResourceServer.csproj" />
+    <!-- ADMIN_MCP: the administrative API as MCP tools. Referenced always and mapped only when the
+         flag is on, the same arrangement as every other surface this image carries. -->
+    <ProjectReference Include="..\..\src\Boltway.AuthorizationServer.Mcp\Boltway.AuthorizationServer.Mcp.csproj" />
     <ProjectReference Include="..\..\src\Boltway.Federation.Google\Boltway.Federation.Google.csproj" />
     <ProjectReference Include="..\..\src\Boltway.Storage.PostgreSql\Boltway.Storage.PostgreSql.csproj" />
     <ProjectReference Include="..\..\src\Boltway.Storage.Sqlite\Boltway.Storage.Sqlite.csproj" />

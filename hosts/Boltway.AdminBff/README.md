@@ -142,17 +142,20 @@ the stylesheet is configuration rather than a path you have to land a file on. M
 so a deployment could reference it and register a renderer, is a separate decision about publishing
 an API surface.
 
-## The service accounts page asks once per account
+## The service accounts page asks once per page
 
-`/service-accounts` lists every service account in the directory. The admin API has no such
-listing, so this app builds it: it walks the accounts listing, up to four pages of it, and asks
-`GET /admin/users/{handle}/service-account` for each account in turn. A view of the page is
-therefore as many calls to the authorization server as there are accounts, bounded by that cap.
+`/service-accounts` lists the service accounts in the directory by reading
+`GET /admin/service-accounts` (E-52), which walks a page of a hundred accounts on the authorization
+server and answers with the service accounts among them, how many accounts it read, and where to
+resume. A view of the page is at most four such calls, whatever the directory holds.
 
-Past the cap, or when a call fails, the page says the list may be incomplete before it draws the
-table, and it never says "there are none" on a partial walk. A listing endpoint on the
-authorization server would make this one call. That is a change to its surface and has not been
-made.
+It used to make that walk itself: the accounts listing, then `GET /admin/users/{handle}/service-account`
+for each account in turn, one request per account. That walk also read the listing's cursor under the
+wrong name, so it never left the first page of accounts and never said the list might be short.
+
+Past four pages, or when a page after the first fails, the page says the list may be incomplete
+before it draws the table, and it never says "there are none" on a partial walk. A first page that
+fails is a refusal of the whole page, naming the rule that refused.
 
 ## A secret is shown in the response that issued it
 

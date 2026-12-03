@@ -124,6 +124,14 @@ public static class AuthorizationServerPaths
     /// </remarks>
     public const string AdminUserServiceAccount = "/admin/users/{handle}/service-account";
 
+    /// <summary>The service accounts among a page of accounts. E-52.</summary>
+    /// <remarks>
+    /// A collection beside <see cref="AdminUsers"/> rather than under one account, because the question
+    /// it answers - which accounts hold one - is asked across the directory. Read-only: a service
+    /// account is still made, rotated and removed on <see cref="AdminUserServiceAccount"/>.
+    /// </remarks>
+    public const string AdminServiceAccounts = "/admin/service-accounts";
+
     /// <summary>The roles a realm defines. E-48.</summary>
     public const string AdminRoles = "/admin/roles";
 
