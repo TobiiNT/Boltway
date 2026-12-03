@@ -806,6 +806,7 @@ registration both read, so a scope is gated and advertised in the same commit or
 | E-49 | `PATCH /admin/roles/{id}`, `DELETE /admin/roles/{id}` | `roles:write` **or** `users:write` |
 | E-50 | `GET·POST·PATCH·DELETE /admin/users/{handle}/service-account` — singular, because one account holds at most one. `POST` creates it, or issues a new secret for one that exists; `PATCH` takes `enabled`, `scopes` (the whole new list) or both, and never touches the secret | `users:read` to read; `users:write` to mutate |
 | E-51 | `POST /admin/mcp` - the admin API's reads as MCP tools: `admin_user_list`, `admin_user_get`, `admin_role_list`, `admin_service_account_get`, `admin_service_account_list`, `admin_audit_read`. Same resource and audience as `/admin/*`; bearer only. Read-only - a write tier is a later row | per tool: `users:read`, or `roles:read` **or** `users:read` for the role list |
+| E-52 | `GET /admin/service-accounts?limit=&after=` - the service accounts among one keyset page of accounts: each with its owner's handle, subject and roles, its `client_id`, scopes and whether it is enabled, plus `accounts_scanned` and `next_after`. Paged by accounts walked, because the walk is what costs; an empty list with a cursor means none among those. Never a secret. One implementation, `UserAdministration.ListServiceAccountsAsync`, also behind `admin_service_account_list` | `users:read` |
 
 
 **E-48, E-49 and E-50 ship and had no rows here.** They are added at the end of the range rather

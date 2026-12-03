@@ -79,6 +79,9 @@ public static class AdminEndpoints
         api.MapPost(AuthorizationServerPaths.AdminUserAnonymise, PostAnonymiseAsync)
             .AllowAnonymous().WithName("boltway-admin-user-anonymise");
 
+        api.MapGet(AuthorizationServerPaths.AdminServiceAccounts, ListServiceAccountsAsync)
+            .AllowAnonymous().WithName("boltway-admin-service-account-list");
+
         api.MapGet(AuthorizationServerPaths.AdminUserServiceAccount, GetServiceAccountAsync)
             .AllowAnonymous().WithName("AdminGetServiceAccount");
 
@@ -661,6 +664,39 @@ public static class AdminEndpoints
     // ─────────────────────────────────────────────────────────────────────────
     // Roles
     // ─────────────────────────────────────────────────────────────────────────
+    // E-52  GET /admin/service-accounts
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /// <summary>The service accounts among one page of accounts.</summary>
+    /// <remarks>
+    /// <b>Paged by the accounts it walks, not by the service accounts it finds</b>, because the walk is
+    /// what costs: <c>?limit=</c> is how many accounts to read, and the answer says how many it read and
+    /// where to resume. An empty list with a cursor means none among those accounts. The admin UI used
+    /// to make this walk itself, one request per account; it is now one request per page.
+    /// </remarks>
+    private static async Task<IResult> ListServiceAccountsAsync(HttpContext http, CancellationToken cancellationToken)
+    {
+        if (Refuse(http, AdminScopes.Read, out _) is { } refusal)
+        {
+            return refusal;
+        }
+
+        var limit = int.TryParse(http.Request.Query["limit"], out var requested)
+            ? Math.Clamp(requested, 1, 200)
+            : 100;
+
+        var after = http.Request.Query["after"].ToString();
+
+        var page = await Administration(http).ListServiceAccountsAsync(
+            Realm(http),
+            string.IsNullOrEmpty(after) ? null : SubjectId.FromStorage(after),
+            limit,
+            cancellationToken);
+
+        return Results.Json(ServiceAccountPageView.Of(page));
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
 
     /// <summary>Every role this realm defines.</summary>
     /// <remarks>
@@ -1240,3 +1276,63 @@ public sealed record UserPageView(
 public sealed record ProblemView(
     [property: JsonPropertyName("error")] string Error,
     [property: JsonPropertyName("error_description")] string Description);
+
+/// <summary>One service account, and the account it acts as.</summary>
+/// <param name="Handle">The owning account's handle.</param>
+/// <param name="Subject">The owning account's subject.</param>
+/// <param name="Roles">The owning account's roles, which are the ceiling on what its tokens may do.</param>
+/// <param name="ClientId">The service account's client identifier.</param>
+/// <param name="Scopes">What its tokens may carry.</param>
+/// <param name="Enabled">Whether it can obtain a token at all.</param>
+public sealed record ServiceAccountEntryView(
+    [property: JsonPropertyName("handle")] string Handle,
+    [property: JsonPropertyName("subject")] string Subject,
+    [property: JsonPropertyName("role")] IReadOnlyList<string> Roles,
+    [property: JsonPropertyName("client_id")] string ClientId,
+    [property: JsonPropertyName("scopes")] IReadOnlyList<string> Scopes,
+    [property: JsonPropertyName("enabled")] bool Enabled)
+{
+    /// <summary>Describe one listing.</summary>
+    /// <param name="listing">The account and its service account.</param>
+    /// <returns>The view. It has no field a secret could go in.</returns>
+    public static ServiceAccountEntryView Of(ServiceAccountListing listing)
+    {
+        ArgumentNullException.ThrowIfNull(listing);
+
+        var client = AdminServiceAccountView.Of(listing.Client);
+
+        return new ServiceAccountEntryView(
+            listing.Owner.Username,
+            listing.Owner.Subject.Value,
+            listing.Owner.Roles,
+            client.ClientId,
+            client.Scopes,
+            client.Enabled);
+    }
+}
+
+/// <summary>The service accounts found among one page of walked accounts. E-52.</summary>
+/// <param name="ServiceAccounts">What was found, in account order.</param>
+/// <param name="AccountsScanned">How many accounts this call walked.</param>
+/// <param name="NextAfter">
+/// Where to resume, or <see langword="null"/> when the walk reached the last account. Written as null
+/// rather than omitted by every serializer, for the reason <see cref="UserPageView"/> gives.
+/// </param>
+public sealed record ServiceAccountPageView(
+    [property: JsonPropertyName("service_accounts")] IReadOnlyList<ServiceAccountEntryView> ServiceAccounts,
+    [property: JsonPropertyName("accounts_scanned")] int AccountsScanned,
+    [property: JsonPropertyName("next_after"), JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? NextAfter)
+{
+    /// <summary>Describe one page of the walk.</summary>
+    /// <param name="page">What <see cref="UserAdministration.ListServiceAccountsAsync"/> returned.</param>
+    /// <returns>The view.</returns>
+    public static ServiceAccountPageView Of(ServiceAccountPage page)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+
+        return new ServiceAccountPageView(
+            [.. page.ServiceAccounts.Select(ServiceAccountEntryView.Of)],
+            page.AccountsScanned,
+            page.NextAfter?.Value);
+    }
+}

@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json.Serialization;
 using Boltway.AuthorizationServer.Abstractions.Administration;
-using Boltway.AuthorizationServer.Abstractions.Clients;
 using Boltway.AuthorizationServer.Abstractions.Users;
 using Boltway.AuthorizationServer.Administration;
 using Boltway.AuthorizationServer.Configuration;
@@ -164,14 +163,13 @@ public sealed class AdministrationTools(ConnectorCaller caller, IServiceProvider
     /// <remarks>
     /// <para>
     /// <b>It walks accounts, and says how many.</b> No store can list clients by owner across the
-    /// directory, so this reads one page of accounts and asks each for the service account it holds -
-    /// the same walk the admin UI's page does over HTTP, done here in one call per page instead of one
-    /// per account. A page of accounts with no service account among them comes back empty with a
-    /// cursor, which is "none in these", not "none".
+    /// directory, so <see cref="UserAdministration.ListServiceAccountsAsync"/> reads one page of
+    /// accounts and asks each for the service account it holds. A page of accounts with no service
+    /// account among them comes back empty with a cursor, which is "none in these", not "none".
     /// </para>
     /// <para>
-    /// A listing query on the client store would make this one read. That is a change to every
-    /// storage package and has not been made.
+    /// The same call answers <c>GET /admin/service-accounts</c> (E-52), so the two surfaces cannot
+    /// disagree about what a service account looks like.
     /// </para>
     /// </remarks>
     [McpServerTool(Name = ServiceAccountList, ReadOnly = true, UseStructuredContent = true)]
@@ -187,25 +185,15 @@ public sealed class AdministrationTools(ConnectorCaller caller, IServiceProvider
     {
         AdministrationToolScopes.Demand(caller.Principal, ServiceAccountList);
 
-        var size = Math.Clamp(limit ?? 100, 1, 200);
-
-        var page = await Users.ListAsync(
+        // The walk lives in UserAdministration, so this and GET /admin/service-accounts (E-52) are one
+        // implementation with two callers.
+        var page = await Administration.ListServiceAccountsAsync(
             Realm,
             string.IsNullOrEmpty(after) ? null : SubjectId.FromStorage(after),
-            size,
+            limit ?? 100,
             cancellationToken).ConfigureAwait(false);
 
-        var found = new List<ServiceAccountEntryView>();
-
-        foreach (var account in page)
-        {
-            if (await Clients.FindByOwnerAsync(account.Subject, cancellationToken).ConfigureAwait(false) is { } client)
-            {
-                found.Add(ServiceAccountEntryView.Of(account, client));
-            }
-        }
-
-        return new ServiceAccountPageView(found, page.Count, page.Count == size ? page[^1].Subject.Value : null);
+        return ServiceAccountPageView.Of(page);
     }
 
     /// <summary>Read the administrative audit trail, newest first.</summary>
@@ -255,8 +243,6 @@ public sealed class AdministrationTools(ConnectorCaller caller, IServiceProvider
 
     private IRoleStore Roles => services.GetRequiredService<IRoleStore>();
 
-    private IClientStore Clients => services.GetRequiredService<IClientStore>();
-
     private UserAdministration Administration => services.GetRequiredService<UserAdministration>();
 
     private RealmId Realm => services.GetRequiredService<AuthorizationServerOptions>().Realm;
@@ -278,41 +264,3 @@ public sealed record RoleListView(
 /// <param name="Entries">Newest first.</param>
 public sealed record AuditPageView(
     [property: JsonPropertyName("entries")] IReadOnlyList<AuditEntryView> Entries);
-
-/// <summary>One service account, and the account it acts as.</summary>
-/// <param name="Handle">The owning account's handle.</param>
-/// <param name="Subject">The owning account's subject.</param>
-/// <param name="ClientId">The service account's client identifier.</param>
-/// <param name="Scopes">What its tokens may carry.</param>
-/// <param name="Enabled">Whether it can obtain a token at all.</param>
-public sealed record ServiceAccountEntryView(
-    [property: JsonPropertyName("handle")] string Handle,
-    [property: JsonPropertyName("subject")] string Subject,
-    [property: JsonPropertyName("client_id")] string ClientId,
-    [property: JsonPropertyName("scopes")] IReadOnlyList<string> Scopes,
-    [property: JsonPropertyName("enabled")] bool Enabled)
-{
-    /// <summary>Describe <paramref name="client"/> as owned by <paramref name="account"/>.</summary>
-    /// <param name="account">The owner.</param>
-    /// <param name="client">The service account's client record.</param>
-    /// <returns>The view.</returns>
-    public static ServiceAccountEntryView Of(UserAccount account, ClientRecord client)
-    {
-        ArgumentNullException.ThrowIfNull(account);
-
-        var view = AdminServiceAccountView.Of(client);
-        return new ServiceAccountEntryView(account.Username, account.Subject.Value, view.ClientId, view.Scopes, view.Enabled);
-    }
-}
-
-/// <summary>The service accounts found among one page of walked accounts.</summary>
-/// <param name="ServiceAccounts">What was found.</param>
-/// <param name="AccountsScanned">How many accounts this call walked.</param>
-/// <param name="NextAfter">
-/// Where to resume, or null when the walk reached the end. Written as null rather than omitted, because
-/// the MCP serializer drops nulls and a missing cursor would leave "is there more" unanswered.
-/// </param>
-public sealed record ServiceAccountPageView(
-    [property: JsonPropertyName("service_accounts")] IReadOnlyList<ServiceAccountEntryView> ServiceAccounts,
-    [property: JsonPropertyName("accounts_scanned")] int AccountsScanned,
-    [property: JsonPropertyName("next_after"), JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? NextAfter);

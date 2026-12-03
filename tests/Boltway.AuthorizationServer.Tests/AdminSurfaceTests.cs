@@ -83,6 +83,9 @@ public sealed class AdminSurfaceTests
                 services.AddSingleton<IPasswordHasher>(new Argon2idPasswordHasher());
                 services.AddSingleton<ISubjectIdFactory>(new UlidSubjectIdFactory(TimeProvider.System));
                 services.AddSingleton<IAdminAuditStore>(audit);
+
+                // Service accounts are clients, so listing them needs somewhere for clients to live.
+                services.AddSingleton<Boltway.AuthorizationServer.Abstractions.Clients.IClientStore>(new InMemoryClientStore());
             };
 
             seed.ConfigureOptions = o =>
@@ -1176,5 +1179,115 @@ public sealed class AdminSurfaceTests
             new Uri("/admin/users", UriKind.Relative), new { handle = Handle });
 
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+    }
+
+    // ───────────────────────────────────────────────────── E-52 service accounts
+
+    /// <summary>Three accounts, two of which hold a service account, made through the API itself.</summary>
+    private static async Task SeedServiceAccountsAsync(FlowFixture fixture)
+    {
+        SignedInAs("Bearer", AdminScopes.Write);
+
+        foreach (var (handle, withService) in new[] { ("svc-one", true), ("plain", false), ("svc-two", true) })
+        {
+            var created = await fixture.Client.PostAsJsonAsync(
+                new Uri("/admin/users", UriKind.Relative), new { handle, role = "operator" });
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+            if (withService)
+            {
+                var service = await fixture.Client.PostAsJsonAsync(
+                    new Uri($"/admin/users/{handle}/service-account", UriKind.Relative),
+                    new { scopes = new[] { AdminScopes.Read } });
+                Assert.True(service.IsSuccessStatusCode, await service.Content.ReadAsStringAsync());
+            }
+        }
+    }
+
+    /// <summary>
+    /// One call answers which accounts hold a service account, among the accounts it walked, and
+    /// never what any of their secrets are.
+    /// </summary>
+    [Fact]
+    public async Task The_service_accounts_are_listed_with_their_owners_and_never_their_secrets()
+    {
+        await using var fixture = await StartAsync();
+        await SeedServiceAccountsAsync(fixture);
+
+        SignedInAs("Bearer", AdminScopes.Read);
+
+        var response = await fixture.Client.GetAsync(new Uri("/admin/service-accounts", UriKind.Relative));
+        var raw = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.DoesNotContain("bw_cs_", raw, StringComparison.Ordinal);
+
+        var page = JsonDocument.Parse(raw).RootElement;
+        var found = page.GetProperty("service_accounts").EnumerateArray().ToList();
+
+        Assert.Equal(["svc-one", "svc-two"], found.Select(f => f.GetProperty("handle").GetString()));
+        Assert.All(found, f =>
+        {
+            Assert.Equal("svc-" + f.GetProperty("handle").GetString(), f.GetProperty("client_id").GetString());
+            Assert.Equal(["operator"], f.GetProperty("role").EnumerateArray().Select(r => r.GetString()));
+            Assert.True(f.GetProperty("enabled").GetBoolean());
+        });
+
+        // Every account walked, so this is the end of the directory rather than of a page.
+        Assert.Equal(3, page.GetProperty("accounts_scanned").GetInt32());
+        Assert.Equal(JsonValueKind.Null, page.GetProperty("next_after").ValueKind);
+    }
+
+    /// <summary>
+    /// A short walk says where it stopped, and following the cursor reaches every one - an empty page
+    /// with a cursor is "none among these", not "none".
+    /// </summary>
+    [Fact]
+    public async Task The_service_account_walk_pages_by_cursor_and_says_where_it_stopped()
+    {
+        await using var fixture = await StartAsync();
+        await SeedServiceAccountsAsync(fixture);
+
+        SignedInAs("Bearer", AdminScopes.Read);
+
+        var handles = new List<string>();
+        string? after = null;
+        var calls = 0;
+        var walked = 0;
+
+        do
+        {
+            var url = "/admin/service-accounts?limit=1" + (after is null ? "" : "&after=" + Uri.EscapeDataString(after));
+            var page = JsonDocument.Parse(
+                await fixture.Client.GetStringAsync(new Uri(url, UriKind.Relative))).RootElement;
+
+            // At most one per call. The last call may walk none: a full page always carries a cursor
+            // (E-25's rule), so the walk learns it has reached the end one call after the last account.
+            var scanned = page.GetProperty("accounts_scanned").GetInt32();
+            Assert.InRange(scanned, 0, 1);
+            walked += scanned;
+            handles.AddRange(page.GetProperty("service_accounts").EnumerateArray()
+                .Select(f => f.GetProperty("handle").GetString()!));
+
+            after = page.GetProperty("next_after").GetString();
+            calls++;
+        }
+        while (after is not null && calls < 10);
+
+        Assert.Equal(["svc-one", "svc-two"], handles);
+        Assert.Equal(3, walked);
+    }
+
+    /// <summary>The listing is a read of the directory and needs the directory's read scope.</summary>
+    [Fact]
+    public async Task The_service_account_listing_needs_the_read_scope()
+    {
+        await using var fixture = await StartAsync();
+
+        SignedInAs("Bearer", AdminScopes.RolesRead);
+
+        var response = await fixture.Client.GetAsync(new Uri("/admin/service-accounts", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 }

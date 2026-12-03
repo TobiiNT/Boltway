@@ -30,6 +30,13 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
   page of accounts, the audit trail - on the admin API's own resource and scopes, so `ADMIN_ROLES`
   decides who may use them. Never a secret or a hash in an answer. `E-51`. The project is
   `IsPackable=false`: it ships in the image and not to NuGet until that is decided.
+- **`GET /admin/service-accounts`** (E-52): the service accounts among one page of accounts, with the
+  owner's roles, `accounts_scanned` and a cursor, from `UserAdministration.ListServiceAccountsAsync`,
+  which the MCP tool calls too. The admin UI's `/service-accounts` page reads it, one request per page
+  of a hundred accounts instead of one per account. That page's old walk read the account listing's
+  cursor as `next` while the server writes `next_after`, so it never got past the first fifty
+  accounts and never said the list was short; the new walk reads `next_after`. The same misread
+  remains on the account list's pager and the roles page.
 - **A tool policy can say why it refused.** `IConnectorToolPolicy.Refusal` (`Boltway.Mcp`), a
   default member, so existing policies compile and keep their message. A policy gating on scopes
   returns an `InsufficientScopeException` from it, and the caller learns which scope to re-authorize

@@ -161,6 +161,18 @@ public sealed record RoleChangeResult(
 public sealed record RolesChangeResult(
     AdministrationStatus Status, SubjectId Subject = default, IReadOnlyList<string>? Roles = null);
 
+
+/// <summary>A service account and the account it acts as.</summary>
+/// <param name="Owner">The account.</param>
+/// <param name="Client">Its service account's client record. It holds no secret: the store keeps a hash.</param>
+public sealed record ServiceAccountListing(UserAccount Owner, ClientRecord Client);
+
+/// <summary>The service accounts found among one page of walked accounts.</summary>
+/// <param name="ServiceAccounts">What was found, in account order.</param>
+/// <param name="AccountsScanned">How many accounts this call walked.</param>
+/// <param name="NextAfter">Where to resume, or null when the walk reached the last account.</param>
+public sealed record ServiceAccountPage(
+    IReadOnlyList<ServiceAccountListing> ServiceAccounts, int AccountsScanned, SubjectId? NextAfter);
 /// <summary>The outcome of creating a service account.</summary>
 /// <param name="Status">Whether it happened.</param>
 /// <param name="ClientId">What the client presents as, when one was created.</param>
@@ -1463,6 +1475,47 @@ public sealed class UserAdministration(
             .ConfigureAwait(false);
 
         return new ServiceAccountResult(AdministrationStatus.Ok, client.ClientId.Value);
+    }
+
+    /// <summary>The service accounts among one page of accounts, oldest account first.</summary>
+    /// <param name="realm">Which directory.</param>
+    /// <param name="after">The last subject of the previous page, or null for the first.</param>
+    /// <param name="limit">How many accounts to walk, clamped to 1 to 200.</param>
+    /// <param name="cancellationToken">Cancels the reads.</param>
+    /// <returns>What was found, how many accounts were walked, and where to resume.</returns>
+    /// <remarks>
+    /// <para>
+    /// <b>It walks accounts, and says how many.</b> No <see cref="IClientStore"/> can list clients by
+    /// owner across a directory, so this reads one keyset page of accounts and asks the client store
+    /// for each one's service account. An empty result with a cursor is "none among these", not
+    /// "none" - which is why the count and the cursor are part of the answer rather than left out.
+    /// </para>
+    /// <para>
+    /// One implementation for every caller (<c>S-53</c>): the HTTP listing and the MCP tool both call
+    /// this. Before it existed the admin UI did the same walk over HTTP, one request per account. A
+    /// listing query on the client store would make it one read; that is a change to every storage
+    /// package and has not been made.
+    /// </para>
+    /// </remarks>
+    public async Task<ServiceAccountPage> ListServiceAccountsAsync(
+        RealmId realm, SubjectId? after, int limit, CancellationToken cancellationToken)
+    {
+        var size = Math.Clamp(limit, 1, 200);
+
+        var accounts = await users.ListAsync(realm, after, size, cancellationToken).ConfigureAwait(false);
+
+        var found = new List<ServiceAccountListing>();
+
+        foreach (var account in accounts)
+        {
+            if (await Clients.FindByOwnerAsync(account.Subject, cancellationToken).ConfigureAwait(false) is { } client)
+            {
+                found.Add(new ServiceAccountListing(account, client));
+            }
+        }
+
+        // The same cursor rule as the account listing: a full page might have a successor.
+        return new ServiceAccountPage(found, accounts.Count, accounts.Count == size ? accounts[^1].Subject : null);
     }
 
     /// <summary>The service account acting as this handle, and the account itself.</summary>
