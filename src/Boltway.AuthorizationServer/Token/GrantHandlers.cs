@@ -197,6 +197,18 @@ public sealed class AuthorizationCodeGrant(
             return resourceError;
         }
 
+        // What the token would say about the subject's groups, asked before redemption rather than
+        // inside the mint: refused after it, the code is spent and the client must send the person
+        // through /authorize again even once an administrator has fixed the membership. Last of the
+        // checks, because only a caller that passed every one above holds this code legitimately
+        // and may learn why it was refused. X-44.
+        var groups = await _issuer.GroupsAsync(grant.Subject, cancellationToken);
+
+        if (groups.Refusal is { } tooManyGroups)
+        {
+            return new GrantOutcome.Failed(tooManyGroups);
+        }
+
         // ───────── everything has passed; only now is redemption safe ─────────
 
         var redemption = await _codes.RedeemAsync(record.CodeHash, now, RetryWindow, cancellationToken);
@@ -240,7 +252,7 @@ public sealed class AuthorizationCodeGrant(
         }
 
         var tokens = await _issuer.IssueForCodeAsync(
-            grant, client, resolved.Resource!, record.Scope, record.Nonce, grant.AuthTime, cancellationToken);
+            grant, client, resolved.Resource!, record.Scope, record.Nonce, grant.AuthTime, groups, cancellationToken);
 
         return new GrantOutcome.Issued(tokens);
     }
@@ -502,6 +514,16 @@ public sealed class RefreshTokenGrant(
             return resourceError;
         }
 
+        // Before the rotation, for the reason the authorization-code path gives: refused after it,
+        // the client's refresh token is consumed and a successor it never received is all that is
+        // left. Refused here, the same refresh token works again once the membership is fixed. X-44.
+        var groups = await _issuer.GroupsAsync(grant.Subject, cancellationToken);
+
+        if (groups.Refusal is { } tooManyGroups)
+        {
+            return new GrantOutcome.Failed(tooManyGroups);
+        }
+
         var now = _time.GetUtcNow();
 
         // Derived from the family and the generation rather than generated, so that a second racer
@@ -540,7 +562,7 @@ public sealed class RefreshTokenGrant(
                 // max_age or step-up authentication.
                 return new GrantOutcome.Issued(
                     await _issuer.IssueForRefreshAsync(
-                        grant, client, resolved.Resource!, scope, grant.AuthTime, successor, cancellationToken));
+                        grant, client, resolved.Resource!, scope, grant.AuthTime, successor, groups, cancellationToken));
 
             case RefreshRedemption.ReplayedWithinGrace grace:
             {
@@ -611,7 +633,7 @@ public sealed class RefreshTokenGrant(
 
                 return new GrantOutcome.Issued(
                     await _issuer.IssueForRefreshAsync(
-                        grant, client, resolved.Resource!, scope, grant.AuthTime, replayed, cancellationToken));
+                        grant, client, resolved.Resource!, scope, grant.AuthTime, replayed, groups, cancellationToken));
             }
 
             case RefreshRedemption.ReuseDetected reuse:

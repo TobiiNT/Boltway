@@ -469,6 +469,62 @@ namespace Boltway.Storage.PostgreSql.Migrations
                     b.ToTable("grants", (string)null);
                 });
 
+            modelBuilder.Entity("Boltway.Storage.EntityFrameworkCore.Entities.GroupMemberRow", b =>
+                {
+                    b.Property<string>("Realm")
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasDefaultValue("default")
+                        .HasColumnName("realm");
+
+                    b.Property<string>("GroupName")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("group_name");
+
+                    b.Property<int>("MemberKind")
+                        .HasColumnType("integer")
+                        .HasColumnName("member_kind");
+
+                    b.Property<string>("MemberId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("member_id");
+
+                    b.HasKey("Realm", "GroupName", "MemberKind", "MemberId");
+
+                    b.HasIndex("Realm", "MemberKind", "MemberId")
+                        .HasDatabaseName("ix_group_members_member");
+
+                    b.ToTable("group_members", (string)null);
+                });
+
+            modelBuilder.Entity("Boltway.Storage.EntityFrameworkCore.Entities.GroupRow", b =>
+                {
+                    b.Property<string>("Realm")
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasDefaultValue("default")
+                        .HasColumnName("realm");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("display_name");
+
+                    b.HasKey("Realm", "Name");
+
+                    b.ToTable("groups", (string)null);
+                });
+
             modelBuilder.Entity("Boltway.Storage.EntityFrameworkCore.Entities.RefreshTokenFamilyRow", b =>
                 {
                     b.Property<string>("FamilyId")
@@ -708,6 +764,15 @@ namespace Boltway.Storage.PostgreSql.Migrations
                     b.HasOne("Boltway.Storage.EntityFrameworkCore.Entities.UserRow", null)
                         .WithMany()
                         .HasForeignKey("Subject")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Boltway.Storage.EntityFrameworkCore.Entities.GroupMemberRow", b =>
+                {
+                    b.HasOne("Boltway.Storage.EntityFrameworkCore.Entities.GroupRow", null)
+                        .WithMany()
+                        .HasForeignKey("Realm", "GroupName")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

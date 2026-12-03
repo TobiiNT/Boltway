@@ -47,6 +47,7 @@ public static class EntityFrameworkStorageServiceCollectionExtensions
         services.TryAddSingleton<IConsentStore, EfConsentStore>();
         services.TryAddSingleton<IUserStore, EfUserStore>();
         services.TryAddSingleton<IRoleStore, EfRoleStore>();
+        services.TryAddSingleton<IGroupStore, EfGroupStore>();
         services.TryAddSingleton<AuthorizationServer.Abstractions.Administration.IAdminAuditStore, EfAdminAuditStore>();
         services.TryAddSingleton<AuthorizationServer.Abstractions.Administration.IAdminProposalStore, EfAdminProposalStore>();
         services.TryAddSingleton<IUserTokenStore, EfUserTokenStore>();

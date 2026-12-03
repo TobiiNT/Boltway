@@ -129,3 +129,15 @@ public sealed class SqliteAdminProposalStoreTests : AdminProposalStoreContract, 
     /// <inheritdoc />
     public void Dispose() => _databases.Dispose();
 }
+
+/// <summary>The group contract, against SQLite.</summary>
+public sealed class SqliteGroupStoreTests : GroupStoreContract, IDisposable
+{
+    private readonly SqliteDatabases _databases = new();
+
+    /// <inheritdoc />
+    protected override IGroupStore NewGroupStore() => _databases.New().GetRequiredService<IGroupStore>();
+
+    /// <inheritdoc />
+    public void Dispose() => _databases.Dispose();
+}

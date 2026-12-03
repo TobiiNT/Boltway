@@ -612,6 +612,15 @@ public sealed class AuthorizationServerOptions
     /// </remarks>
     public FederatedClientCredentialsOptions FederatedClientCredentials { get; } = new();
 
+    /// <summary>
+    /// The groups claim, off by default. See <see cref="GroupsClaimOptions"/>.
+    /// </summary>
+    /// <remarks>
+    /// Nested here for the reason <see cref="ExternalLogin"/> is: one place a deployment is
+    /// configured, and one validation run that reports every problem at once.
+    /// </remarks>
+    public GroupsClaimOptions GroupsClaim { get; } = new();
+
     /// <summary>Whether <see cref="Freeze"/> has run.</summary>
     public bool IsFrozen { get; private set; }
 
@@ -685,6 +694,11 @@ public sealed class AuthorizationServerOptions
         if (!FederatedClientCredentials.TryValidate(Issuer, GrantTypesSupported, out var federated))
         {
             found.AddRange(federated);
+        }
+
+        if (!GroupsClaim.TryValidate(out var groups))
+        {
+            found.AddRange(groups);
         }
 
         errors = found;

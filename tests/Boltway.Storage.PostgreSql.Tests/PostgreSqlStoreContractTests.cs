@@ -99,3 +99,15 @@ public sealed class PostgreSqlAdminProposalStoreTests(PostgresDatabase database)
     protected override AuthorizationServer.Abstractions.Administration.IAdminProposalStore NewProposalStore() =>
         database.New().GetRequiredService<AuthorizationServer.Abstractions.Administration.IAdminProposalStore>();
 }
+
+/// <summary>The group contract, against a live PostgreSQL server.</summary>
+/// <remarks>
+/// The concurrent-cycle test is the one this derivation exists for: PostgreSQL admits concurrent
+/// writers, so the write transaction is the only thing between two additions that close a loop.
+/// </remarks>
+public sealed class PostgreSqlGroupStoreTests(PostgresDatabase database)
+    : GroupStoreContract, IClassFixture<PostgresDatabase>
+{
+    /// <inheritdoc />
+    protected override IGroupStore NewGroupStore() => database.New().GetRequiredService<IGroupStore>();
+}

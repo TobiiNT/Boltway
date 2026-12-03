@@ -492,6 +492,53 @@ internal sealed class UserRoleRow
     public UserRow? User { get; set; }
 }
 
+/// <summary>A group a deployment defined.</summary>
+/// <remarks>
+/// Realm-scoped and keyed by its name for the reasons <see cref="RoleRow"/> is: the name is a key a
+/// person chose, it is what a token carries, and every consumer compares it ordinally, so it has no
+/// normalized twin.
+/// </remarks>
+internal sealed class GroupRow
+{
+    /// <summary>Which directory defines it. Half of the primary key.</summary>
+    public required string Realm { get; set; }
+
+    /// <summary>What a token carries. The other half, matched ordinally, never changed.</summary>
+    public required string Name { get; set; }
+
+    /// <summary>What a person reads. The only editable column.</summary>
+    public required string DisplayName { get; set; }
+}
+
+/// <summary>One direct member of a group: an account or another group.</summary>
+/// <remarks>
+/// <para>
+/// <b>One table for both kinds, discriminated by <see cref="MemberKind"/>.</b> Two tables would make
+/// "every direct member of this group" a union and the flattening walk two queries per level; one
+/// table with the kind in the key keeps both a single indexed read.
+/// </para>
+/// <para>
+/// <b>No foreign key from an account member to <c>users</c></b>, for the reason
+/// <c>ClientRow.Owner</c> has none: <c>IUserStore</c> is a seam a deployment can implement against a
+/// directory this database does not hold. A group member is a group in this table, and is checked
+/// inside the write that adds it.
+/// </para>
+/// </remarks>
+internal sealed class GroupMemberRow
+{
+    /// <summary>The realm of the group and of a member group alike.</summary>
+    public required string Realm { get; set; }
+
+    /// <summary>The group this row is a member of.</summary>
+    public required string GroupName { get; set; }
+
+    /// <summary>What kind of member: 1 an account, 2 a group, as <c>GroupMemberKind</c> numbers them.</summary>
+    public required int MemberKind { get; set; }
+
+    /// <summary>The account's subject, or the member group's name.</summary>
+    public required string MemberId { get; set; }
+}
+
 /// <summary>
 /// A client this deployment created, rather than one it was configured with or one that named
 /// itself.
