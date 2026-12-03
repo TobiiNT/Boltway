@@ -107,6 +107,27 @@ public static class AdminEndpoints
         api.MapDelete(AuthorizationServerPaths.AdminRole, DeleteRoleAsync)
             .AllowAnonymous().WithName("boltway-admin-role-delete");
 
+        api.MapGet(AuthorizationServerPaths.AdminGroups, ListGroupsAsync)
+            .AllowAnonymous().WithName("boltway-admin-group-list");
+
+        api.MapPost(AuthorizationServerPaths.AdminGroups, PostGroupAsync)
+            .AllowAnonymous().WithName("boltway-admin-group-create");
+
+        api.MapPatch(AuthorizationServerPaths.AdminGroup, PatchGroupAsync)
+            .AllowAnonymous().WithName("boltway-admin-group-patch");
+
+        api.MapGet(AuthorizationServerPaths.AdminGroupMembers, ListGroupMembersAsync)
+            .AllowAnonymous().WithName("boltway-admin-group-member-list");
+
+        api.MapPost(AuthorizationServerPaths.AdminGroupMembers, PostGroupMemberAsync)
+            .AllowAnonymous().WithName("boltway-admin-group-member-add");
+
+        api.MapDelete(AuthorizationServerPaths.AdminGroupUserMember, DeleteGroupUserMemberAsync)
+            .AllowAnonymous().WithName("boltway-admin-group-member-remove-user");
+
+        api.MapDelete(AuthorizationServerPaths.AdminGroupGroupMember, DeleteGroupGroupMemberAsync)
+            .AllowAnonymous().WithName("boltway-admin-group-member-remove-group");
+
         api.MapGet(AuthorizationServerPaths.AdminAudit, GetAuditAsync)
             .AllowAnonymous().WithName("boltway-admin-audit");
 
@@ -1138,6 +1159,197 @@ public static class AdminEndpoints
             : NotFound();
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // E-56  Groups
+    // ─────────────────────────────────────────────────────────────────────────
+    //
+    // Behind users:read and users:write, not a narrow pair of their own. A group's members are
+    // accounts, so listing them reads the directory, and changing them changes what every member's
+    // next token says - the same weight as assigning a role, which users:write already carries.
+
+    /// <summary>Every group this realm defines.</summary>
+    private static async Task<IResult> ListGroupsAsync(HttpContext http, CancellationToken cancellationToken)
+    {
+        if (Refuse(http, AdminScopes.Read, out _) is { } refusal) return refusal;
+
+        var groups = await Administration(http).ListGroupsAsync(Realm(http), cancellationToken);
+
+        return Results.Json(new { groups = groups.Select(AdminGroupView.Of).ToList() });
+    }
+
+    /// <summary>Define a group.</summary>
+    private static async Task<IResult> PostGroupAsync(
+        HttpContext http, CreateGroupRequest? body, CancellationToken cancellationToken)
+    {
+        if (Refuse(http, AdminScopes.Write, out var actor) is { } refusal) return refusal;
+
+        if (body is null || string.IsNullOrWhiteSpace(body.Name))
+        {
+            return Problem(StatusCodes.Status400BadRequest, "invalid_request", "A group needs a `name`.");
+        }
+
+        try
+        {
+            var group = await Administration(http).CreateGroupAsync(
+                actor, Realm(http), body.Name, body.DisplayName, cancellationToken);
+
+            return Results.Json(AdminGroupView.Of(group), statusCode: StatusCodes.Status201Created);
+        }
+        catch (ArgumentException malformed)
+        {
+            // GroupDefinition's own rules: blank, too long, or a name carrying whitespace.
+            return Problem(StatusCodes.Status400BadRequest, "invalid_request", malformed.Message);
+        }
+        catch (InvalidOperationException taken)
+        {
+            // The store's message, which says groups are add-only and why.
+            return Problem(StatusCodes.Status409Conflict, "group_exists", taken.Message);
+        }
+    }
+
+    /// <summary>Reword a group. The name is not a field: it never changes.</summary>
+    private static async Task<IResult> PatchGroupAsync(
+        HttpContext http, string name, PatchGroupRequest? body, CancellationToken cancellationToken)
+    {
+        if (Refuse(http, AdminScopes.Write, out var actor) is { } refusal) return refusal;
+
+        if (body?.DisplayName is not { Length: > 0 } displayName)
+        {
+            // The same refusal the other patches make: a PATCH that changed nothing is almost always
+            // a client sending a field this server does not know, and 200 would say it landed.
+            return Problem(StatusCodes.Status400BadRequest, "invalid_request",
+                "No known field was present. Send display_name; a group's name never changes.");
+        }
+
+        var service = Administration(http);
+        var realm = Realm(http);
+
+        try
+        {
+            if (!await service.SetGroupDisplayNameAsync(actor, realm, name, displayName, cancellationToken))
+            {
+                return NoSuchGroup();
+            }
+        }
+        catch (ArgumentException malformed)
+        {
+            return Problem(StatusCodes.Status400BadRequest, "invalid_request", malformed.Message);
+        }
+
+        var group = await service.FindGroupAsync(realm, name, cancellationToken);
+
+        return group is null ? NoSuchGroup() : Results.Json(AdminGroupView.Of(group));
+    }
+
+    /// <summary>A group's direct members: accounts by handle, then groups by name.</summary>
+    private static async Task<IResult> ListGroupMembersAsync(
+        HttpContext http, string name, CancellationToken cancellationToken)
+    {
+        if (Refuse(http, AdminScopes.Read, out _) is { } refusal) return refusal;
+
+        var members = await Administration(http).ListGroupMembersAsync(Realm(http), name, cancellationToken);
+
+        return members is null
+            ? NoSuchGroup()
+            : Results.Json(new { members = members.Select(AdminGroupMemberView.Of).ToList() });
+    }
+
+    /// <summary>Add an account or a group to a group.</summary>
+    /// <remarks>
+    /// 200 with the outcome rather than 201, because adding a member that is already there is a
+    /// success that created nothing - and a retried request must converge rather than fail.
+    /// </remarks>
+    private static async Task<IResult> PostGroupMemberAsync(
+        HttpContext http, string name, AddGroupMemberRequest? body, CancellationToken cancellationToken)
+    {
+        if (Refuse(http, AdminScopes.Write, out var actor) is { } refusal) return refusal;
+
+        // One or the other, refused rather than ranked when both arrive - the rule PATCH
+        // /admin/users applies to `role` and `roles`, for the same reason.
+        if (body is null
+            || (body.User is { Length: > 0 }) == (body.Group is { Length: > 0 }))
+        {
+            return Problem(StatusCodes.Status400BadRequest, "invalid_request",
+                "Send `user` (an account's handle) or `group` (a group's name), not both and not neither.");
+        }
+
+        var (kind, reference) = body.User is { Length: > 0 } handle
+            ? (GroupMemberKind.User, handle)
+            : (GroupMemberKind.Group, body.Group!);
+
+        try
+        {
+            var result = await Administration(http).AddGroupMemberAsync(
+                actor, Realm(http), name, kind, reference, cancellationToken);
+
+            return MemberOutcome(result);
+        }
+        catch (ArgumentException malformed)
+        {
+            return Problem(StatusCodes.Status400BadRequest, "invalid_request", malformed.Message);
+        }
+    }
+
+    /// <summary>Remove an account from a group.</summary>
+    private static Task<IResult> DeleteGroupUserMemberAsync(
+        HttpContext http, string name, string handle, CancellationToken cancellationToken) =>
+        RemoveGroupMemberAsync(http, name, GroupMemberKind.User, handle, cancellationToken);
+
+    /// <summary>Remove a group from a group.</summary>
+    private static Task<IResult> DeleteGroupGroupMemberAsync(
+        HttpContext http, string name, string member, CancellationToken cancellationToken) =>
+        RemoveGroupMemberAsync(http, name, GroupMemberKind.Group, member, cancellationToken);
+
+    private static async Task<IResult> RemoveGroupMemberAsync(
+        HttpContext http, string name, GroupMemberKind kind, string reference, CancellationToken cancellationToken)
+    {
+        if (Refuse(http, AdminScopes.Write, out var actor) is { } refusal) return refusal;
+
+        try
+        {
+            var result = await Administration(http).RemoveGroupMemberAsync(
+                actor, Realm(http), name, kind, reference, cancellationToken);
+
+            return result.Status is GroupMemberChangeStatus.Removed ? Results.NoContent() : MemberOutcome(result);
+        }
+        catch (ArgumentException malformed)
+        {
+            return Problem(StatusCodes.Status400BadRequest, "invalid_request", malformed.Message);
+        }
+    }
+
+    /// <summary>A membership change, as a status and a body.</summary>
+    /// <remarks>
+    /// <b>Each absence is named as what is absent</b>, because three different things can be missing
+    /// from one request - the group in the path, the account named, the group named - and a bare 404
+    /// would leave the caller guessing which. A member group that does not exist answers
+    /// <c>no_such_group</c> like the path's: it is the same fact about the same table.
+    /// </remarks>
+    private static IResult MemberOutcome(GroupMemberChangeResult result) => result.Status switch
+    {
+        GroupMemberChangeStatus.Added => Results.Json(new { status = "added" }),
+        GroupMemberChangeStatus.AlreadyMember => Results.Json(new { status = "already_member" }),
+        GroupMemberChangeStatus.Removed => Results.Json(new { status = "removed" }),
+        GroupMemberChangeStatus.NotMember => Problem(StatusCodes.Status404NotFound, "not_member",
+            "That is not a direct member of this group. Nothing was changed."),
+        GroupMemberChangeStatus.NoSuchGroup => NoSuchGroup(),
+        GroupMemberChangeStatus.NoSuchMemberGroup => Problem(StatusCodes.Status404NotFound, "no_such_group",
+            "No group with the name given as the member."),
+        GroupMemberChangeStatus.NoSuchAccount => NotFound(),
+        GroupMemberChangeStatus.Cycle => Results.Json(
+            new GroupCycleView(
+                "group_cycle",
+                "Adding it would make a group contain itself: " + string.Join(" > ", result.Cycle)
+                + ". Nothing was changed; remove one of those memberships first.",
+                result.Cycle),
+            statusCode: StatusCodes.Status409Conflict),
+        _ => Problem(StatusCodes.Status500InternalServerError, "server_error",
+            "The change ended in a state this build does not know."),
+    };
+
+    private static IResult NoSuchGroup() =>
+        Problem(StatusCodes.Status404NotFound, "no_such_group", "No group with that name.");
+
     private static IUserStore Users(HttpContext http) =>
         http.RequestServices.GetRequiredService<IUserStore>();
 
@@ -1256,6 +1468,74 @@ public sealed record CreateRoleRequest(
     [property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("name")] string? Name = null,
     [property: JsonPropertyName("permissions")] IReadOnlyList<string>? Permissions = null);
+
+/// <summary>A group to define.</summary>
+/// <param name="Name">The name a token will carry. Matched ordinally and exactly, and never changed.</param>
+/// <param name="DisplayName">What to call it. Defaults to the name when absent.</param>
+public sealed record CreateGroupRequest(
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("display_name")] string? DisplayName = null);
+
+/// <summary>What a group patch may change: its display name, and nothing else.</summary>
+/// <param name="DisplayName">The new display name.</param>
+public sealed record PatchGroupRequest(
+    [property: JsonPropertyName("display_name")] string? DisplayName = null);
+
+/// <summary>A member to add: an account by handle, or a group by name. Exactly one.</summary>
+/// <param name="User">An account's handle. A service account is an account.</param>
+/// <param name="Group">A group's name.</param>
+public sealed record AddGroupMemberRequest(
+    [property: JsonPropertyName("user")] string? User = null,
+    [property: JsonPropertyName("group")] string? Group = null);
+
+/// <summary>A group, as the admin API returns it.</summary>
+/// <param name="Name">What a token carries.</param>
+/// <param name="DisplayName">What a person reads.</param>
+public sealed record AdminGroupView(
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("display_name")] string DisplayName)
+{
+    /// <summary>Project a group for the wire.</summary>
+    /// <param name="group">The group.</param>
+    public static AdminGroupView Of(GroupDefinition group)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+
+        return new AdminGroupView(group.Name, group.DisplayName);
+    }
+}
+
+/// <summary>One direct member of a group, as the admin API returns it.</summary>
+/// <param name="Kind"><c>user</c> or <c>group</c>.</param>
+/// <param name="Subject">An account's subject; null for a group.</param>
+/// <param name="Handle">An account's current handle; null for a group, or for an account the directory no longer holds.</param>
+/// <param name="Name">A group's name; null for an account.</param>
+public sealed record AdminGroupMemberView(
+    [property: JsonPropertyName("kind")] string Kind,
+    [property: JsonPropertyName("subject")] string? Subject,
+    [property: JsonPropertyName("handle")] string? Handle,
+    [property: JsonPropertyName("name")] string? Name)
+{
+    /// <summary>Project a member for the wire.</summary>
+    /// <param name="listing">The member, with its handle when it is an account.</param>
+    public static AdminGroupMemberView Of(GroupMemberListing listing)
+    {
+        ArgumentNullException.ThrowIfNull(listing);
+
+        return listing.Member.Kind is GroupMemberKind.Group
+            ? new AdminGroupMemberView("group", null, null, listing.Member.Id)
+            : new AdminGroupMemberView("user", listing.Member.Id, listing.Handle, null);
+    }
+}
+
+/// <summary>The refusal of a membership that would make a loop.</summary>
+/// <param name="Error"><c>group_cycle</c>.</param>
+/// <param name="Description">The sentence, naming the chain.</param>
+/// <param name="Cycle">The chain, from the group being added to back round to itself.</param>
+public sealed record GroupCycleView(
+    [property: JsonPropertyName("error")] string Error,
+    [property: JsonPropertyName("error_description")] string Description,
+    [property: JsonPropertyName("cycle")] IReadOnlyList<string> Cycle);
 
 /// <summary>What a role patch may change. Absent means unchanged.</summary>
 /// <param name="Name">The new name, or null to leave it alone.</param>

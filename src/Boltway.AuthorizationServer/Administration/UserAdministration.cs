@@ -162,6 +162,60 @@ public sealed record RolesChangeResult(
     AdministrationStatus Status, SubjectId Subject = default, IReadOnlyList<string>? Roles = null);
 
 
+/// <summary>How a change to a group's members ended, as the administrative surface reports it.</summary>
+public enum GroupMemberChangeStatus
+{
+    /// <summary>Not set. Never returned.</summary>
+    Unknown = 0,
+
+    /// <summary>The member was added.</summary>
+    Added,
+
+    /// <summary>The member was already there; nothing changed.</summary>
+    AlreadyMember,
+
+    /// <summary>The member was removed.</summary>
+    Removed,
+
+    /// <summary>The member was not there; nothing changed.</summary>
+    NotMember,
+
+    /// <summary>The realm defines no group by that name.</summary>
+    NoSuchGroup,
+
+    /// <summary>No account with that handle in the realm.</summary>
+    NoSuchAccount,
+
+    /// <summary>The member named is a group the realm does not define.</summary>
+    NoSuchMemberGroup,
+
+    /// <summary>
+    /// The member is a group that already contains this one; <see cref="GroupMemberChangeResult.Cycle"/>
+    /// names the chain.
+    /// </summary>
+    Cycle,
+}
+
+/// <summary>The outcome of adding or removing a group member.</summary>
+/// <param name="Status">How it ended.</param>
+public sealed record GroupMemberChangeResult(GroupMemberChangeStatus Status)
+{
+    /// <summary>
+    /// For <see cref="GroupMemberChangeStatus.Cycle"/>, the loop the addition would have made, from
+    /// the group being added to back round to itself; empty otherwise.
+    /// </summary>
+    public IReadOnlyList<string> Cycle { get; init; } = [];
+}
+
+/// <summary>One direct member of a group, with the handle a person reads for an account.</summary>
+/// <param name="Member">The member, as stored.</param>
+/// <param name="Handle">
+/// The account's current handle, or <see langword="null"/> for a group member, and for an account the
+/// directory no longer holds - which is a membership somebody should remove, and is shown rather than
+/// hidden so they can.
+/// </param>
+public sealed record GroupMemberListing(GroupMember Member, string? Handle);
+
 /// <summary>A service account and the account it acts as.</summary>
 /// <param name="Owner">The account.</param>
 /// <param name="Client">Its service account's client record. It holds no secret: the store keeps a hash.</param>
@@ -283,6 +337,10 @@ public sealed record AnonymisationResult(
 /// meaning: unregistered, creation assigns nothing it was not told to - see
 /// <see cref="AccountDefaults"/> for why there is no empty value of it.
 /// </param>
+/// <param name="groups">
+/// Where groups live, for the operations that define one or change its members. Optional like
+/// <paramref name="roles"/>, and with the same failure when one is needed and absent.
+/// </param>
 public sealed class UserAdministration(
     IUserStore users,
     IPasswordHasher hasher,
@@ -293,8 +351,42 @@ public sealed class UserAdministration(
     IUserTokenStore? tokens = null,
     IRoleStore? roles = null,
     IClientStore? clients = null,
-    AccountDefaults? accountDefaults = null)
+    AccountDefaults? accountDefaults = null,
+    IGroupStore? groups = null)
 {
+    /// <summary>
+    /// The constructor of 0.6.x, kept so a consumer compiled against it still links. It has no group
+    /// store, so every group operation names the missing registration.
+    /// </summary>
+    /// <param name="users">The directory.</param>
+    /// <param name="hasher">How a password becomes a stored credential.</param>
+    /// <param name="subjects">What mints a <c>sub</c> for a new account.</param>
+    /// <param name="audit">Where administrative actions are recorded.</param>
+    /// <param name="clock">What the audit entry is timestamped from.</param>
+    /// <param name="grants">The grants, for the operations that end somebody's sessions.</param>
+    /// <param name="tokens">The one-time links.</param>
+    /// <param name="roles">Where role definitions live.</param>
+    /// <param name="clients">Where service accounts live.</param>
+    /// <param name="accountDefaults">What a new account holds when its creator names no role.</param>
+    /// <remarks>
+    /// Every parameter required, unlike the primary constructor's, so a call naming fewer than all
+    /// ten binds to that one unambiguously.
+    /// </remarks>
+    public UserAdministration(
+        IUserStore users,
+        IPasswordHasher hasher,
+        ISubjectIdFactory? subjects,
+        IAdminAuditStore? audit,
+        TimeProvider? clock,
+        IGrantStore? grants,
+        IUserTokenStore? tokens,
+        IRoleStore? roles,
+        IClientStore? clients,
+        AccountDefaults? accountDefaults)
+        : this(users, hasher, subjects, audit, clock, grants, tokens, roles, clients, accountDefaults, groups: null)
+    {
+    }
+
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     /// <summary>
@@ -1200,6 +1292,249 @@ public sealed class UserAdministration(
             : new RolesChangeResult(AdministrationStatus.Gone);
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // Groups
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /// <summary>The groups a realm defines, ordered by name.</summary>
+    /// <remarks>Not audited, for the reason <see cref="ListRolesAsync"/> gives.</remarks>
+    public Task<IReadOnlyList<GroupDefinition>> ListGroupsAsync(
+        RealmId realm, CancellationToken cancellationToken) =>
+        Groups.ListAsync(realm, cancellationToken);
+
+    /// <summary>One group, or null.</summary>
+    public Task<GroupDefinition?> FindGroupAsync(
+        RealmId realm, string name, CancellationToken cancellationToken) =>
+        Groups.FindAsync(realm, name, cancellationToken);
+
+    /// <summary>Define a group. Throws when the realm already defines that name.</summary>
+    /// <param name="actor">Who is doing this.</param>
+    /// <param name="realm">The directory.</param>
+    /// <param name="name">The name a token will carry, which never changes.</param>
+    /// <param name="displayName">What to call it, defaulting to the name.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <exception cref="ArgumentException">The name or display name breaks <see cref="GroupDefinition"/>'s rules.</exception>
+    /// <exception cref="InvalidOperationException">The realm already defines that name.</exception>
+    public async Task<GroupDefinition> CreateGroupAsync(
+        Actor actor, RealmId realm, string name, string? displayName, CancellationToken cancellationToken)
+    {
+        // Built before anything is written or audited, so a malformed name is refused without a
+        // "group.create succeeded" line to explain away.
+        var group = new GroupDefinition(name, string.IsNullOrWhiteSpace(displayName) ? name : displayName)
+        {
+            Realm = realm.OrDefault,
+        };
+
+        await Groups.StoreAsync(group, cancellationToken).ConfigureAwait(false);
+
+        await RecordAsync(actor, "group.create", realm, null, name, AdminAuditOutcome.Succeeded,
+            "display_name=" + group.DisplayName, cancellationToken).ConfigureAwait(false);
+
+        return group;
+    }
+
+    /// <summary>Reword a group. False when the realm does not define it.</summary>
+    /// <param name="actor">Who is doing this.</param>
+    /// <param name="realm">The directory.</param>
+    /// <param name="name">The group's name.</param>
+    /// <param name="displayName">The new display name.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <exception cref="ArgumentException">The display name is blank or too long.</exception>
+    public async Task<bool> SetGroupDisplayNameAsync(
+        Actor actor, RealmId realm, string name, string displayName, CancellationToken cancellationToken)
+    {
+        var applied = await Groups.SetDisplayNameAsync(realm, name, displayName, cancellationToken)
+            .ConfigureAwait(false);
+
+        await RecordAsync(actor, "group.name", realm, null, name,
+            applied ? AdminAuditOutcome.Succeeded : AdminAuditOutcome.Refused,
+            applied ? "display_name=" + displayName : null, cancellationToken).ConfigureAwait(false);
+
+        return applied;
+    }
+
+    /// <summary>
+    /// The direct members of a group, each account with its current handle; or null when the realm
+    /// does not define it.
+    /// </summary>
+    /// <param name="realm">The directory.</param>
+    /// <param name="name">The group's name.</param>
+    /// <param name="cancellationToken">Cancels the reads.</param>
+    /// <remarks>
+    /// One account read per member account. This is the page an administrator opens for one group,
+    /// not a path any token takes, and resolving handles here is what keeps a subject out of the
+    /// sentence a person reads.
+    /// </remarks>
+    public async Task<IReadOnlyList<GroupMemberListing>?> ListGroupMembersAsync(
+        RealmId realm, string name, CancellationToken cancellationToken)
+    {
+        var members = await Groups.ListMembersAsync(realm, name, cancellationToken).ConfigureAwait(false);
+
+        if (members is null)
+        {
+            return null;
+        }
+
+        var listed = new List<GroupMemberListing>(members.Count);
+
+        foreach (var member in members)
+        {
+            var handle = member.Kind is GroupMemberKind.User
+                ? (await users.FindBySubjectAsync(SubjectId.FromStorage(member.Id), cancellationToken)
+                    .ConfigureAwait(false))?.Username
+                : null;
+
+            listed.Add(new GroupMemberListing(member, handle));
+        }
+
+        return listed;
+    }
+
+    /// <summary>Add an account or a group to a group.</summary>
+    /// <param name="actor">Who is doing this.</param>
+    /// <param name="realm">The directory.</param>
+    /// <param name="name">The group to add to.</param>
+    /// <param name="kind">Whether <paramref name="reference"/> names an account or a group.</param>
+    /// <param name="reference">An account's handle, or a group's name.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <remarks>
+    /// <para>
+    /// An account is named by its handle, which is what a person types, and stored by its subject,
+    /// which is what never changes; <see cref="GroupMember"/> says why. A service account is an
+    /// account, so this is also how a client that acts as one joins a group.
+    /// </para>
+    /// <para>
+    /// A refused addition is audited with its reason, the cycle's chain included: a log that holds
+    /// only successes cannot show somebody trying to build a loop.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentException">A group name breaks <see cref="GroupDefinition"/>'s rules.</exception>
+    public async Task<GroupMemberChangeResult> AddGroupMemberAsync(
+        Actor actor,
+        RealmId realm,
+        string name,
+        GroupMemberKind kind,
+        string reference,
+        CancellationToken cancellationToken)
+    {
+        var (member, subject) = await ResolveMemberAsync(realm, kind, reference, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (member is not { } resolved)
+        {
+            await RecordAsync(actor, "group.member.add", realm, null, name, AdminAuditOutcome.Refused,
+                MemberDetail(kind, reference) + " no_such_account", cancellationToken).ConfigureAwait(false);
+
+            return new GroupMemberChangeResult(GroupMemberChangeStatus.NoSuchAccount);
+        }
+
+        var outcome = await Groups.AddMemberAsync(realm, name, resolved, cancellationToken).ConfigureAwait(false);
+        var status = Map(outcome.Status);
+
+        await RecordAsync(actor, "group.member.add", realm, subject, name,
+            status is GroupMemberChangeStatus.Added or GroupMemberChangeStatus.AlreadyMember
+                ? AdminAuditOutcome.Succeeded
+                : AdminAuditOutcome.Refused,
+            MemberDetail(kind, reference) + " " + StatusDetail(status)
+                + (outcome.Cycle.Count > 0 ? " cycle=" + string.Join('>', outcome.Cycle) : string.Empty),
+            cancellationToken).ConfigureAwait(false);
+
+        return new GroupMemberChangeResult(status) { Cycle = outcome.Cycle };
+    }
+
+    /// <summary>Remove an account or a group from a group.</summary>
+    /// <param name="actor">Who is doing this.</param>
+    /// <param name="realm">The directory.</param>
+    /// <param name="name">The group to remove from.</param>
+    /// <param name="kind">Whether <paramref name="reference"/> names an account or a group.</param>
+    /// <param name="reference">An account's handle, or a group's name.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <remarks>
+    /// Takes effect at the member's next token. One already issued keeps the group until it
+    /// expires, unless the resource server checks revocation; <c>GroupsClaimOptions</c> says so too.
+    /// </remarks>
+    /// <exception cref="ArgumentException">A group name breaks <see cref="GroupDefinition"/>'s rules.</exception>
+    public async Task<GroupMemberChangeResult> RemoveGroupMemberAsync(
+        Actor actor,
+        RealmId realm,
+        string name,
+        GroupMemberKind kind,
+        string reference,
+        CancellationToken cancellationToken)
+    {
+        var (member, subject) = await ResolveMemberAsync(realm, kind, reference, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (member is not { } resolved)
+        {
+            await RecordAsync(actor, "group.member.remove", realm, null, name, AdminAuditOutcome.Refused,
+                MemberDetail(kind, reference) + " no_such_account", cancellationToken).ConfigureAwait(false);
+
+            return new GroupMemberChangeResult(GroupMemberChangeStatus.NoSuchAccount);
+        }
+
+        var outcome = await Groups.RemoveMemberAsync(realm, name, resolved, cancellationToken).ConfigureAwait(false);
+        var status = Map(outcome.Status);
+
+        await RecordAsync(actor, "group.member.remove", realm, subject, name,
+            status is GroupMemberChangeStatus.Removed or GroupMemberChangeStatus.NotMember
+                ? AdminAuditOutcome.Succeeded
+                : AdminAuditOutcome.Refused,
+            MemberDetail(kind, reference) + " " + StatusDetail(status), cancellationToken).ConfigureAwait(false);
+
+        return new GroupMemberChangeResult(status);
+    }
+
+    /// <summary>The stored member a handle or group name names, and the account's subject when it is one.</summary>
+    /// <returns>A null member when <paramref name="kind"/> is a user and no account has that handle.</returns>
+    private async Task<(GroupMember? Member, SubjectId? Subject)> ResolveMemberAsync(
+        RealmId realm, GroupMemberKind kind, string reference, CancellationToken cancellationToken)
+    {
+        switch (kind)
+        {
+            case GroupMemberKind.User:
+                var account = await users.FindByUsernameAsync(realm, reference, cancellationToken)
+                    .ConfigureAwait(false);
+
+                return account is null ? (null, null) : (GroupMember.User(account.Subject), account.Subject);
+
+            case GroupMemberKind.Group:
+                return (GroupMember.Group(reference), null);
+
+            default:
+                throw new ArgumentException($"`{kind}` is not a member kind.", nameof(kind));
+        }
+    }
+
+    private static GroupMemberChangeStatus Map(GroupMembershipStatus status) => status switch
+    {
+        GroupMembershipStatus.Added => GroupMemberChangeStatus.Added,
+        GroupMembershipStatus.AlreadyMember => GroupMemberChangeStatus.AlreadyMember,
+        GroupMembershipStatus.Removed => GroupMemberChangeStatus.Removed,
+        GroupMembershipStatus.NotMember => GroupMemberChangeStatus.NotMember,
+        GroupMembershipStatus.NoSuchGroup => GroupMemberChangeStatus.NoSuchGroup,
+        GroupMembershipStatus.NoSuchMemberGroup => GroupMemberChangeStatus.NoSuchMemberGroup,
+        GroupMembershipStatus.Cycle => GroupMemberChangeStatus.Cycle,
+        _ => throw new InvalidOperationException($"The group store answered `{status}`, which no store may."),
+    };
+
+    /// <summary>A member as one audit detail, in the words the admin API uses.</summary>
+    private static string MemberDetail(GroupMemberKind kind, string reference) =>
+        (kind is GroupMemberKind.Group ? "group=" : "user=") + reference;
+
+    private static string StatusDetail(GroupMemberChangeStatus status) => status switch
+    {
+        GroupMemberChangeStatus.Added => "added",
+        GroupMemberChangeStatus.AlreadyMember => "already_member",
+        GroupMemberChangeStatus.Removed => "removed",
+        GroupMemberChangeStatus.NotMember => "not_member",
+        GroupMemberChangeStatus.NoSuchGroup => "no_such_group",
+        GroupMemberChangeStatus.NoSuchAccount => "no_such_account",
+        GroupMemberChangeStatus.NoSuchMemberGroup => "no_such_member_group",
+        GroupMemberChangeStatus.Cycle => "cycle",
+        _ => "unknown",
+    };
+
     /// <summary>
     /// Give an account a service account: a client that acts as it, with its own secret.
     /// </summary>
@@ -1553,6 +1888,13 @@ public sealed class UserAdministration(
         roles ?? throw new InvalidOperationException(
             "No IRoleStore is registered, so this deployment cannot define or assign roles. "
             + "AddBoltwayInMemoryStorage and AddBoltwayEntityFrameworkStorage both register "
+            + "one; a custom storage package has to as well.");
+
+    /// <summary>The group store, or a failure naming what was not registered.</summary>
+    private IGroupStore Groups =>
+        groups ?? throw new InvalidOperationException(
+            "No IGroupStore is registered, so this deployment cannot define groups or change their "
+            + "members. AddBoltwayInMemoryStores and AddBoltwayEntityFrameworkStores both register "
             + "one; a custom storage package has to as well.");
 
     /// <summary>A kind as one audit detail, in the words the admin API uses.</summary>

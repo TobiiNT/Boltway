@@ -86,6 +86,15 @@ const string usage = """
                        set-role-permissions <id> [perm...]
                                                          replace what one stands for
                        delete-role <id>                  remove one, and every assignment of it
+                       groups                            list the groups this realm defines
+                       new-group <name> [display name]   define one; the name never changes
+                       set-group-name <name> <display name>
+                                                         reword one, which no token notices
+                       group-members <name>              list one's direct members
+                       add-group-member <name> user <handle>|group <name>
+                                                         add an account or a group to one
+                       remove-group-member <name> user <handle>|group <name>
+                                                         take one out again
                        service-account <handle> <scope...>
                                                          create or rotate one, printing the secret once
                        service-account-off <handle>      stop it obtaining tokens, keeping the secret
@@ -133,6 +142,7 @@ string[] subcommands =
     "new-key", "new-client-secret", "migrate", "doctor",
     "new-user", "set-role", "set-roles", "set-password",
     "roles", "new-role", "set-role-name", "set-role-permissions", "delete-role",
+    "groups", "new-group", "set-group-name", "group-members", "add-group-member", "remove-group-member",
     "service-account", "service-account-off", "service-account-on",
     "delete-service-account",
     "disable", "enable", "set-email", "revoke-sessions", "anonymise",
@@ -981,6 +991,23 @@ builder.Services.AddBoltwayAuthorizationServer(options =>
     // reach the browser at all. AuthorizationServerOptions.PersistentSessions carries the trade.
     options.PersistentSessions = Flag(config, "PERSISTENT_SESSIONS", @default: false);
 
+    // The groups claim, off unless asked for; GroupsClaimOptions says why off. The name and the limit
+    // are validated by the library with everything else, so a reserved name or a limit of zero is
+    // one line in the startup refusal rather than a token nobody can read.
+    options.GroupsClaim.Enabled = Flag(config, "GROUPS_CLAIM", @default: false);
+    options.GroupsClaim.IncludeInIdToken = Flag(config, "GROUPS_CLAIM_IN_ID_TOKEN", @default: false);
+
+    if (config["GROUPS_CLAIM_NAME"] is { Length: > 0 } groupsClaimName) options.GroupsClaim.ClaimName = groupsClaimName;
+
+    if (config["GROUPS_CLAIM_LIMIT"] is { Length: > 0 } groupsClaimLimit)
+    {
+        options.GroupsClaim.MaxGroups =
+            int.TryParse(groupsClaimLimit, NumberStyles.None, CultureInfo.InvariantCulture, out var limit)
+                ? limit
+                : throw new InvalidOperationException(
+                    $"GROUPS_CLAIM_LIMIT is `{groupsClaimLimit}`. It is a whole number of groups, 100 by default.");
+    }
+
     // Derived rather than read from a variable of its own, and that is the whole point: two knobs
     // that have to agree are two knobs that eventually do not.
     //
@@ -1756,6 +1783,184 @@ if (args is ["delete-role", var doomedRole, ..])
     Console.WriteLine(
         "Every assignment of it went too. Accounts that held only this one now hold none, and their "
         + "tokens keep it until they expire.");
+    return;
+}
+
+// The group table, as six verbs, in the shape of the role verbs above: each prints what it did,
+// and every write goes through UserAdministration so it reaches the audit log the admin API writes.
+if (args is ["groups", ..])
+{
+    await using var groupScope = app.Services.CreateAsyncScope();
+    var administration = groupScope.ServiceProvider.GetRequiredService<UserAdministration>();
+    var realm = groupScope.ServiceProvider.GetRequiredService<AuthorizationServerOptions>().Realm;
+
+    var defined = await administration.ListGroupsAsync(realm, CancellationToken.None);
+
+    if (defined.Count == 0)
+    {
+        Console.WriteLine("No groups defined. `new-group <name>` defines one.");
+        return;
+    }
+
+    foreach (var group in defined)
+    {
+        Console.WriteLine($"{group.Name,-24} {group.DisplayName}");
+    }
+
+    return;
+}
+
+if (args is ["new-group", var newGroupName, ..])
+{
+    await using var groupScope = app.Services.CreateAsyncScope();
+    var administration = groupScope.ServiceProvider.GetRequiredService<UserAdministration>();
+    var realm = groupScope.ServiceProvider.GetRequiredService<AuthorizationServerOptions>().Realm;
+
+    // Everything after the name is the display name, so `new-group writers Người viết` needs no
+    // quoting. The name itself carries no whitespace, which GroupDefinition refuses by name.
+    var displayName = args.Length > 2 ? string.Join(' ', args[2..]) : null;
+
+    try
+    {
+        var created = await administration.CreateGroupAsync(
+            Actor.Cli, realm, newGroupName, displayName, CancellationToken.None);
+
+        Console.WriteLine($"name          {created.Name}");
+        Console.WriteLine($"display name  {created.DisplayName}");
+        Console.WriteLine();
+        Console.WriteLine($"Nobody belongs yet. `add-group-member {created.Name} user <handle>` adds somebody.");
+    }
+    catch (Exception refused) when (refused is ArgumentException or InvalidOperationException)
+    {
+        Console.Error.WriteLine(refused.Message);
+        Environment.Exit(1);
+    }
+
+    return;
+}
+
+if (args is ["set-group-name", var renamedGroup, _, ..])
+{
+    await using var groupScope = app.Services.CreateAsyncScope();
+    var administration = groupScope.ServiceProvider.GetRequiredService<UserAdministration>();
+    var realm = groupScope.ServiceProvider.GetRequiredService<AuthorizationServerOptions>().Realm;
+
+    var displayName = string.Join(' ', args[2..]);
+
+    try
+    {
+        if (!await administration.SetGroupDisplayNameAsync(
+                Actor.Cli, realm, renamedGroup, displayName, CancellationToken.None))
+        {
+            Console.Error.WriteLine($"No group `{renamedGroup}` in this realm.");
+            Environment.Exit(1);
+            return;
+        }
+    }
+    catch (ArgumentException malformed)
+    {
+        Console.Error.WriteLine(malformed.Message);
+        Environment.Exit(1);
+        return;
+    }
+
+    Console.WriteLine($"name          {renamedGroup}");
+    Console.WriteLine($"display name  {displayName}");
+    Console.WriteLine();
+    Console.WriteLine("No token changes. Tokens carry the name, and the name never changes.");
+    return;
+}
+
+if (args is ["group-members", var listedGroup, ..])
+{
+    await using var groupScope = app.Services.CreateAsyncScope();
+    var administration = groupScope.ServiceProvider.GetRequiredService<UserAdministration>();
+    var realm = groupScope.ServiceProvider.GetRequiredService<AuthorizationServerOptions>().Realm;
+
+    var members = await administration.ListGroupMembersAsync(realm, listedGroup, CancellationToken.None);
+
+    if (members is null)
+    {
+        Console.Error.WriteLine($"No group `{listedGroup}` in this realm.");
+        Environment.Exit(1);
+        return;
+    }
+
+    if (members.Count == 0)
+    {
+        Console.WriteLine($"`{listedGroup}` has no members.");
+        return;
+    }
+
+    foreach (var member in members)
+    {
+        // An account the directory no longer holds is printed by subject rather than skipped: it is
+        // a membership somebody should remove, and hiding it is how it stays.
+        Console.WriteLine(member.Member.Kind is GroupMemberKind.Group
+            ? $"group  {member.Member.Id}"
+            : $"user   {member.Handle ?? "(no account) " + member.Member.Id}");
+    }
+
+    return;
+}
+
+if (args is [("add-group-member" or "remove-group-member") and var memberVerb, var memberGroup, ("user" or "group") and var memberKind, var memberReference, ..])
+{
+    await using var groupScope = app.Services.CreateAsyncScope();
+    var administration = groupScope.ServiceProvider.GetRequiredService<UserAdministration>();
+    var realm = groupScope.ServiceProvider.GetRequiredService<AuthorizationServerOptions>().Realm;
+
+    var kind = memberKind is "group" ? GroupMemberKind.Group : GroupMemberKind.User;
+    var adding = memberVerb is "add-group-member";
+
+    GroupMemberChangeResult result;
+
+    try
+    {
+        result = adding
+            ? await administration.AddGroupMemberAsync(Actor.Cli, realm, memberGroup, kind, memberReference, CancellationToken.None)
+            : await administration.RemoveGroupMemberAsync(Actor.Cli, realm, memberGroup, kind, memberReference, CancellationToken.None);
+    }
+    catch (ArgumentException malformed)
+    {
+        Console.Error.WriteLine(malformed.Message);
+        Environment.Exit(1);
+        return;
+    }
+
+    var refusal = result.Status switch
+    {
+        GroupMemberChangeStatus.NoSuchGroup => $"No group `{memberGroup}` in this realm.",
+        GroupMemberChangeStatus.NoSuchMemberGroup => $"No group `{memberReference}` in this realm.",
+        GroupMemberChangeStatus.NoSuchAccount => $"No account with handle '{memberReference}'.",
+        GroupMemberChangeStatus.NotMember => $"{memberKind} `{memberReference}` is not a direct member of `{memberGroup}`.",
+        GroupMemberChangeStatus.Cycle =>
+            $"Refused: that would make a group contain itself - {string.Join(" > ", result.Cycle)}. "
+            + "Remove one of those memberships first.",
+        _ => null,
+    };
+
+    if (refusal is not null)
+    {
+        Console.Error.WriteLine(refusal);
+        Environment.Exit(1);
+        return;
+    }
+
+    Console.WriteLine(result.Status switch
+    {
+        GroupMemberChangeStatus.AlreadyMember => $"{memberKind} `{memberReference}` was already in `{memberGroup}`.",
+        GroupMemberChangeStatus.Added => $"{memberKind} `{memberReference}` is now in `{memberGroup}`.",
+        _ => $"{memberKind} `{memberReference}` is no longer in `{memberGroup}`.",
+    });
+
+    if (!adding)
+    {
+        // The caveat that has to travel with the action, as it does for every role change.
+        Console.WriteLine(
+            "Tokens already issued keep the group until they expire; the next one is issued without it.");
+    }
+
     return;
 }
 

@@ -41,6 +41,10 @@ scale event, which is a data-loss bug wearing a default's clothing.
 | `SESSION_REVALIDATION` | `5m` if unset. How stale a signed-in session may be before the cookie handler re-reads the account. Same spelling; zero or less means every request. |
 | `REMEMBER_CONSENT` | `true` or `false` (default). Registers `RememberedConsentPolicy`: a consent stands while it covers the scopes and resources asked for. Off, every authorization shows the consent page. Every client that describes itself (CIMD) is public and is still asked every time; this reaches the confidential clients in `CLIENTS` and the public ones marked `redirectProvesIdentity`. |
 | `PERSISTENT_SESSIONS` | `true` or `false` (default). Writes the sign-in cookie with an expiry, so the session survives closing the browser - for the cookie handler's lifetime, fourteen days sliding in this image. Off, closing the browser signs the user out, which is what a shared machine needs. |
+| `GROUPS_CLAIM` | `true` or `false` (default). Puts every group an account belongs to, directly or through nesting, into its access token as a JSON array of group **names**. Off by default so an upgrade changes no token anybody issues. Over `GROUPS_CLAIM_LIMIT` the token is refused (`invalid_grant`), never shortened. Removing somebody from a group reaches their **next** token: one already issued keeps the group until it expires, up to `ACCESS_TOKEN_LIFETIME`, unless the resource server checks revocation. See *Groups* below. |
+| `GROUPS_CLAIM_NAME` | `groups` if unset. The claim's name; a claim this server already writes (`role`, `sub`, …) is refused at startup. |
+| `GROUPS_CLAIM_LIMIT` | `100` if unset, between 1 and 1000. The most groups one token may carry, counted after flattening. |
+| `GROUPS_CLAIM_IN_ID_TOKEN` | `true` or `false` (default). The ID token carries the claim too, and `claims_supported` names it. For a relying party that reads only the ID token. |
 | `REAUTH_FRESHNESS` | `5m` if unset. How recently a user must have authenticated for `prompt=login` and `max_age` to count as satisfied. Same spelling. It has to exceed the time somebody spends on the consent page, which also elapses. |
 | `GOOGLE_CLIENT_ID` · `GOOGLE_CLIENT_SECRET` | Optional. Turns on "Sign in with Google". |
 | `EXTERNAL_UNKNOWN_IDENTITY` | `refuse` (default) or `provision`. See below - the default matters. |
@@ -604,11 +608,37 @@ and space-separated like `scope`. Absent means this server publishes none - not 
 holds none - so a resource server with its own role table falls back to it. A role the realm no
 longer defines contributes nothing rather than failing the mint.
 
-**No groups, no tenants, no organizations.** An account is a subject, a handle, an address and
-whether it is verified, a password hash, a disabled-at and a set of roles. If a deployment needs
-group membership, the seam is `IAccessTokenClaims` - implement it against whatever holds the org
-chart and register it instead of `AddSubjectClaimsFromAccounts()`. Nothing in this server needs
-changing for that.
+**No tenants and no organizations.** An account is a subject, a handle, an address and whether it
+is verified, a password hash, a disabled-at and a set of roles - and it may belong to groups, below.
+
+### Groups
+
+A group is a stable **name**, a display name, and members that are accounts or other groups. The
+name is what a token carries and what a resource server matches on, ordinally and with no lookup,
+so it never changes; only the display name can be reworded. Nesting is allowed and a loop is not:
+adding a group that already contains this one is refused, and the refusal names the chain.
+
+```bash
+… -- new-group writers Người viết
+… -- new-group staff
+… -- add-group-member staff group writers
+… -- add-group-member writers user ada
+… -- group-members writers
+… -- remove-group-member writers user ada
+```
+
+With `GROUPS_CLAIM=true` an access token carries every group its subject reaches, flattened -
+`ada` above is in `writers` and, through it, `staff`. **A service account is put in a group the same
+way**: it is an account (`kind=service`), its client acts as it, and its `client_credentials` token
+is issued for that account's subject, so `add-group-member writers user <its handle>` is how the
+client joins. **Removing somebody takes effect at their next token**, so up to one
+`ACCESS_TOKEN_LIFETIME` late for a token already issued, unless the resource server checks
+revocation (`IAccessTokenRevocationCheck`) or calls `/introspect`.
+
+With `ADMIN_API=true` the same operations are `GET·POST /admin/groups`, `PATCH /admin/groups/{name}`,
+`GET·POST /admin/groups/{name}/members` and `DELETE /admin/groups/{name}/members/users/{handle}` or
+`/members/groups/{member}`, behind `users:read` and `users:write`. Every change, refused ones
+included, is in the audit log.
 
 **An account with no role gets a token with no `role` claim**, which a resource server answers
 with whatever it treats as least privileged. `new-user` says so when it creates one, because the
