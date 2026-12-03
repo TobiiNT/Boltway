@@ -18,6 +18,10 @@ Three conventions, because a changelog nobody can rely on is worse than none:
 
 ## [0.6.1]
 
+### Added
+
+- **`GOOGLE_SCOPES` in the host image**: scopes asked of Google besides `openid`, space separated. The library's default stays `openid` alone; a deployment with an `EXTERNAL_PROVISION_ROLES` rule on `hd` had no way to ask for more, and a Workspace account's first sign-in under such a rule, with `openid` alone, was provisioned with the defaults (measured 2026-12-03, one sign-in). Whether `email` is what brings `hd` back is Google's to say and was not measured before this setting existed.
+
 ### Fixed
 
 - **The admin console's Sign out button did nothing in Chromium.** `POST /signout` answers `302` to the authorization server's `end_session_endpoint`, and the console's `form-action 'self'` refused that redirect, so the page stayed put: the console's cookie was gone, the session on the authorization server was not, and the next load signed the operator back in. The policy now names the `AUTHORITY` origin as a form destination too (`ConsoleSecurityPolicy`). Measured 2026-12-03 on a live deployment and in headless Chromium; Firefox and Safari not measured. A server whose `end_session_endpoint` is on another origin than its issuer still signs out only locally.

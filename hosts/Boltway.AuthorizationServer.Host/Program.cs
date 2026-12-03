@@ -767,8 +767,28 @@ if (googleClientId is { Length: > 0 })
             + "turn Google sign-in off.");
     }
 
+    // Scopes asked of Google besides `openid`, space separated. The library asks for `openid` alone
+    // on purpose (OidcProviderOptions.Scopes says why), and a deployment that needs a claim Google
+    // only sends with more has no other way to say so: a first sign-in from a Workspace account,
+    // with `openid` alone, was provisioned with the defaults under an EXTERNAL_PROVISION_ROLES rule
+    // on `hd` - measured 2026-12-03 on a live deployment, one sign-in, the account confirmed to be
+    // in the Workspace by its owner. Whether `email` is what brings `hd` back is Google's to say and
+    // was not measured before this setting existed. Each value is held to RFC 6749 §3.3 by the
+    // provider's own validation, so a malformed one refuses startup rather than reaching Google.
+    var googleScopes = (config["GOOGLE_SCOPES"] ?? "")
+        .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
     builder.Services.AddExternalIdentityProvider(
-        GoogleFederation.Options(googleClientId, googleClientSecret));
+        GoogleFederation.Options(googleClientId, googleClientSecret, options =>
+        {
+            foreach (var scope in googleScopes)
+            {
+                if (!options.Scopes.Contains(scope, StringComparer.Ordinal))
+                {
+                    options.Scopes.Add(scope);
+                }
+            }
+        }));
 
     // Refuse by default, and the default is the right one for a company that demos to
     // prospects: with `provision`, anyone in the world holding an account at the configured
