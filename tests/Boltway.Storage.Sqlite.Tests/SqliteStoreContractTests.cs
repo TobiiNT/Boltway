@@ -116,3 +116,16 @@ public sealed class SqliteClientAssertionReplayStoreTests : ClientAssertionRepla
     /// <inheritdoc />
     public void Dispose() => _databases.Dispose();
 }
+
+/// <summary>The proposal contract, against SQLite.</summary>
+public sealed class SqliteAdminProposalStoreTests : AdminProposalStoreContract, IDisposable
+{
+    private readonly SqliteDatabases _databases = new();
+
+    /// <inheritdoc />
+    protected override AuthorizationServer.Abstractions.Administration.IAdminProposalStore NewProposalStore() =>
+        _databases.New().GetRequiredService<AuthorizationServer.Abstractions.Administration.IAdminProposalStore>();
+
+    /// <inheritdoc />
+    public void Dispose() => _databases.Dispose();
+}

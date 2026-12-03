@@ -41,6 +41,9 @@ public class AuthDbContext(DbContextOptions<AuthDbContext> options) : DbContext(
     /// <summary>The append-only administrative audit log.</summary>
     internal DbSet<AdminAuditRow> AdminAudit => Set<AdminAuditRow>();
 
+    /// <summary>Administrative changes waiting for a person to approve them.</summary>
+    internal DbSet<AdminProposalRow> AdminProposals => Set<AdminProposalRow>();
+
     /// <summary>Reset and verification links. S-47.</summary>
     internal DbSet<UserTokenRow> UserTokens => Set<UserTokenRow>();
 
@@ -221,6 +224,33 @@ public class AuthDbContext(DbContextOptions<AuthDbContext> options) : DbContext(
             // No foreign key to users. An entry must outlive the account it describes - that is most
             // of the point of anonymisation keeping the subject row, and all of the point of
             // recording an action against a handle that resolved to nobody.
+        });
+
+        modelBuilder.Entity<AdminProposalRow>(entity =>
+        {
+            entity.ToTable("admin_proposals");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasColumnName("id").HasMaxLength(64);
+            entity.Property(e => e.Realm).HasColumnName("realm").HasMaxLength(64);
+            entity.Property(e => e.Action).HasColumnName("action").HasMaxLength(64);
+            entity.Property(e => e.Target).HasColumnName("target").HasMaxLength(256);
+            entity.Property(e => e.Payload).HasColumnName("payload").HasMaxLength(4096);
+            entity.Property(e => e.ProposedBy).HasColumnName("proposed_by").HasMaxLength(64);
+            entity.Property(e => e.ProposedByClient).HasColumnName("proposed_by_client").HasMaxLength(512);
+            entity.Property(e => e.ProposedAt).HasColumnName("proposed_at");
+            entity.Property(e => e.ExpiresAt).HasColumnName("expires_at");
+            entity.Property(e => e.Status).HasColumnName("status").HasMaxLength(16);
+            entity.Property(e => e.DecidedBy).HasColumnName("decided_by").HasMaxLength(64);
+            entity.Property(e => e.DecidedByClient).HasColumnName("decided_by_client").HasMaxLength(512);
+            entity.Property(e => e.DecidedAt).HasColumnName("decided_at");
+            entity.Property(e => e.Detail).HasColumnName("detail").HasMaxLength(512);
+
+            // The one question asked often: what is waiting in this realm, newest first.
+            entity.HasIndex(e => new { e.Realm, e.Status, e.ProposedAt })
+                .HasDatabaseName("ix_admin_proposals_realm_status_proposed_at");
+
+            // No foreign key to users: a proposal to create an account names a handle nobody holds yet,
+            // and a decided proposal is a record that must outlive the account it was about.
         });
 
         modelBuilder.Entity<ClientAssertionRow>(entity =>

@@ -326,6 +326,53 @@ internal sealed class ExternalLoginRow
     public required string Subject { get; set; }
 }
 
+/// <summary>One administrative proposal, as stored.</summary>
+/// <remarks>Times are UTC ticks, as in <see cref="AdminAuditRow"/>; the status is its lowercase name.</remarks>
+internal sealed class AdminProposalRow
+{
+    /// <summary>The opaque id.</summary>
+    public required string Id { get; set; }
+
+    /// <summary>The realm.</summary>
+    public required string Realm { get; set; }
+
+    /// <summary>What it would do.</summary>
+    public required string Action { get; set; }
+
+    /// <summary>The handle or role id it would act on.</summary>
+    public required string Target { get; set; }
+
+    /// <summary>The rest of it, as JSON.</summary>
+    public required string Payload { get; set; }
+
+    /// <summary>Who asked.</summary>
+    public string? ProposedBy { get; set; }
+
+    /// <summary>Through which client.</summary>
+    public string? ProposedByClient { get; set; }
+
+    /// <summary>When, UTC ticks.</summary>
+    public required long ProposedAt { get; set; }
+
+    /// <summary>Until when it can be approved, UTC ticks.</summary>
+    public required long ExpiresAt { get; set; }
+
+    /// <summary>pending, approved, rejected or failed.</summary>
+    public required string Status { get; set; }
+
+    /// <summary>Who decided.</summary>
+    public string? DecidedBy { get; set; }
+
+    /// <summary>Through which client.</summary>
+    public string? DecidedByClient { get; set; }
+
+    /// <summary>When, UTC ticks.</summary>
+    public long? DecidedAt { get; set; }
+
+    /// <summary>Why it failed.</summary>
+    public string? Detail { get; set; }
+}
+
 /// <summary>One administrative action, as stored.</summary>
 /// <remarks>
 /// A surrogate key, unlike every other row here. The natural key would be (time, actor, target) and

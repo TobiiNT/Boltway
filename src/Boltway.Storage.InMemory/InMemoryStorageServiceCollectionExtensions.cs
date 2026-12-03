@@ -68,6 +68,11 @@ public static class InMemoryStorageServiceCollectionExtensions
         services.TryAddSingleton<IUserStore, InMemoryUserStore>();
         services.TryAddSingleton<IClientStore, InMemoryClientStore>();
 
+        // Proposals waiting for a person's approval. Per process like every store here, which for this
+        // one means a restart between asking and approving loses the request: fine for development, and
+        // the reason a deployment uses the relational store.
+        services.TryAddSingleton<AuthorizationServer.Abstractions.Administration.IAdminProposalStore, InMemoryAdminProposalStore>();
+
         return services;
     }
 }

@@ -73,3 +73,10 @@ public sealed class InMemoryUserTokenStoreTests : UserTokenStoreContract
 {
     protected override IUserTokenStore NewTokenStore() => new InMemory.InMemoryUserTokenStore();
 }
+
+/// <summary>The proposal contract, against the in-memory store.</summary>
+public sealed class InMemoryAdminProposalStoreTests : AdminProposalStoreContract
+{
+    /// <inheritdoc />
+    protected override IAdminProposalStore NewProposalStore() => new InMemoryAdminProposalStore();
+}
