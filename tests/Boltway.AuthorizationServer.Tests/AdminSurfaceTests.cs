@@ -89,6 +89,7 @@ public sealed class AdminSurfaceTests
 
                 // Service accounts are clients, so listing them needs somewhere for clients to live.
                 services.AddSingleton<Boltway.AuthorizationServer.Abstractions.Clients.IClientStore>(new InMemoryClientStore());
+                services.AddSingleton<IAdminProposalStore>(new InMemoryAdminProposalStore());
             };
 
             seed.ConfigureOptions = o =>
@@ -1414,5 +1415,214 @@ public sealed class AdminSurfaceTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("founder", await RolesOfAsync(fixture, "worker"));
+    }
+
+    // ─────────────────────────────────────────────────────────── E-54 proposals
+
+    private const string AgentClient = "https://agent.example.com/.well-known/oauth-client";
+
+    /// <summary>Make a proposal the way the MCP surface does, as an agent's client.</summary>
+    private static async Task<string> ProposeAsync(
+        FlowFixture fixture, string action, string target, System.Text.Json.Nodes.JsonObject? payload = null)
+    {
+        await using var scope = fixture.Services.CreateAsyncScope();
+        var proposals = scope.ServiceProvider.GetRequiredService<AdminProposals>();
+
+        var proposal = await proposals.ProposeAsync(
+            new Actor(ActorKind.Client, SubjectId.FromStorage("01J8XKQ7M3N4P5R6S7T8V9W0AD")) { Client = AgentClient },
+            RealmId.Default,
+            action,
+            target,
+            payload,
+            CancellationToken.None);
+
+        return proposal.Id;
+    }
+
+    private static Task<HttpResponseMessage> DecideAsync(FlowFixture fixture, string id, string decision) =>
+        fixture.Client.PostAsync(new Uri($"/admin/proposals/{id}/{decision}", UriKind.Relative), content: null);
+
+    /// <summary>What is waiting is listed, with what it would do and who asked.</summary>
+    [Fact]
+    public async Task Pending_proposals_are_listed_with_who_asked()
+    {
+        await using var fixture = await StartAsync();
+        await SeedProtectedAsync(fixture);
+        var id = await ProposeAsync(fixture, AdminProposalActions.RoleGrant, "worker", new() { ["role"] = "founder" });
+
+        SignedInAs("Bearer", AdminScopes.Read);
+        var listed = JsonDocument.Parse(
+            await fixture.Client.GetStringAsync(new Uri("/admin/proposals", UriKind.Relative))).RootElement;
+
+        var only = Assert.Single(listed.GetProperty("proposals").EnumerateArray());
+        Assert.Equal(id, only.GetProperty("id").GetString());
+        Assert.Equal("role.grant", only.GetProperty("action").GetString());
+        Assert.Equal("worker", only.GetProperty("target").GetString());
+        Assert.Equal("founder", only.GetProperty("payload").GetProperty("role").GetString());
+        Assert.Equal(AgentClient, only.GetProperty("proposed_by_client").GetString());
+        Assert.Equal("pending", only.GetProperty("status").GetString());
+    }
+
+    /// <summary>A person approves from another client, and the change is made.</summary>
+    [Fact]
+    public async Task A_person_approves_and_the_change_is_made()
+    {
+        await using var fixture = await StartAsync();
+        await SeedProtectedAsync(fixture);
+        var id = await ProposeAsync(fixture, AdminProposalActions.RoleGrant, "worker", new() { ["role"] = "founder" });
+
+        SignedInAs("Bearer", AdminScopes.Write, client: "admin-console");
+        var response = await DecideAsync(fixture, id, "approve");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("approved", body.GetProperty("proposal").GetProperty("status").GetString());
+        Assert.Equal("admin-console", body.GetProperty("proposal").GetProperty("decided_by_client").GetString());
+        Assert.Contains("founder", await RolesOfAsync(fixture, "worker"));
+    }
+
+    /// <summary>
+    /// A minted secret comes back in the approving response, once, and is nowhere afterwards: not on the
+    /// proposal, not in the listing.
+    /// </summary>
+    [Fact]
+    public async Task A_minted_secret_is_in_the_approving_response_and_nowhere_after()
+    {
+        await using var fixture = await StartAsync();
+        await SeedProtectedAsync(fixture);
+        var id = await ProposeAsync(fixture, AdminProposalActions.ServiceAccountIssue, "worker",
+            new() { ["scopes"] = new System.Text.Json.Nodes.JsonArray(AdminScopes.Read) });
+
+        SignedInAs("Bearer", AdminScopes.Write, client: "admin-console");
+        var approved = JsonDocument.Parse(
+            await (await DecideAsync(fixture, id, "approve")).Content.ReadAsStringAsync()).RootElement;
+
+        var secret = approved.GetProperty("client_secret").GetString();
+        Assert.StartsWith("bw_cs_", secret, StringComparison.Ordinal);
+        Assert.Equal("svc-worker", approved.GetProperty("client_id").GetString());
+
+        SignedInAs("Bearer", AdminScopes.Read);
+        var after = await fixture.Client.GetStringAsync(new Uri($"/admin/proposals/{id}", UriKind.Relative));
+        Assert.DoesNotContain(secret!, after, StringComparison.Ordinal);
+        Assert.DoesNotContain("bw_cs_", after, StringComparison.Ordinal);
+    }
+
+    /// <summary>The client that asked cannot approve its own request.</summary>
+    [Fact]
+    public async Task The_client_that_asked_cannot_approve()
+    {
+        await using var fixture = await StartAsync();
+        await SeedProtectedAsync(fixture);
+        var id = await ProposeAsync(fixture, AdminProposalActions.RoleGrant, "worker", new() { ["role"] = "founder" });
+
+        SignedInAs("Bearer", AdminScopes.Write, client: AgentClient);
+        var response = await DecideAsync(fixture, id, "approve");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Contains("same_client", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain("founder", await RolesOfAsync(fixture, "worker"));
+    }
+
+    /// <summary>A service account never decides a proposal.</summary>
+    [Fact]
+    public async Task A_service_account_cannot_approve()
+    {
+        await using var fixture = await StartAsync();
+        await SeedProtectedAsync(fixture);
+        var id = await ProposeAsync(fixture, AdminProposalActions.RoleGrant, "worker", new() { ["role"] = "founder" });
+
+        SignedInAs("Bearer", AdminScopes.Write, client: "svc-ops");
+        var response = await DecideAsync(fixture, id, "approve");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Contains("service_account", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>Approved once is approved once: the second decision is refused.</summary>
+    [Fact]
+    public async Task A_decided_proposal_cannot_be_decided_again()
+    {
+        await using var fixture = await StartAsync();
+        await SeedProtectedAsync(fixture);
+        var id = await ProposeAsync(fixture, AdminProposalActions.PasswordReset, "worker");
+
+        SignedInAs("Bearer", AdminScopes.Write, client: "admin-console");
+        Assert.Equal(HttpStatusCode.OK, (await DecideAsync(fixture, id, "approve")).StatusCode);
+
+        var again = await DecideAsync(fixture, id, "approve");
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Contains("not_pending", await again.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>Rejecting changes nothing and leaves the record.</summary>
+    [Fact]
+    public async Task A_rejected_proposal_changes_nothing()
+    {
+        await using var fixture = await StartAsync();
+        await SeedProtectedAsync(fixture);
+        var id = await ProposeAsync(fixture, AdminProposalActions.RoleGrant, "worker", new() { ["role"] = "founder" });
+
+        SignedInAs("Bearer", AdminScopes.Write, client: "admin-console");
+        var response = await DecideAsync(fixture, id, "reject");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("rejected", JsonDocument.Parse(await response.Content.ReadAsStringAsync())
+            .RootElement.GetProperty("status").GetString());
+        Assert.DoesNotContain("founder", await RolesOfAsync(fixture, "worker"));
+    }
+
+    /// <summary>
+    /// A change the directory refuses at approval - here a role deleted since it was proposed - leaves the
+    /// proposal failed, with the reason, rather than approved.
+    /// </summary>
+    [Fact]
+    public async Task A_change_refused_at_approval_leaves_the_proposal_failed()
+    {
+        await using var fixture = await StartAsync();
+        await SeedProtectedAsync(fixture);
+
+        SignedInAs("Bearer", AdminScopes.Write);
+        await fixture.Client.PostAsJsonAsync(new Uri("/admin/roles", UriKind.Relative), new { id = "temporary" });
+        var id = await ProposeAsync(fixture, AdminProposalActions.RoleGrant, "worker", new() { ["role"] = "temporary" });
+
+        SignedInAs("Bearer", AdminScopes.Write);
+        await fixture.Client.DeleteAsync(new Uri("/admin/roles/temporary", UriKind.Relative));
+
+        SignedInAs("Bearer", AdminScopes.Write, client: "admin-console");
+        var response = await DecideAsync(fixture, id, "approve");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        Assert.Equal("proposal_failed", body.GetProperty("error").GetString());
+
+        SignedInAs("Bearer", AdminScopes.Read);
+        var after = JsonDocument.Parse(
+            await fixture.Client.GetStringAsync(new Uri($"/admin/proposals/{id}", UriKind.Relative))).RootElement;
+        Assert.Equal("failed", after.GetProperty("status").GetString());
+        Assert.False(string.IsNullOrEmpty(after.GetProperty("detail").GetString()));
+    }
+
+    /// <summary>Deciding is a write.</summary>
+    [Fact]
+    public async Task Deciding_needs_the_write_scope()
+    {
+        await using var fixture = await StartAsync();
+        await SeedProtectedAsync(fixture);
+        var id = await ProposeAsync(fixture, AdminProposalActions.PasswordReset, "worker");
+
+        SignedInAs("Bearer", AdminScopes.Read, client: "admin-console");
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await DecideAsync(fixture, id, "approve")).StatusCode);
+    }
+
+    /// <summary>An id nobody issued is a 404, not an empty success.</summary>
+    [Fact]
+    public async Task An_unknown_proposal_is_not_found()
+    {
+        await using var fixture = await StartAsync();
+
+        SignedInAs("Bearer", AdminScopes.Write, client: "admin-console");
+
+        Assert.Equal(HttpStatusCode.NotFound, (await DecideAsync(fixture, "0000", "approve")).StatusCode);
     }
 }
