@@ -295,6 +295,13 @@ changes a default a deployment can depend on, which `VERSIONING.md` puts on the 
 
 ### Fixed
 
+- **The admin UI read the account listing's cursor under the wrong name.** `GET /admin/users` writes
+  `next_after`; the account list, the roles page and the service accounts page each read `next`. So
+  with more than fifty accounts the list offered no next page, the roles page counted holders among
+  the first fifty only, and the service accounts page never left its first page and never said it was
+  short. `AdminMarkup.NextCursor` is now the one place that reads it. The test fixtures spelled it
+  `next` too, which is how both sides agreed.
+
 - **`JwksKeySource.CurrentKeys()` returns the snapshot it found stale, as documented, rather than
   sometimes the one its own refresh had just put in place.** It read the field after handing the
   refresh to the thread pool, so a refresh that finished first won the race. Either set of keys
