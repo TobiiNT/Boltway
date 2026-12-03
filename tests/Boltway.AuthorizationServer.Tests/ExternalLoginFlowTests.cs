@@ -92,6 +92,9 @@ public sealed partial class ExternalLoginFlowTests
         /// <summary>Provisioning rules, added to the server's options in this order.</summary>
         public IReadOnlyList<ExternalProvisioningRule> Rules { get; set; } = [];
 
+        /// <summary>Whether <c>/me</c> and the other self-service pages are routed.</summary>
+        public bool SelfServicePages { get; set; }
+
 
         /// <summary>Seed accounts and links before the server starts.</summary>
         public Func<InMemoryUserStore, FakeUpstreamProvider, Task>? Seed { get; set; }
@@ -135,6 +138,7 @@ public sealed partial class ExternalLoginFlowTests
             f.ConfigureOptions = o =>
             {
                 o.ExternalLogin.UnknownIdentity = setup.UnknownIdentity;
+                o.SelfServicePagesEnabled = setup.SelfServicePages;
 
                 foreach (var rule in setup.Rules)
                 {

@@ -21,6 +21,7 @@ Three conventions, because a changelog nobody can rely on is worse than none:
 ### Fixed
 
 - **The admin console's Sign out button did nothing in Chromium.** `POST /signout` answers `302` to the authorization server's `end_session_endpoint`, and the console's `form-action 'self'` refused that redirect, so the page stayed put: the console's cookie was gone, the session on the authorization server was not, and the next load signed the operator back in. The policy now names the `AUTHORITY` origin as a form destination too (`ConsoleSecurityPolicy`). Measured 2026-12-03 on a live deployment and in headless Chromium; Firefox and Safari not measured. A server whose `end_session_endpoint` is on another origin than its issuer still signs out only locally.
+- **The account page offers to link another account at a provider already linked, and counts them.** It used to say "Google is connected" and drop the button, so a person with a personal and a work account at one provider could link the second only by posting the form by hand, although the server has always accepted it (measured 2026-12-03 on a live deployment). A linked provider now draws its sentence and a "Link another Google account" button; two or more say how many. New `AccountProviderLink.LinkedAccounts` and two text keys, `AccountLinkedMany` and `AccountLinkAnother`: a deployment that translates the pages adds both, or they read in English. A themed renderer that relied on a linked provider having no form should check its markup.
 
 ## [0.6.0] - 2026-12-03
 

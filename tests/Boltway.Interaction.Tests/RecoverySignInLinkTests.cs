@@ -151,30 +151,43 @@ public sealed class AccountProviderLinkTests
     }
 
     /// <summary>
-    /// A provider already connected says so instead of offering to connect it again.
+    /// A provider already connected says so, and still offers to connect another account at it.
     /// </summary>
     /// <remarks>
-    /// The page could not say this at all until <c>ListExternalLoginsAsync</c> existed, so a user
-    /// linked Google, the page came back identical, and the only way to find out whether it had
-    /// worked was to sign out and try. Asserted as the button being gone as well as the sentence
-    /// being there: leaving both would send somebody round the whole round trip to learn nothing
-    /// changed.
+    /// This asserted the opposite until 2026-12-03 (Z0FJFB9J): a linked provider drew the sentence
+    /// and no button. The reason was sound for one account - offering to connect what is connected
+    /// sent somebody round the whole round trip to learn nothing changed - and wrong for a person
+    /// with a personal account and a work account at the same provider, which the server has always
+    /// accepted: the owner of a live deployment had to post the form from a browser console to link
+    /// a second one. The sentence still says it is connected; the button now says "another", so it
+    /// is not an offer to do again what is already done.
     /// </remarks>
     [Fact]
-    public void A_linked_provider_is_stated_rather_than_offered()
+    public void A_linked_provider_is_stated_and_offers_another()
     {
         var page = Renderer.RenderAccount(
             Account(new AccountProviderLink("google", "Google", "/external/google/link", Linked: true)));
 
-        Assert.DoesNotContain("action=\"/external/google/link\"", page, StringComparison.Ordinal);
-        Assert.Contains("Google", page, StringComparison.Ordinal);
+        Assert.Contains("Google is connected to this account.", page, StringComparison.Ordinal);
+        Assert.Contains("action=\"/external/google/link\"", page, StringComparison.Ordinal);
+        Assert.Contains("Link another Google account", page, StringComparison.Ordinal);
 
-        // And it is a statement, not a control dressed as one.
-        // The provider's own control, not "any button on the page". The line above already says
-        // there is no form posting to this provider, and a form is the only thing that would give
-        // it a button - whereas the page has a sign-out button of its own, which is not an offer to
-        // link Google.
-        Assert.DoesNotContain("/external/google/link", page, StringComparison.Ordinal);
+        // The control: an unlinked provider is offered plainly, not as "another".
+        var unlinked = Renderer.RenderAccount(
+            Account(new AccountProviderLink("google", "Google", "/external/google/link", Linked: false)));
+        Assert.DoesNotContain("another", unlinked, StringComparison.Ordinal);
+        Assert.Contains("Link Google", unlinked, StringComparison.Ordinal);
+    }
+
+    /// <summary>More than one account at one provider is counted, so the page says how many.</summary>
+    [Fact]
+    public void Several_linked_accounts_are_counted()
+    {
+        var page = Renderer.RenderAccount(
+            Account(new AccountProviderLink("google", "Google", "/external/google/link", Linked: true) { LinkedAccounts = 2 }));
+
+        Assert.Contains("2 Google accounts are connected to this account.", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("Google is connected", page, StringComparison.Ordinal);
     }
 
     /// <summary>Two providers are two buttons, each pointing at its own scheme.</summary>

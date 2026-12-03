@@ -150,6 +150,48 @@ public sealed partial class ExternalLoginFlowTests
     }
 
     /// <summary>
+    /// The account page counts every account at the provider and still offers another (Z0FJFB9J).
+    /// </summary>
+    /// <remarks>
+    /// Two links at one issuer is what a person with a personal and a work Google account ends up
+    /// with, and the server has always accepted it; the page used to say "connected" and hide the
+    /// button, so the second one could only be linked by posting the form by hand.
+    /// </remarks>
+    [Fact]
+    public async Task The_account_page_counts_two_linked_accounts_and_offers_another()
+    {
+        var subject = new UlidSubjectIdFactory(TimeProvider.System).Mint();
+
+        await using var server = await StartAsync(s =>
+        {
+            s.SelfServicePages = true;
+            s.Seed = async (users, upstream) =>
+            {
+                await users.StoreAsync(
+                    new UserAccount(subject, "existing", null, EmailVerified: false, PasswordHash: null),
+                    CancellationToken.None);
+
+                await users.LinkExternalLoginAsync(
+                    new ExternalLogin(upstream.Issuer, upstream.Behaviour.Subject, subject),
+                    CancellationToken.None);
+
+                await users.LinkExternalLoginAsync(
+                    new ExternalLogin(upstream.Issuer, "a-second-account-at-the-same-provider", subject),
+                    CancellationToken.None);
+            };
+        });
+
+        var callback = await CallbackAsync(server, await BeginAsync(server));
+        Assert.Equal(HttpStatusCode.SeeOther, callback.StatusCode);
+
+        var page = await server.Client.GetStringAsync("/me");
+
+        Assert.Contains("2 Google accounts are connected to this account.", page, StringComparison.Ordinal);
+        Assert.Contains("Link another Google account", page, StringComparison.Ordinal);
+        Assert.Contains("action=\"/external/google/link\"", page, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// A rule naming a role nothing defines fails the way a default does: the person still signs
     /// in, holding nothing, and the error is logged where it can be acted on.
     /// </summary>

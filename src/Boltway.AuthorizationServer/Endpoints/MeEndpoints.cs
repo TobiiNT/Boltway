@@ -119,12 +119,17 @@ public static class MeEndpoints
 
         foreach (var provider in configured)
         {
+            var count = linked.Count(link => string.Equals(
+                link.UpstreamIssuer, provider.Issuer, StringComparison.Ordinal));
+
             providers.Add(new AccountProviderLink(
                 provider.Scheme,
                 provider.DisplayName,
                 AuthorizationServerPaths.External(provider.Scheme, "link"),
-                linked.Any(link => string.Equals(
-                    link.UpstreamIssuer, provider.Issuer, StringComparison.Ordinal))));
+                count > 0)
+            {
+                LinkedAccounts = count,
+            });
 
             // The sign-in page needs this for the same reason and says why there. This page needed
             // it first in practice: linking is the step a user reaches before they have ever

@@ -582,14 +582,20 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
             {
                 if (provider.Linked)
                 {
-                    // The sentence replaces the button rather than sitting beside it. Offering to
-                    // connect something already connected is the shape that sent somebody round the
-                    // whole round trip a second time to find out nothing had changed.
-                    body.Append("<p class=\"bw-linked\">")
-                        .Append(Text(InteractionText.AccountLinked, Encode(provider.DisplayName)))
-                        .Append("</p>");
+                    // The sentence first, so the page says what is already true. It used to replace
+                    // the button, because offering to connect what is connected sent somebody round
+                    // the whole round trip to learn nothing changed; that also left a person with a
+                    // personal and a work account at one provider no way to link the second, which
+                    // the server has always accepted (Z0FJFB9J). The button below says "another",
+                    // so it is not an offer to repeat what is done.
+                    var sentence = provider.LinkedAccounts > 1
+                        ? Text(
+                            InteractionText.AccountLinkedMany,
+                            Encode(provider.LinkedAccounts.ToString(CultureInfo.InvariantCulture)),
+                            Encode(provider.DisplayName))
+                        : Text(InteractionText.AccountLinked, Encode(provider.DisplayName));
 
-                    continue;
+                    body.Append("<p class=\"bw-linked\">").Append(sentence).Append("</p>");
                 }
 
                 // A form and not a link, because linking changes the account: a GET that does it is
@@ -603,7 +609,9 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
                     .Append(Hidden(model.AntiforgeryFieldName, model.AntiforgeryToken))
                     .Append(Hidden("returnUrl", AuthorizationServerPaths.Me))
                     .Append("<button type=\"submit\">")
-                    .Append(Text(InteractionText.AccountLinkProvider, Encode(provider.DisplayName)))
+                    .Append(Text(
+                        provider.Linked ? InteractionText.AccountLinkAnother : InteractionText.AccountLinkProvider,
+                        Encode(provider.DisplayName)))
                     .Append("</button></form>");
             }
 
