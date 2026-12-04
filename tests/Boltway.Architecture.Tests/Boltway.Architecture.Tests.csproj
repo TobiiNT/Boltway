@@ -94,6 +94,15 @@
     <!-- The administrative API as MCP tools. It reads the account directory, so it is exactly the code
          the IL rules should be looking at, and a project outside the scan is one nobody approved. -->
     <ProjectReference Include="..\..\src\Boltway.AuthorizationServer.Mcp\Boltway.AuthorizationServer.Mcp.csproj" />
+
+    <!--
+      The credential broker and its deployable. The library would be demanded by
+      Every_project_with_code_is_scanned; the host would not, because that rule walks src/ only, and
+      it is referenced anyway because it is the assembly that holds the broker's wiring.
+      BrokerRuleTests names both and fails if either is missing from the scan.
+    -->
+    <ProjectReference Include="..\..\src\Boltway.Broker\Boltway.Broker.csproj" />
+    <ProjectReference Include="..\..\hosts\Boltway.Broker.Host\Boltway.Broker.Host.csproj" />
   </ItemGroup>
 
 </Project>

@@ -97,11 +97,26 @@ Not decisions. Gaps. [`ROADMAP.md`](../ROADMAP.md) is the wider version of this 
 authorization server gets judged on, measured against Keycloak on a named commit - and says plainly
 that nothing in it is committed to. What is here is narrower and closer to the code.
 
-- **A credential broker.** A third deployable that gives a client holding only this server's token
-  a short-lived, narrowed credential to a third-party service (a GitHub App installation token
-  first), from rules the deployment owns, with a WebAuthn-signed approval for what a rule marks.
-  Designed, not built: [`decisions/credential-broker-2026-12.md`](decisions/credential-broker-2026-12.md)
-  and `spec/REQUIREMENTS.md` §13. No package, no host and no endpoint exists yet.
+- **A credential broker: mints nothing yet.** A third deployable that gives a client holding only
+  this server's token a short-lived, narrowed credential to a third-party service (a GitHub App
+  installation token first), from rules the deployment owns, with a WebAuthn-signed approval for
+  what a rule marks. Design: [`decisions/credential-broker-2026-12.md`](decisions/credential-broker-2026-12.md)
+  and `spec/REQUIREMENTS.md` §13.
+
+  **What exists:** `hosts/Boltway.Broker.Host` over `src/Boltway.Broker`. It validates access
+  tokens this server issued for the broker's own resource, through `Boltway.ResourceServer` (S-71);
+  `/health` and the protected-resource metadata are anonymous and every other path needs a valid
+  token. It reads a rule file at startup and refuses to start on any problem with it, or with its
+  settings, naming all of them at once (S-76, S-83). The matcher decides a request - default deny,
+  a subset of one rule, strictest wins in any order, exact strings (S-72 to S-75) - and logs one
+  attributed line per decision (S-79). `SecretValue` is the one type that holds a secret, with an
+  architecture test on who may read it (S-77).
+
+  **What does not:** any route that returns a credential - a valid token on any path but the two
+  above gets `404` - so no GitHub App signing and no upstream call (S-78); approvals and WebAuthn
+  (S-80, S-81); the emergency lock (S-82); any `ISecretSource` or the Bitwarden adapter; and an
+  image. The matcher already answers `approve` for a rule that says so, and nothing yet acts on it.
+  **Not on NuGet**: neither project packs, by the decision record's section 4.8.
 - **Dynamic client registration (RFC 7591).** `ClientRegistrationProfile.DynamicRegistration` exists
   and **selecting it is a startup failure**, with a message naming CIMD as the way out. Nothing
   routes `/register`. Refusing at startup rather than quietly not advertising is deliberate: a

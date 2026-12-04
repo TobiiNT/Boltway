@@ -1,6 +1,8 @@
 # Credential broker
 
-**Date:** 2026-12-04 · **Status:** decision record, **not built** · **Scope:** a third deployable
+**Date:** 2026-12-04 · **Status:** decision record, **partly built**: the host, token validation,
+the rule file and the matcher (sections 4.2 and 4.3); minting, approvals and the secret source are
+not · **Scope:** a third deployable
 beside the authorization server and the admin BFF. Requirements: `spec/REQUIREMENTS.md` §13, `S-71`
 to `S-83`.
 
@@ -103,6 +105,22 @@ failure, not an empty rule set.
   This is `S-68`'s reasoning applied again: a pattern is the place a boundary leaks.
 - **Never wider than asked.** The upstream request carries exactly the requested set, even when the
   rule would allow more.
+
+Three things the list above left open were settled when the matcher was built (`RuleMatcher` and
+`RuleFileLoader` carry the full text):
+
+- **Which relation "applies" means.** An `allow` applies when it *covers* the request: every
+  repository and permission inside that one rule. A `deny`, an `unless` and an `approve` apply when
+  they *touch* it: the request names one of their repositories and asks one of their permissions at
+  or above the given level. Testing those three by "covers" would let a client step around one by
+  asking for more - a deny on `service-a` does not cover a request for `service-a` and `service-b`,
+  and an allow naming both would then hand over `service-a`. A request must still be covered by one
+  rule that is not a deny before an `approve` can hold it.
+- **Levels.** `admin` covers `write` covers `read`. In a deny or an `unless` the level is the lowest
+  one refused, so a deny on `contents: write` leaves reads alone.
+- **An `unless` without `repositories`** is about its own rule's repositories, and one without
+  `permissions` is about any permission. With both, both must be touched. An `unless` is refused on
+  a `deny`, where it would read as an exception that allows.
 
 ### 4.4 Where secrets come from
 
