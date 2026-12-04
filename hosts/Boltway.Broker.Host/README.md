@@ -86,9 +86,10 @@ There is no `approval_status`: approvals are not built, so there is no approval 
 on. It lands with them.
 
 At `Trace`, the MCP SDK logs every message it sends whole, and the message `github_token` sends is
-the token (measured 2026-12-04, ModelContextProtocol 2.2.0). The broker therefore holds every
-`ModelContextProtocol*` log category at `Debug` and above, whatever the logging configuration asks
-for; the rest of the host logs at whatever level it is set to.
+the token (measured 2026-12-04, ModelContextProtocol 2.2.0). The broker therefore keeps every
+`ModelContextProtocol*` log category out of `Trace`, whatever the logging configuration asks for. It
+only ever raises a level: a configuration logging `Warning` and up gets `Warning` and up from the SDK
+too. The rest of the host logs at whatever level it is set to.
 
 ## Outbound calls
 

@@ -183,7 +183,10 @@ internal static class GitHubTokenEndpoint
             }
 
             // The JSON shape is this door's; what the values must be is the issuer's, shared with the
-            // MCP tool, so the two cannot accept different requests (S-84).
+            // MCP tool (S-84). The shapes differ at the edges: the SDK reads `permissions` into a
+            // dictionary, so a name given twice is the last one there and refused here, and a missing
+            // object is an empty request there and invalid_request here. Either way a request can only
+            // come out narrower or refused, never wider.
             string?[] names = [.. repositoryArray.EnumerateArray().Select(i => i.ValueKind is JsonValueKind.String ? i.GetString() : null)];
             KeyValuePair<string, string?>[] levels = [.. permissionObject.EnumerateObject().Select(p =>
                 KeyValuePair.Create(p.Name, p.Value.ValueKind is JsonValueKind.String ? p.Value.GetString() : null))];

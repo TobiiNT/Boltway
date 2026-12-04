@@ -362,4 +362,37 @@ public sealed class BrokerMcpTests : IAsyncLifetime
         Assert.Contains(broker.Logs.Events, e => e.Level == LogLevel.Trace);
         Assert.DoesNotContain(broker.Logs.Events, e => e.Everything().Contains(FakeGitHub.TokenMarker, StringComparison.Ordinal));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task S77_the_cap_never_makes_the_SDK_log_more_than_the_configuration_asked_for(bool namingTheProvider)
+    {
+        // A deployment that logs Warning and up, by the minimum level or by a rule naming the provider.
+        // The cap exists to keep the SDK out of Trace; raising it from Warning to Debug would be the
+        // cap turning into a floor, and a deployment seeing lines it did not ask for.
+        await using var gitHub = await FakeGitHub.StartAsync();
+        await using var broker = await BrokerHostFixture.StartAsync(
+            Rules,
+            before: services => services.AddLogging(logging =>
+            {
+                if (namingTheProvider)
+                {
+                    logging.AddFilter<LogSink>(category: null, LogLevel.Warning);
+                }
+                else
+                {
+                    logging.SetMinimumLevel(LogLevel.Warning);
+                }
+            }),
+            gitHub: gitHub);
+
+        using var response = await broker.McpAsync(
+            "tools/call", $$"""{"name":"github_token","arguments":{{AskOne}}}""", BrokerHostFixture.Token());
+
+        // The control: the call went through the SDK, so its silence below is the filter's doing.
+        Assert.Contains(FakeGitHub.TokenMarker, await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain(broker.Logs.Events, e =>
+            e.Category.StartsWith("ModelContextProtocol", StringComparison.Ordinal) && e.Level < LogLevel.Warning);
+    }
 }

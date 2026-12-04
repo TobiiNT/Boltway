@@ -138,8 +138,9 @@ that nothing in it is committed to. What is here is narrower and closer to the c
   route does, `GitHubTokenIssuer`, so the client, the decision, the mint, the refusal codes and the
   log lines are one implementation rather than two that agree; a refusal is a tool error carrying the
   code and the rule's id. `list_rules` answers the calling client's own rules, read-only. The SDK
-  logs whole messages at `Trace`, the minted token included, so the broker holds its log categories
-  at `Debug` and above whatever the configuration says (S-77, measured 2026-12-04).
+  logs whole messages at `Trace`, the minted token included, so the broker keeps its log categories
+  out of `Trace` whatever the configuration says, and never logs them at a lower level than the
+  configuration asks for (S-77, measured 2026-12-04).
 
   **What does not:** approvals and WebAuthn (S-80, S-81): a request a rule marks `approve` is
   refused with `403 approval_not_available` (a tool error with that code over MCP) and nothing is

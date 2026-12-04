@@ -161,7 +161,16 @@ internal sealed record GitHubTokenView(
     [property: JsonPropertyName("token")] string Token,
     [property: JsonPropertyName("expires_at")] string ExpiresAt,
     [property: JsonPropertyName("repositories")] IReadOnlyList<string> Repositories,
-    [property: JsonPropertyName("permissions")] IReadOnlyDictionary<string, string> Permissions);
+    [property: JsonPropertyName("permissions")] IReadOnlyDictionary<string, string> Permissions)
+{
+    /// <summary>
+    /// Everything but the token. A record's generated <c>ToString</c> prints every property, and
+    /// <c>MintedInstallationToken</c> has none for the same reason: nothing that formats an object it
+    /// was handed may find the value (S-77).
+    /// </summary>
+    public override string ToString() =>
+        $"GitHubTokenView {{ Token = [redacted], ExpiresAt = {ExpiresAt}, Repositories = [{string.Join(", ", Repositories)}] }}";
+}
 
 /// <summary>The calling client's rules.</summary>
 /// <param name="ClientId">The client they were selected for: the token's <c>client_id</c>.</param>
