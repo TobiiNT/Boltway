@@ -142,10 +142,14 @@ that nothing in it is committed to. What is here is narrower and closer to the c
   out of `Trace` whatever the configuration says, and never logs them at a lower level than the
   configuration asks for (S-77, measured 2026-12-04).
 
+  The host ships as an image, `ghcr.io/<owner>/boltway-broker`, built and tagged by the same CI
+  matrix as the other two hosts; it runs as uid 1654, the owner a secret file must have
+  (`hosts/Boltway.Broker.Host/README.md`).
+
   **What does not:** approvals and WebAuthn (S-80, S-81): a request a rule marks `approve` is
   refused with `403 approval_not_available` (a tool error with that code over MCP) and nothing is
-  minted, and there is no `approval_status` tool, which lands with approvals; the emergency lock (S-82); and an
-  image. A token GitHub minted wider than the request is refused but not revoked, so it lives at
+  minted, and there is no `approval_status` tool, which lands with approvals; and the emergency
+  lock (S-82). A token GitHub minted wider than the request is refused but not revoked, so it lives at
   GitHub until it expires; revoking it is not built. The Bitwarden adapter the design first named
   was measured and not built: its native library does not load on the Alpine image the other hosts
   use, and its licence is not open-source (`spec/bitwarden-sdk-native-2026-12-04.md`). The owner

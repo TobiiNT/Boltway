@@ -31,7 +31,7 @@ On with no flag, in the configuration the quickstart builds.
 | **Accounts** | Argon2id locally, or any OIDC provider upstream |
 | **MCP half** | Bearer gate, RFC 9728 metadata, per-tool policy on `tools/list` and `tools/call` |
 | **Rotation** | Publish-ahead key ring; the RS follows `jwks_uri` |
-| **Deployables** | Two images, plus a compose file and PostgreSQL |
+| **Deployables** | Three images (the server, the admin BFF, the credential broker), plus a compose file and PostgreSQL |
 | **Storage** | PostgreSQL or SQLite, one shared contract suite |
 | **Observability** | Three meters and an append-only admin audit log |
 
@@ -58,7 +58,8 @@ dotnet run --project samples/Boltway.Sample.ResourceServer        # terminal 2
 ./samples/drive-flow.sh                                           # terminal 3
 ```
 
-Or `cp .env.example .env && docker compose up` for both images, PostgreSQL and a TLS proxy.
+Or `cp .env.example .env && docker compose up` for the server and admin BFF images, PostgreSQL and a
+TLS proxy. The broker is not in that file: it needs a rule file and a GitHub App key first.
 
 ## Capabilities
 
@@ -120,7 +121,7 @@ suite that skips itself is green in exactly the situation where it measured noth
 | | |
 |---|---|
 | `src/` | The sixteen packages |
-| `hosts/` | Two images: the server, and the admin BFF |
+| `hosts/` | Three images: the server, the admin BFF, and the credential broker |
 | `testing/` | Contracts, shipped so you run the suite we do |
 | `samples/` | The smallest pair completing a whole flow |
 | `tests/` | One suite per package, plus architecture and public-API |
