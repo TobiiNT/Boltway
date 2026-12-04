@@ -10,9 +10,9 @@
     compiles against this yet. It stays off StructuralRuleTests.PackableProjects until its surface
     has settled, and joining that list is a diff somebody has to argue for.
 
-    One reference, Boltway.ResourceServer, and no Boltway.AuthorizationServer* at all (S-71). The
-    broker accepts this server's tokens and issues none; BrokerRuleTests in the architecture suite
-    reads the compiled references and fails on the first one that says otherwise.
+    Two references, Boltway.ResourceServer and Boltway.Mcp, and no Boltway.AuthorizationServer* at
+    all (S-71). The broker accepts this server's tokens and issues none; BrokerRuleTests in the
+    architecture suite reads the compiled references and fails on the first one that says otherwise.
   -->
 
   <PropertyGroup>
@@ -29,6 +29,14 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Boltway.ResourceServer\Boltway.ResourceServer.csproj" />
+
+    <!--
+      The MCP door (S-84): the SDK's transport, and ConnectorToolException, the one exception type
+      whose message the SDK puts on the wire, so a refusal reaches the model with its rule. Boltway.Mcp
+      references Boltway.ResourceServer and Boltway.OAuth.Net and nothing of the authorization server,
+      which BrokerRuleTests checks on the compiled references as for every broker reference.
+    -->
+    <ProjectReference Include="..\Boltway.Mcp\Boltway.Mcp.csproj" />
   </ItemGroup>
 
 </Project>
