@@ -8,8 +8,43 @@ the requirements are `spec/REQUIREMENTS.md` §13, `S-71` to `S-83`; what is buil
 [`docs/CAPABILITIES.md`](../../docs/CAPABILITIES.md).
 
 **Not built yet:** approvals (a request a rule marks `approve` is refused with
-`403 approval_not_available`), the emergency lock, and an image. There is no `Dockerfile` here; the
-host runs from `dotnet run` or a build of this project.
+`403 approval_not_available`) and the emergency lock.
+
+## The image
+
+`ghcr.io/<owner>/boltway-broker`, built from `Dockerfile` beside this file by the same CI job and
+matrix that build the authorization server and the admin BFF, with the same tags: the commit's sha,
+`b<number>`, and `latest` from `main`. A pull request builds it without pushing. Pin the sha rather
+than `latest` in anything a person is not editing by hand.
+
+It listens on 8080 and runs as **uid 1654**, the base image's `app` user. That number is the one a
+deployment needs: a secret file is refused unless only its owner can read it, so each file in
+`SECRET_DIRECTORY` is owned by 1654 with mode `0400` or `0600`. A file owned by root cannot be read
+by the broker, and one its group or others can read is refused (`FileSecretSource`). Mounting the
+directory read-only is fine; the broker never writes to it.
+
+```sh
+install -d -m 0700 -o 1654 -g 1654 ./secrets
+install -m 0400 -o 1654 -g 1654 github-app.pem ./secrets/github-app-key
+
+docker run --rm -p 8080:8080 \
+  -e AUTHORIZATION_SERVER=https://auth.example.com \
+  -e RESOURCE=https://broker.example.com \
+  -e RULE_FILE=/etc/broker/rules.json \
+  -e SECRET_DIRECTORY=/run/secrets \
+  -e GITHUB_APP_ID=12345 \
+  -e GITHUB_APP_INSTALLATION_ID=67890 \
+  -e GITHUB_APP_PRIVATE_KEY_SECRET=github-app-key \
+  -v "$PWD/rules.json:/etc/broker/rules.json:ro" \
+  -v "$PWD/secrets:/run/secrets:ro" \
+  ghcr.io/<owner>/boltway-broker:<sha>
+```
+
+Every setting problem is printed together and the container exits before it binds the port. With
+the settings right, the host still fetches the authorization server's signing keys before it
+starts, so an issuer it cannot reach is a failed start too. `/health` answers `{"status":"ok"}` and
+backs the image's `HEALTHCHECK`; it does not report `BUILD_SHA` or `BUILD_NUMBER` yet, which the
+image carries in its environment only.
 
 ## Settings
 
