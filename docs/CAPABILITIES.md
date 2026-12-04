@@ -142,14 +142,23 @@ that nothing in it is committed to. What is here is narrower and closer to the c
   out of `Trace` whatever the configuration says, and never logs them at a lower level than the
   configuration asks for (S-77, measured 2026-12-04).
 
+  The emergency lock (S-82): one setting, `EMERGENCY_LOCK=true` (`BrokerOptions.EmergencyLock`),
+  makes the broker refuse every call as `broker_locked` with one sentence, `423` on the route and a
+  tool error on every MCP tool, `list_rules` included, before any request is read, any rule decided
+  or GitHub asked; each refused call logs one line naming the client and the call. The token check
+  still answers first, and `/health` still answers `200`, as `{"status":"locked"}`. It is read at
+  startup, so turning it on or off is a restart. It is checked at the two doors rather than in the
+  mint path, so the approval routes and `approval_status` are covered when they land, provided the
+  routes are mapped in the group the lock guards; a test reads the routing table and the tool
+  listing to hold that. A token minted before the lock is not revoked.
+
   The host ships as an image, `ghcr.io/<owner>/boltway-broker`, built and tagged by the same CI
   matrix as the other two hosts; it runs as uid 1654, the owner a secret file must have
   (`hosts/Boltway.Broker.Host/README.md`).
 
   **What does not:** approvals and WebAuthn (S-80, S-81): a request a rule marks `approve` is
   refused with `403 approval_not_available` (a tool error with that code over MCP) and nothing is
-  minted, and there is no `approval_status` tool, which lands with approvals; and the emergency
-  lock (S-82). A token GitHub minted wider than the request is refused but not revoked, so it lives at
+  minted, and there is no `approval_status` tool, which lands with approvals. A token GitHub minted wider than the request is refused but not revoked, so it lives at
   GitHub until it expires; revoking it is not built. The Bitwarden adapter the design first named
   was measured and not built: its native library does not load on the Alpine image the other hosts
   use, and its licence is not open-source (`spec/bitwarden-sdk-native-2026-12-04.md`). The owner

@@ -48,6 +48,11 @@ namespace Boltway.Broker.Host;
 /// <item><term><c>GITHUB_APP_JWT_LIFETIME_SECONDS</c></term><description>
 /// Optional. How long the App's JWT lives, 300 unless set, at most 600.
 /// </description></item>
+/// <item><term><c>EMERGENCY_LOCK</c></term><description>
+/// Optional. <c>true</c> refuses every call with <c>423 broker_locked</c> (S-82,
+/// <see cref="BrokerOptions.EmergencyLock"/>); <c>false</c>, empty or unset leaves the broker open.
+/// Anything else is a failed start rather than either answer.
+/// </description></item>
 /// </list>
 /// <para>
 /// <b>Every problem is reported in one exception, before a port is bound (S-76, S-83).</b> The
@@ -83,6 +88,9 @@ public static class BrokerHost
         [GitHubSetting(nameof(GitHubAppOptions.ApiBaseUrl))] = "GITHUB_API_URL",
         [GitHubSetting(nameof(GitHubAppOptions.JwtLifetime))] = "GITHUB_APP_JWT_LIFETIME_SECONDS",
     };
+
+    /// <summary>The variable that turns the emergency lock on.</summary>
+    private const string EmergencyLock = "EMERGENCY_LOCK";
 
     /// <summary>The variable naming the secret directory. Not a <see cref="BrokerOptions"/> property: the library takes a source, not a directory.</summary>
     private const string SecretDirectory = "SECRET_DIRECTORY";
@@ -125,6 +133,7 @@ public static class BrokerHost
                 options.AuthorizationServer = issuer;
                 options.Resource = configuration[Settings[nameof(BrokerOptions.Resource)]];
                 options.RuleFile = configuration[Settings[nameof(BrokerOptions.RuleFile)]];
+                options.EmergencyLock = ReadLock(configuration, problems);
                 ConfigureGitHub(options.GitHub, configuration, problems);
             });
         }
@@ -155,6 +164,37 @@ public static class BrokerHost
         // After the broker, because the broker has just proved the issuer is usable; this call would
         // otherwise throw first, about one setting, and hide the rest of the list.
         services.AddJwksSigningKeys(issuer!);
+    }
+
+    /// <summary>
+    /// The lock's value. <c>true</c> or <c>false</c> in any case; empty or unset is <c>false</c>.
+    /// </summary>
+    /// <remarks>
+    /// Anything else is reported rather than read as either answer. An operator who wrote <c>yes</c>
+    /// or <c>1</c> meant to lock, and a broker that started open on it would be the one outcome they
+    /// did not ask for; one that does not start answers nobody, which is closer to what they meant,
+    /// and its log says which word to use.
+    /// </remarks>
+    private static bool ReadLock(IConfiguration configuration, List<BrokerConfigurationProblem> problems)
+    {
+        var value = configuration[EmergencyLock];
+
+        if (string.IsNullOrEmpty(value))
+        {
+            return false;
+        }
+
+        if (string.Equals(value, "true", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (!string.Equals(value, "false", StringComparison.OrdinalIgnoreCase))
+        {
+            problems.Add(new(EmergencyLock, "must be true or false; empty or unset is false."));
+        }
+
+        return false;
     }
 
     private static string GitHubSetting(string member) => nameof(BrokerOptions.GitHub) + "." + member;

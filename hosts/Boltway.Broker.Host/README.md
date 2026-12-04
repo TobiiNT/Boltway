@@ -8,7 +8,7 @@ the requirements are `spec/REQUIREMENTS.md` §13, `S-71` to `S-84`; what is buil
 [`docs/CAPABILITIES.md`](../../docs/CAPABILITIES.md).
 
 **Not built yet:** approvals (a request a rule marks `approve` is refused with
-`403 approval_not_available`, and there is no `approval_status` tool) and the emergency lock.
+`403 approval_not_available`, and there is no `approval_status` tool).
 
 ## The image
 
@@ -42,9 +42,10 @@ docker run --rm -p 8080:8080 \
 
 Every setting problem is printed together and the container exits before it binds the port. With
 the settings right, the host still fetches the authorization server's signing keys before it
-starts, so an issuer it cannot reach is a failed start too. `/health` answers `{"status":"ok"}` and
-backs the image's `HEALTHCHECK`; it does not report `BUILD_SHA` or `BUILD_NUMBER` yet, which the
-image carries in its environment only.
+starts, so an issuer it cannot reach is a failed start too. `/health` answers `{"status":"ok"}`, or
+`{"status":"locked"}` while the emergency lock is on, both with `200`, and backs the image's
+`HEALTHCHECK`; it does not report `BUILD_SHA` or `BUILD_NUMBER` yet, which the image carries in its
+environment only.
 
 ## Settings
 
@@ -63,6 +64,7 @@ than by the option it fills. `BrokerHost.cs` holds the same list for the code.
 | `GITHUB_APP_PRIVATE_KEY_SECRET` | yes | `github-app-key` | The App's private key's secret id: a file name in `SECRET_DIRECTORY`, checked against the file source's rules at startup. The file is read on every mint, never cached, so replacing it takes effect on the next request |
 | `GITHUB_API_URL` | no | `https://github.example.com/api/v3` | The REST API's base URL. `https://api.github.com` unless set; a GitHub Enterprise Server sets its own (GitHub documents `https://HOST/api/v3`; documentation, not measured). `https` only, no query |
 | `GITHUB_APP_JWT_LIFETIME_SECONDS` | no | `300` | How long the App's JWT lives. 300 unless set, at most 600, the ten minutes GitHub documents accepting (documentation, not measured) |
+| `EMERGENCY_LOCK` | no | `true` | The emergency lock, below. `true` refuses every call; `false`, empty or unset leaves the broker open. Any other value is a failed start rather than either answer, because an operator who wrote `yes` meant to lock |
 
 The private key is the PEM file GitHub hands out for an App. Put it in `SECRET_DIRECTORY` readable by
 the broker's user only (`chmod 600`); Docker and Compose secrets mounted at `/run/secrets` fit as
@@ -101,6 +103,7 @@ Every refusal is `{"error", "error_description", "rule_id"}`, `rule_id` only whe
 | `500` | `secret_unavailable`, `signing_key_invalid` | The App's key could not be read or used; the log says which and why |
 | `502` | `upstream_refused`, `upstream_redirected`, `upstream_too_large`, `upstream_timeout`, `upstream_unreachable`, `upstream_malformed`, `upstream_wider_than_requested` | GitHub did not answer with a token covering exactly what was asked. The status GitHub sent is named; its body never is |
 | `503` | `upstream_rate_limited` | This instance's own outbound budget for GitHub is spent; `Retry-After` says when to try again |
+| `423` | `broker_locked` | The emergency lock is on. Answered before the body is read, so a malformed request gets it too |
 
 Every mint, refused by GitHub or not, logs one line with the client, the rule, the requested
 repositories and permissions, and the outcome. The token is never in it.
@@ -124,6 +127,31 @@ the token (measured 2026-12-04, ModelContextProtocol 2.2.0). The broker therefor
 `ModelContextProtocol*` log category out of `Trace`, whatever the logging configuration asks for. It
 only ever raises a level: a configuration logging `Warning` and up gets `Warning` and up from the SDK
 too. The rest of the host logs at whatever level it is set to.
+
+## The emergency lock
+
+`EMERGENCY_LOCK=true` and a restart make the broker refuse every call until it is set back and
+restarted: `POST /v1/github/token` answers `423 broker_locked`, and every MCP tool, `list_rules`
+included, is a tool error `ToolError [broker_locked]` with the same sentence. Nothing is decided,
+nothing is minted, and GitHub is asked nothing. The token check still comes first, so a caller
+without a valid token gets the same `401` as from an open broker. `/health` says
+`{"status":"locked"}`, and every refused call logs one `Warning`, event `BrokerLocked` (302):
+
+```
+Broker locked: refused POST /v1/github/token for client <client_id>; the emergency lock is on (broker_locked).
+```
+
+It is a setting rather than an endpoint on purpose: whoever can change the broker's settings can
+lock it, and nobody who can only reach it can unlock it. It stops what the broker answers, not what
+it already handed out: a token minted before the lock lives at GitHub until it expires. Disabling
+one client at the authorization server stops that client within one access-token lifetime without
+locking everyone else.
+
+**Approvals, when they land, are covered by where the lock sits.** It is a convention on the group
+of routes that answer clients and a filter on every MCP tool call, not a check inside the mint path,
+so a pending approval a client asks about or an approver answers is refused through the same two
+doors. `EmergencyLockTests` reads the routing table and the tool listing rather than a list of names,
+so a route mapped outside that group fails it.
 
 ## Outbound calls
 

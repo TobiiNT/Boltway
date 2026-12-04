@@ -120,11 +120,19 @@ internal sealed class BrokerHostFixture : IAsyncDisposable
         string rules = DefaultRules,
         Action<IServiceCollection>? before = null,
         FakeGitHub? gitHub = null,
-        string apiPath = "")
+        string apiPath = "",
+        IReadOnlyDictionary<string, string?>? settings = null)
     {
         var file = new TempRuleFile(rules);
         var sink = new LogSink();
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(Settings(file.Path, gitHub?.BaseUrl + apiPath)).Build();
+        var values = Settings(file.Path, gitHub?.BaseUrl + apiPath);
+
+        foreach (var (name, value) in settings ?? new Dictionary<string, string?>())
+        {
+            values[name] = value;
+        }
+
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
 
         var host = await new HostBuilder()
             .ConfigureWebHost(web => web

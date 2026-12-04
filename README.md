@@ -71,7 +71,7 @@ Four states, kept apart on purpose. Full lists and the reasoning behind each:
 | **On** | The table above |
 | **Built, off by default** | `/revoke`, `/introspect`, `/logout`, `private_key_jwt`, `client_credentials`, admin API and CLI, admin reads over MCP, self-service, password recovery, a nested-groups claim |
 | **Absent on purpose** | jwt-bearer grant, pairwise `sub`, CIMD persistence |
-| **Not built yet** | Dynamic registration, `net8.0` targeting, rate limiting past two paths, the credential broker's approvals and emergency lock (its host, token check, rule matcher, file secret source, GitHub installation-token minting and MCP tools are built) |
+| **Not built yet** | Dynamic registration, `net8.0` targeting, rate limiting past two paths, the credential broker's approvals (its host, token check, rule matcher, file secret source, GitHub installation-token minting, MCP tools and emergency lock are built) |
 
 Off is not absent, and unbuilt is not refused. Conflating them is how a shipped capability spent a
 release filed under "not implemented", with nothing breaking and nobody looking.

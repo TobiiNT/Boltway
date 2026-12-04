@@ -63,7 +63,8 @@ internal sealed class BrokerTools(IServiceProvider services)
         + "A refusal names its reason code and, where a rule decided, the rule's id: no_rule_for_client, "
         + "not_covered_by_one_rule, empty_request, denied_by_rule, denied_by_unless, approval_not_available "
         + "(the rule needs a person's approval, which this broker cannot ask for yet), invalid_request, or a "
-        + "failure reaching GitHub. Call list_rules to see what this client may ask for.")]
+        + "failure reaching GitHub, or broker_locked (the operator has locked the broker; nothing is answered "
+        + "until they unlock it, so retrying does not help). Call list_rules to see what this client may ask for.")]
     public async Task<GitHubTokenView> GitHubTokenAsync(
         [Description("Repository names, without the owner: [\"service-a\"]. Exact strings; no wildcard.")] string[] repositories,
         [Description("Permission name to level, each level exactly read, write or admin: {\"contents\": \"read\", "
@@ -133,8 +134,11 @@ internal sealed class BrokerTools(IServiceProvider services)
         GitHubTokenIssuer.ClientIdOf(services.GetRequiredService<IHttpContextAccessor>().HttpContext)
         ?? throw Refuse(BrokerRefusal.NoClientId);
 
-    /// <summary>The route's refusal, as a tool error: its code, its sentence, and the rule that decided.</summary>
-    private static ConnectorToolException Refuse(BrokerRefusal refusal)
+    /// <summary>
+    /// The route's refusal, as a tool error: its code, its sentence, and the rule that decided. The
+    /// emergency lock's filter refuses through here too.
+    /// </summary>
+    internal static ConnectorToolException Refuse(BrokerRefusal refusal)
     {
         var reason = refusal.Description;
 
