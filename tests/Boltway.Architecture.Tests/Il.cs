@@ -84,9 +84,14 @@ internal static class Il
     }
 
     /// <summary>Every method in every assembly, including compiler-generated ones.</summary>
-    internal static IEnumerable<(AssemblyDefinition Assembly, TypeDefinition Type, MethodDefinition Method)> AllMethods()
+    internal static IEnumerable<(AssemblyDefinition Assembly, TypeDefinition Type, MethodDefinition Method)> AllMethods() =>
+        AllMethods(Assemblies);
+
+    /// <summary>Every method in the given assemblies. For a rule's control, which scans a fixture.</summary>
+    internal static IEnumerable<(AssemblyDefinition Assembly, TypeDefinition Type, MethodDefinition Method)> AllMethods(
+        IEnumerable<AssemblyDefinition> assemblies)
     {
-        foreach (var assembly in Assemblies)
+        foreach (var assembly in assemblies)
         {
             foreach (var module in assembly.Modules)
             {
@@ -139,11 +144,20 @@ internal static class Il
     }
 
     /// <summary>Every method that emits a call to <paramref name="predicate"/>.</summary>
-    internal static IReadOnlyList<MethodRef> CallersOf(Func<MethodReference, bool> predicate)
+    internal static IReadOnlyList<MethodRef> CallersOf(Func<MethodReference, bool> predicate) =>
+        CallersOf(predicate, Assemblies);
+
+    /// <summary>
+    /// The same search over the given assemblies. A rule's control runs its own predicate over a
+    /// fixture that commits the violation, so "found nothing" is shown to be a finding rather than a
+    /// predicate that cannot match.
+    /// </summary>
+    internal static IReadOnlyList<MethodRef> CallersOf(
+        Func<MethodReference, bool> predicate, IEnumerable<AssemblyDefinition> assemblies)
     {
         var callers = new List<MethodRef>();
 
-        foreach (var (assembly, type, method) in AllMethods())
+        foreach (var (assembly, type, method) in AllMethods(assemblies))
         {
             if (!method.HasBody)
             {

@@ -392,7 +392,17 @@ public sealed class StructuralRuleTests
         // Listed rather than pattern-matched. This rule went red when the resource server landed,
         // which is the mechanism working: a new holder of the capability is a diff a reviewer sees,
         // and the argument for it has to be written down before the list grows.
-        string[] permitted = ["Boltway.ResourceServer.Configuration.ProtectedResource"];
+        //
+        // The broker's configuration check is the same act for the same reason: the credential broker
+        // is a resource server naming itself, it discards the identifier once checked, and it holds
+        // no signing key (BrokerRuleTests.The_broker_mints_no_token_of_this_servers_kind). It is
+        // there so a bad RESOURCE joins the one startup list of problems (S-83) instead of
+        // arriving alone from ProtectedResource's singleton factory on the first request.
+        string[] permitted =
+        [
+            "Boltway.ResourceServer.Configuration.ProtectedResource",
+            "Boltway.Broker.Configuration.BrokerConfigurationCheck",
+        ];
 
         List<string> callers = [];
         List<string> strangers = [];

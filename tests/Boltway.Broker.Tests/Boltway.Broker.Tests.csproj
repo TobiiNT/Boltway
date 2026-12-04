@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The credential broker's tests. Each class names the requirement ids it proves
+    (spec/REQUIREMENTS.md section 13), and spec/REQUIREMENTS.md names these classes back.
+
+    It references the host as well as the library, so the host tests start the wiring
+    Program.cs starts rather than a copy of it. No InternalsVisibleTo grant: everything these tests
+    touch is public, which is also what a deployment replacing a seam would touch.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Boltway.Broker\Boltway.Broker.csproj" />
+    <ProjectReference Include="..\..\hosts\Boltway.Broker.Host\Boltway.Broker.Host.csproj" />
+  </ItemGroup>
+
+</Project>

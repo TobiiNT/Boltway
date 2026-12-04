@@ -3,6 +3,7 @@
     <Project Path="src/Boltway.AuthorizationServer.Mcp/Boltway.AuthorizationServer.Mcp.csproj" />
     <Project Path="src/Boltway.AuthorizationServer/Boltway.AuthorizationServer.csproj" />
     <Project Path="src/Boltway.AuthorizationServer.Abstractions/Boltway.AuthorizationServer.Abstractions.csproj" />
+    <Project Path="src/Boltway.Broker/Boltway.Broker.csproj" />
     <Project Path="src/Boltway.Federation.Google/Boltway.Federation.Google.csproj" />
     <Project Path="src/Boltway.Federation.Oidc/Boltway.Federation.Oidc.csproj" />
     <Project Path="src/Boltway.Identity/Boltway.Identity.csproj" />
@@ -21,6 +22,7 @@
   <Folder Name="/hosts/">
     <Project Path="hosts/Boltway.AdminBff/Boltway.AdminBff.csproj" />
     <Project Path="hosts/Boltway.AuthorizationServer.Host/Boltway.AuthorizationServer.Host.csproj" />
+    <Project Path="hosts/Boltway.Broker.Host/Boltway.Broker.Host.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Boltway.Sample.AuthorizationServer/Boltway.Sample.AuthorizationServer.csproj" />
@@ -36,6 +38,7 @@
     <Project Path="tests/Boltway.Architecture.Tests/Boltway.Architecture.Tests.csproj" />
     <Project Path="tests/Boltway.AuthorizationServer.Mcp.Tests/Boltway.AuthorizationServer.Mcp.Tests.csproj" />
     <Project Path="tests/Boltway.AuthorizationServer.Tests/Boltway.AuthorizationServer.Tests.csproj" />
+    <Project Path="tests/Boltway.Broker.Tests/Boltway.Broker.Tests.csproj" />
     <Project Path="tests/Boltway.Identity.Tests/Boltway.Identity.Tests.csproj" />
     <Project Path="tests/Boltway.Interaction.Tests/Boltway.Interaction.Tests.csproj" />
     <Project Path="tests/Boltway.Mcp.Tests/Boltway.Mcp.Tests.csproj" />

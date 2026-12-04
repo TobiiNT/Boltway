@@ -1,0 +1,81 @@
+using Boltway.Broker.Rules;
+using Boltway.OAuth.Primitives.Ids;
+
+namespace Boltway.Broker.Configuration;
+
+/// <summary>
+/// Every startup check on a broker's configuration, collected rather than thrown one at a time
+/// (S-76, S-83).
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>The issuer and resource checks repeat what <c>ProtectedResource.TryCreate</c> does</b>, and
+/// that is deliberate: that type is internal to <c>Boltway.ResourceServer</c> and is built by a
+/// singleton factory on first resolution, so its failure arrives alone and late. Made here, the two
+/// failures join the rule file's in one list before anything is registered.
+/// </para>
+/// <para>
+/// <b>This is the one type in the broker that calls <c>ResourceIdentifier.TryRegister</c>, and it
+/// is named in <c>Only_a_resource_registry_mints_a_resource_identifier</c>'s allow-list for that.</b>
+/// The argument is the resource server's own: a service naming the resource it <i>is</i>, from its
+/// own configuration, is the opposite direction from an authorization server choosing which
+/// audience a token it signs will carry. The identifier is discarded after the check, and the
+/// broker holds no signing key to put it in a token with (S-71, held by
+/// <c>BrokerRuleTests.The_broker_mints_no_token_of_this_servers_kind</c>).
+/// </para>
+/// </remarks>
+internal static class BrokerConfigurationCheck
+{
+    /// <summary>Check the options, and read the rule file unless a rule source was registered.</summary>
+    /// <param name="options">The configured options.</param>
+    /// <param name="readRuleFile">Whether the rule file is the rule source.</param>
+    /// <param name="rules">The loaded rules, when <paramref name="readRuleFile"/> and nothing is wrong.</param>
+    /// <returns>Every problem. Empty when the configuration is usable.</returns>
+    internal static List<BrokerConfigurationProblem> Run(BrokerOptions options, bool readRuleFile, out RuleSet? rules)
+    {
+        rules = null;
+        var problems = new List<BrokerConfigurationProblem>();
+
+        if (!IssuerString.TryCreate(options.AuthorizationServer, out _, out var issuerError))
+        {
+            problems.Add(new(nameof(BrokerOptions.AuthorizationServer), issuerError ?? "not a usable issuer."));
+        }
+
+        if (!ResourceIdentifier.TryRegister(options.Resource, out var resource, out var resourceError))
+        {
+            problems.Add(new(nameof(BrokerOptions.Resource), resourceError ?? "not a usable resource identifier."));
+        }
+        else if (resource!.Canonical.Contains('?', StringComparison.Ordinal))
+        {
+            // ProtectedResource refuses this too, for its reason: the metadata document is routed by
+            // path, so a query cannot tell two resources apart.
+            problems.Add(new(
+                nameof(BrokerOptions.Resource),
+                "has a query component, which the protected-resource metadata cannot be routed by."));
+        }
+
+        if (!readRuleFile)
+        {
+            return problems;
+        }
+
+        if (string.IsNullOrEmpty(options.RuleFile))
+        {
+            problems.Add(new(
+                nameof(BrokerOptions.RuleFile),
+                "missing. Without rules the broker refuses everything, and a broker started that way is a "
+                + "configuration mistake rather than a policy."));
+            return problems;
+        }
+
+        var loaded = RuleFileLoader.Load(options.RuleFile);
+        problems.AddRange(loaded.Problems.Select(p => new BrokerConfigurationProblem(nameof(BrokerOptions.RuleFile), p)));
+
+        if (problems.Count == 0)
+        {
+            rules = loaded.Rules;
+        }
+
+        return problems;
+    }
+}
