@@ -50,7 +50,16 @@ public sealed class ResourceAliasTests
     {
         var request = Build.ValidRequest(ClientId);
         request["redirect_uri"] = [RedirectUri];
-        request["resource"] = resources;
+        // None at all is a request that names no resource, not one naming an empty list.
+        if (resources.Length == 0)
+        {
+            request.Remove("resource");
+        }
+        else
+        {
+            request["resource"] = resources;
+        }
+
         return request;
     }
 
@@ -264,12 +273,23 @@ public sealed class ResourceAliasTests
     [Fact]
     public async Task An_alias_is_never_a_default()
     {
+        // One registration that does not require `resource` is the one case where A-02 picks a
+        // default, and only because nothing else could have been meant. Counted as a second
+        // candidate, the alias would turn that default into null and the request below into
+        // `invalid_target`; served as a candidate of its own, it would be recorded beside the
+        // registration. Either way the assertions below fail.
         var registry = ConfiguredResourceRegistry.Create(
             Resources(Origin), requireResourceParameter: false, null, null, Aliases(Origin, Alias));
 
         var fallback = await registry.DefaultForAsync(Client(), CancellationToken.None);
 
         Assert.Equal(Origin, fallback?.Canonical);
+
+        var outcome = await Pipeline(registry)
+            .ValidateAsync(Build.Context(AuthorizeRequest()), CancellationToken.None);
+
+        var validated = Assert.IsType<AuthorizeOutcome.Validated>(outcome);
+        Assert.Equal(Origin, Assert.Single(validated.Context.Resources).Canonical);
     }
 
     // ------------------------------------------------------------------ startup validation
@@ -405,6 +425,42 @@ public sealed class ResourceAliasTests
         Assert.Contains("not under its path", prefixOnly.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    // Starts with the owner's path and climbs out of it.
+    [InlineData("https://mcp.example.com/tenant-a/../tenant-b/mcp")]
+    [InlineData("https://mcp.example.com/tenant-a/mcp/..")]
+    [InlineData("https://mcp.example.com/tenant-a/./mcp")]
+    // The same segments percent-encoded, which RFC 3986 section 2.3 makes the same characters.
+    [InlineData("https://mcp.example.com/tenant-a/%2E%2E/tenant-b/mcp")]
+    [InlineData("https://mcp.example.com/tenant-a/%2e./tenant-b/mcp")]
+    public void An_alias_with_a_dot_segment_is_refused(string alias)
+    {
+        // Ordinally under tenant-a, so the path check alone would take it. A component that resolves
+        // dot segments (RFC 3986 section 5.2.4) reads it as tenant-b's.
+        const string TenantA = "https://mcp.example.com/tenant-a";
+
+        var thrown = Refused(Aliases(TenantA, alias), TenantA);
+
+        Assert.Contains("dot segment", thrown.Message, StringComparison.Ordinal);
+        Assert.Contains($"'{alias}'", thrown.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    // Dots inside a segment are not dot segments: the control.
+    [InlineData("https://mcp.example.com/tenant-a/mcp.v2")]
+    [InlineData("https://mcp.example.com/tenant-a/...")]
+    [InlineData("https://mcp.example.com/tenant-a/.well-known-ish")]
+    public async Task An_alias_with_dots_inside_a_segment_is_the_control(string alias)
+    {
+        const string TenantA = "https://mcp.example.com/tenant-a";
+
+        var registry = ConfiguredResourceRegistry.Create(
+            Resources(TenantA), true, null, null, Aliases(TenantA, alias));
+
+        Assert.True(RequestedResource.TryParse(alias, out var requested));
+        Assert.Equal(TenantA, (await registry.ResolveAsync(requested, Client(), CancellationToken.None))?.Canonical);
+    }
+
     [Fact]
     public async Task An_alias_under_its_registrations_path_is_the_control()
     {
@@ -461,17 +517,21 @@ public sealed class ResourceAliasTests
     /// to itself through <see cref="IResourceRegistry.ResolveAsync"/>, and
     /// <see cref="IResourceRegistry.ResolveAliasAsync"/> answers what the test says.
     /// </summary>
-    private sealed class CustomRegistry(Func<string, string?> alias) : IResourceRegistry
+    private sealed class CustomRegistry(Func<string, string?> alias, bool refusesClient = false) : IResourceRegistry
     {
         public int ResolveCalls { get; private set; }
 
         public int AliasCalls { get; private set; }
 
+        /// <summary>
+        /// A per-client permission withdrawn: <see cref="ResolveAsync"/> declines every value for
+        /// this client, which is how a registry refuses one (null, the same as unknown).
+        /// </summary>
         public ValueTask<ResourceIdentifier?> ResolveAsync(
             RequestedResource requested, ClientRecord client, CancellationToken cancellationToken)
         {
             ResolveCalls++;
-            return ValueTask.FromResult(Mint(requested.Value));
+            return ValueTask.FromResult(refusesClient ? null : Mint(requested.Value));
         }
 
         public ValueTask<ResourceIdentifier?> ResolveAliasAsync(
@@ -527,6 +587,32 @@ public sealed class ResourceAliasTests
         Assert.Null(narrowed.Error);
         Assert.Equal(Origin, narrowed.Resource!.Canonical);
         Assert.Equal(1, registry.AliasCalls);
+
+        // The target was put to ResolveAsync, the client check a request naming it directly gets.
+        Assert.Equal(1, registry.ResolveCalls);
+    }
+
+    [Fact]
+    public async Task A_custom_registry_that_refuses_the_client_refuses_it_by_alias_too()
+    {
+        // The registry still knows the alias, and the grant still covers its target; what changed
+        // is that ResolveAsync declines this client. Naming the resource's own URL is refused, and
+        // naming its alias must be refused the same way, not served on the alias lookup's word.
+        var registry = new CustomRegistry(value => value == Alias ? Origin : null, refusesClient: true);
+
+        var byAlias = await NarrowAsync(registry, Alias, Origin);
+        var byCanonical = await NarrowAsync(registry, Origin, Origin);
+
+        foreach (var narrowed in new[] { byAlias, byCanonical })
+        {
+            Assert.Null(narrowed.Resource);
+            var rejection = Assert.IsType<GrantOutcome.Failed>(narrowed.Error).Rejection;
+            Assert.Equal(ReasonCode.ResourceUnavailable, rejection.Reason);
+            Assert.Equal(NotAvailable, rejection.Description);
+            Assert.Equal(
+                $"client_id={ClientId}; resource={Origin}; the registry declined it",
+                rejection.PrivateDetail);
+        }
     }
 
     [Theory]

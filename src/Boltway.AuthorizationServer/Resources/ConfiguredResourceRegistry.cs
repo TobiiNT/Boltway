@@ -317,9 +317,10 @@ public sealed class ConfiguredResourceRegistry : IResourceRegistry
     {
         ArgumentNullException.ThrowIfNull(client);
 
-        // Aliases only. A registration's own identifier is not an alias of anything, and answering
-        // it here would let the token endpoint treat a value it just found outside the grant as
-        // something to look up twice.
+        // Aliases only, not the registrations ResolveAsync answers. The token endpoint asks this
+        // only for a value outside the grant and then puts what comes back through ResolveAsync, so
+        // a registration's own identifier is already ResolveAsync's to answer; returning it here
+        // too would make this a second ResolveAsync rather than the alias lookup it is.
         return ValueTask.FromResult(
             _byAlias.TryGetValue(requested.Value, out var registration) ? registration.Resource : null);
     }
@@ -371,6 +372,8 @@ public sealed class ConfiguredResourceRegistry : IResourceRegistry
     /// server that serves one resource and is named by a path below it as well. An alias on another host
     /// would let a grant for one server be refreshed under a name that belongs to another, which is
     /// the cross-resource confusion RFC 8707 exists to stop; one with no path is the origin itself.
+    /// "Below" is a byte prefix, so a <c>.</c> or <c>..</c> segment, which a resolver would read as
+    /// another path, is refused too.
     /// </para>
     /// <para>
     /// <b>No query</b>, because RFC 9728 §1.2 says a resource identifier should not have one and
@@ -462,6 +465,17 @@ public sealed class ConfiguredResourceRegistry : IResourceRegistry
                 + "itself is a resource to register, not an alias.";
         }
 
+        // No `.` or `..` segment, encoded or not (RFC 3986 section 2.3 makes %2E a dot). The path
+        // check below compares bytes, and https://host/tenant-a/../tenant-b/mcp starts with
+        // tenant-a's path; a proxy, a framework or a client that resolves dot segments (RFC 3986
+        // section 5.2.4) reads it as tenant-b's. TryRegister leaves them alone, because a
+        // registration names itself and has no prefix rule to escape.
+        if (HasDotSegment(alias[origin.Length..]))
+        {
+            return prefix + "which has a dot segment ('.' or '..'). Resolved, it names a path other "
+                + "than the one it is written under, so it is refused rather than compared as written.";
+        }
+
         // Below the owner's own path when it has one. The origin alone would let a resource at
         // https://host/tenant-a take https://host/tenant-b/mcp, a URL that names somebody else's
         // part of the host; a token for tenant-a would then be what a client asking for tenant-b
@@ -474,6 +488,22 @@ public sealed class ConfiguredResourceRegistry : IResourceRegistry
         }
 
         return null;
+    }
+
+    /// <summary>Whether a path has a segment that is <c>.</c> or <c>..</c>, percent-encoded or not.</summary>
+    private static bool HasDotSegment(string path)
+    {
+        foreach (var segment in path.Split('/'))
+        {
+            var decoded = segment.Replace("%2E", ".", StringComparison.OrdinalIgnoreCase);
+
+            if (decoded is "." or "..")
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>The scheme and authority of a canonical <c>https</c> identifier.</summary>

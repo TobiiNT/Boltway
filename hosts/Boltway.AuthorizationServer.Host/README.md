@@ -449,8 +449,8 @@ RESOURCES='{"https://api.example.com":{"name":"API","scopes":"read write","alias
   as an entry of its own is later made an alias of another entry, a refresh of that grant is refused
   rather than issued for the other entry.
 - **Refused at startup, every problem at once:** an alias that is not canonical, is not `https`, has
-  a query or a fragment, is on another origin, has no path, is not under its entry's own path when
-  the entry has one, is itself an entry, or appears twice; and an `aliases` on an entry that does
+  a query or a fragment, is on another origin, has no path, has a `.` or `..` segment, is not under
+  its entry's own path when the entry has one, is itself an entry, or appears twice; and an `aliases` on an entry that does
   not exist.
 - **None is the default**, and with none every refusal is what it was.
 

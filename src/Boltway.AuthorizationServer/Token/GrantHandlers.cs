@@ -802,11 +802,17 @@ public static class ResourceNarrowing
             // resource it does not record. A value that is no alias, or an alias of a resource
             // outside the grant, falls through to the refusal below, unchanged. ResolveAliasAsync
             // rather than ResolveAsync, so a registry with no aliases is asked nothing new.
+            //
+            // The target then goes through ResolveOneAsync, the path a request naming it directly
+            // takes, and is not served on the alias lookup's word. ResolveAsync is where a registry
+            // refuses a client per resource, and ResolveAliasAsync answers only what an alias names:
+            // served from here, a client whose permission was withdrawn would be refused for the
+            // resource's own URL and served for its alias.
             if (parsed
                 && await registry.ResolveAliasAsync(parsedRequest, client, cancellationToken) is { } aliased
                 && permitted.Contains(aliased.Canonical, StringComparer.Ordinal))
             {
-                return new NarrowedResource(aliased, null);
+                return await ResolveOneAsync(aliased.Canonical, permitted, client, registry, cancellationToken);
             }
 
             return Failed(

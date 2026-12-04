@@ -80,7 +80,8 @@ public sealed record ResourceRegistration(
     /// <para>
     /// <b>Under the registration's own path.</b> On the same origin, and below
     /// <see cref="Resource"/>'s path when it has one: <c>https://host/tenant-a</c> may take
-    /// <c>https://host/tenant-a/mcp</c> and not <c>https://host/tenant-b/mcp</c>.
+    /// <c>https://host/tenant-a/mcp</c> and not <c>https://host/tenant-b/mcp</c>, nor
+    /// <c>https://host/tenant-a/../tenant-b/mcp</c>, whose dot segment a resolver reads as tenant-b.
     /// </para>
     /// <para>
     /// An <see cref="IResourceRegistry"/> other than <c>ConfiguredResourceRegistry</c> decides for
@@ -154,11 +155,25 @@ public interface IResourceRegistry
     /// <remarks>
     /// <para>
     /// <b>Asked only by the token endpoint, and only for a <c>resource</c> outside the grant</b>,
-    /// just before it would refuse. A result the grant covers is served; anything else, null
-    /// included, is refused with exactly the words it was refused with before this member existed.
-    /// An MCP client authorizes with the resource from RFC 9728 metadata and refreshes with the MCP
-    /// server's URL, a path under it; this is the one question that lets that refresh succeed on a
-    /// grant for the resource.
+    /// just before it would refuse. A result outside the grant, null included, is refused with
+    /// exactly the words it was refused with before this member existed. An MCP client authorizes
+    /// with the resource from RFC 9728 metadata and refreshes with the MCP server's URL, a path
+    /// under it; this is the one question that lets that refresh succeed on a grant for the
+    /// resource.
+    /// </para>
+    /// <para>
+    /// <b>A result is a name to check, not a decision to serve.</b> A result the grant covers then
+    /// goes through <see cref="ResolveAsync"/>, exactly as a request naming it directly does, and
+    /// is served only if that returns it and the grant covers what it returns. So a per-client
+    /// check an implementation makes in <see cref="ResolveAsync"/> holds for an alias too: answer
+    /// here only which resource the value names, and refuse clients there.
+    /// </para>
+    /// <para>
+    /// <b>A decorator forwards both members.</b> <c>/authorize</c> asks only
+    /// <see cref="ResolveAsync"/>, and <c>ConfiguredResourceRegistry</c> answers an alias there; the
+    /// token endpoint asks this member first. A wrapper that forwards <see cref="ResolveAsync"/> and
+    /// not this one inherits the default, so its aliases work at <c>/authorize</c> and are refused
+    /// at refresh and <c>client_credentials</c>, which is the failure aliases exist to remove.
     /// </para>
     /// <para>
     /// <b>A separate member rather than a second use of <see cref="ResolveAsync"/>, so that a
