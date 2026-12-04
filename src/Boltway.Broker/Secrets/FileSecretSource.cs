@@ -220,10 +220,18 @@ public sealed class FileSecretSource : ISecretSource
         }
     }
 
-    /// <summary>The file an id names, or a refusal saying why the id is not a file name.</summary>
-    private string Resolve(string secretId)
+    /// <summary>
+    /// Why an id is not a file name this source reads, or <see langword="null"/> when it is one. What
+    /// a host checks a configured id with at startup, so a bad one is reported with every other
+    /// problem rather than at the first read.
+    /// </summary>
+    /// <param name="secretId">The id.</param>
+    /// <returns>The reason, as a clause, or <see langword="null"/>.</returns>
+    public static string? CheckId(string secretId)
     {
-        var refusal = secretId switch
+        ArgumentNullException.ThrowIfNull(secretId);
+
+        return secretId switch
         {
             "" => "it is empty",
             _ when secretId.IndexOfAny(['/', '\\', ':', '\0']) >= 0 => "it contains a path separator, ':' or NUL",
@@ -232,6 +240,12 @@ public sealed class FileSecretSource : ISecretSource
             _ when secretId.Contains('*', StringComparison.Ordinal) => "it contains '*', and nothing here is a pattern",
             _ => null,
         };
+    }
+
+    /// <summary>The file an id names, or a refusal saying why the id is not a file name.</summary>
+    private string Resolve(string secretId)
+    {
+        var refusal = CheckId(secretId);
 
         if (refusal is null)
         {

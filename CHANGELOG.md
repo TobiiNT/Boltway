@@ -18,9 +18,15 @@ Three conventions, because a changelog nobody can rely on is worse than none:
 
 ## [0.8.0]
 
-0.8.0 rather than 0.7.2: a service account that obtained a token for a resource none of its scopes
-define is refused now, and a deployment could have depended on that, which `VERSIONING.md` puts on
-the minor number. No public signature changed.
+0.8.0 rather than 0.7.2, for two reasons either of which would be enough: a service account that
+obtained a token for a resource none of its scopes define is refused now, and a deployment could
+have depended on that, which `VERSIONING.md` puts on the minor number; and this release adds public
+surface to `Boltway.OAuth.Net`. No public signature changed or was removed, so code compiled against
+0.7.1 links unchanged.
+
+### Added
+
+- **A guarded JSON POST with a bearer, for minting a credential at an upstream.** New `IUpstreamJsonClient` with one method, `PostJsonAsync(UpstreamJsonRequest, CancellationToken)`, implemented by `UpstreamEndpointClient`; new `UpstreamJsonRequest` (the URL, a `FetchPurpose`, the JSON body, a required `UpstreamClientSecret` sent as `Authorization: Bearer`, `Accept`, extra headers, the 2xx status that counts as success, a byte cap and a timeout); new `FetchPurpose.UpstreamCredentialMint`. It goes through the same guarded transport as every other outbound call: no redirects, the address check, the pinned connection, the timeouts and the per-host budget. A header the transport sets itself (`Authorization`, `Accept`, `Content-Type`, `Content-Length`, `Host`) is refused in `Headers` rather than sent twice, and a non-2xx expected status is refused. A new interface rather than a member on `IUpstreamEndpointClient`, so nobody who implemented that interface has to add one. The upstream's body is never part of a failure's detail.
 
 ### Fixed
 

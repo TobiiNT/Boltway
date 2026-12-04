@@ -740,6 +740,7 @@ of the table is that the answer is written down before that changes.
 | `CimdClientResolver` cache | *n* × the fetches, and *n* windows in which a retired client document is still trusted | Accept |
 | `JwksKeySource` cache (resource server) | *n* × the fetches against the authorization server's own JWKS | Accept |
 | `UpstreamEndpointClient` per-host budget (federation) | *n* × the requests to an upstream identity provider | Accept |
+| `UpstreamEndpointClient` per-host budget (the broker's GitHub mint, 600/min) | *n* × the mint requests one GitHub host receives from the broker | Accept. A second broker replica also needs nothing else shared today: it caches no secret and keeps no approval, because neither is built |
 | `AdminBff`'s in-memory `ITicketStore` | An operator is signed out whenever the load balancer moves them | Shared `ITicketStore`, or sticky sessions |
 
 **Three things are not on this list because the production checklist already forces them**: durable

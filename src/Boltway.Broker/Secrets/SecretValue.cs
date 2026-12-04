@@ -18,9 +18,10 @@ namespace Boltway.Broker.Secrets;
 /// <para>
 /// <b><see cref="Reveal"/> is the one way out, and who may call it is a list in a test.</b>
 /// <c>BrokerRuleTests.Only_the_named_types_reveal_a_secret</c> reads the compiled IL of every
-/// shipped assembly and fails on any caller not on its allow-list. The list is empty until the
-/// signer that needs a private key exists; adding that signer is adding one line there, made by
-/// somebody who read why. Reflection is not something an IL scan can see, and nothing here uses it.
+/// shipped assembly and fails on any caller not on its allow-list. The list names one type, the
+/// signer of the GitHub App's JWT, with the argument for it; adding another is adding one line
+/// there, made by somebody who read why. Reflection is not something an IL scan can see, and
+/// nothing here uses it.
 /// </para>
 /// <para>
 /// A class rather than a record, because a record generates a <see cref="ToString()"/> that prints

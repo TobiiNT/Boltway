@@ -6,7 +6,8 @@ using Boltway.OAuth.Net.RateLimiting;
 namespace Boltway.OAuth.Net;
 
 /// <summary>
-/// The secret this server holds at an upstream identity provider.
+/// A credential this process presents to an upstream: its client secret at an identity provider, or
+/// a bearer credential at an API (<see cref="UpstreamJsonRequest.BearerToken"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -243,7 +244,8 @@ public sealed class UpstreamFormRequest
 }
 
 /// <summary>
-/// Talks to an upstream identity provider's endpoints.
+/// Talks to an upstream identity provider's endpoints, and to an operator-configured API that mints
+/// a credential (<see cref="IUpstreamJsonClient"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -285,12 +287,13 @@ public sealed class UpstreamFormRequest
 /// <para>
 /// <b>The credential never leaves this file except onto the socket.</b> It arrives as an
 /// <see cref="UpstreamClientSecret"/>, whose value only this assembly can read; it is written into
-/// a form field or an <c>Authorization</c> header inside <see cref="PostFormAsync"/>; and no
+/// a form field or an <c>Authorization</c> header inside <see cref="PostFormAsync"/> or
+/// <see cref="PostJsonAsync"/>; and no
 /// <see cref="FetchOutcome"/> this method returns contains anything derived from it. This class
 /// logs nothing - it takes no logger - so there is no line for it to appear in.
 /// </para>
 /// </remarks>
-public sealed class UpstreamEndpointClient : IUpstreamEndpointClient, IDisposable
+public sealed class UpstreamEndpointClient : IUpstreamEndpointClient, IUpstreamJsonClient, IDisposable
 {
     /// <summary>Byte cap for a discovery or JWKS document.</summary>
     /// <remarks>
@@ -402,6 +405,59 @@ public sealed class UpstreamEndpointClient : IUpstreamEndpointClient, IDisposabl
         return await _transport.SendAsync(
             request.Url,
             new GuardedRequestBody(fields, authorization),
+            request.MaxBytes > 0 ? request.MaxBytes : TokenResponseByteCap,
+            request.Timeout ?? _options.TotalTimeout,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Headers a <see cref="UpstreamJsonRequest"/> may not set: the credential's, and the ones this
+    /// client writes itself.
+    /// </summary>
+    private static readonly HashSet<string> ReservedHeaders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Authorization", "Accept", "Content-Type", "Content-Length", "Host",
+    };
+
+    /// <inheritdoc />
+    public async Task<FetchOutcome> PostJsonAsync(UpstreamJsonRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        // Checked before the budget is charged and before anything is resolved, so a request that
+        // is refused sends nothing. The message names the header and never the value, which is
+        // where a misplaced credential would be.
+        foreach (var (name, _) in request.Headers)
+        {
+            if (ReservedHeaders.Contains(name))
+            {
+                throw new ArgumentException(
+                    $"The header '{name}' is set by the client, not by a request: the credential goes in "
+                    + "BearerToken, and Accept in Accept.",
+                    nameof(request));
+            }
+        }
+
+        if (request.ExpectedStatus is < 200 or > 299)
+        {
+            throw new ArgumentException(
+                $"The expected status {request.ExpectedStatus} is not a success; any other status is reported as NotOk.",
+                nameof(request));
+        }
+
+        if (Refused(request.Url) is { } refusal)
+        {
+            return refusal;
+        }
+
+        return await _transport.SendAsync(
+            request.Url,
+            new GuardedRequestBody(
+                request.Body,
+                "Bearer " + request.BearerToken.Reveal(),
+                request.Accept,
+                request.Headers,
+                request.ExpectedStatus),
             request.MaxBytes > 0 ? request.MaxBytes : TokenResponseByteCap,
             request.Timeout ?? _options.TotalTimeout,
             cancellationToken);

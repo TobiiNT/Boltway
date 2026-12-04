@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Boltway.Broker.Configuration;
 using Boltway.Broker.Host;
 using Boltway.Broker.Matching;
@@ -22,12 +23,11 @@ namespace Boltway.Broker.Tests;
 /// appear nowhere else in the repository, so a hit means the value travelled.
 /// </para>
 /// <para>
-/// <b>What this does not yet prove, said plainly.</b> Nothing in the broker reads a secret on a
-/// request today: <c>FileSecretSource</c> exists and the host registers it, but no signer calls it.
 /// The paths swept below are every refusal and failure path that exists - the bearer gate's 401s,
-/// each matcher refusal, the startup failures, and every way the file source refuses a read - with a
-/// secret holding the marker in reach the whole time. The sweep becomes a test of the mint path when
-/// it is built, by adding it to the list.
+/// each matcher refusal, the startup failures, every way the file source refuses a read, and the
+/// mint path's success and each of its failures - with a secret holding the marker in reach the
+/// whole time. The mint sweep also looks for the App's key, the JWT signed with it, and a token
+/// GitHub minted that the broker refused to hand out.
 /// </para>
 /// </remarks>
 public sealed class SecretLeakTests
@@ -132,7 +132,8 @@ public sealed class SecretLeakTests
 
         // The control: the same path with a good token is not refused by the gate, so the sweep
         // above was through the gate's refusals rather than through a host that refuses everything.
-        await Drive(HttpMethod.Post, "/v1/github/token", validToken, HttpStatusCode.NotFound);
+        // No body, so the mint route refuses it as a malformed request before deciding anything.
+        await Drive(HttpMethod.Post, "/v1/github/token", validToken, HttpStatusCode.BadRequest);
 
         // Every matcher refusal, through the authorizer that writes the decision line.
         var authorizer = broker.Services.GetRequiredService<CredentialRequestAuthorizer>();
@@ -161,6 +162,85 @@ public sealed class SecretLeakTests
         foreach (var marker in callerMarkers)
         {
             Assert.DoesNotContain(marker, everything, StringComparison.Ordinal);
+        }
+    }
+
+    // ---- The mint path -------------------------------------------------------------------------
+
+    [Fact]
+    public async Task S77_no_mint_path_logs_or_returns_the_apps_key_the_jwt_or_a_token_it_did_not_hand_out()
+    {
+        const string UpstreamMarker = "upstream-body-marker-71c3e9a0d5b8";
+        const string Request = """{"repositories":["service-a"],"permissions":{"contents":"read"}}""";
+
+        await using var gitHub = await FakeGitHub.StartAsync();
+        await using var broker = await BrokerHostFixture.StartAsync(gitHub: gitHub);
+
+        // A key that will not import, holding the secret marker, on a broker of its own.
+        await using var badKey = await BrokerHostFixture.StartAsync(
+            gitHub: gitHub,
+            before: services => services.AddSingleton<ISecretSource>(new FixedSecretSource(
+                (BrokerHostFixture.KeySecretId, "-----BEGIN RSA PRIVATE KEY-----\n" + SecretMarker + "\n-----END RSA PRIVATE KEY-----"))));
+
+        var refusals = new List<string>();
+
+        async Task<string> Mint(BrokerHostFixture on, Func<GitHubRequest, (int, string)> respond, HttpStatusCode expected)
+        {
+            gitHub.Respond = respond;
+            using var response = await on.MintAsync(Request);
+            Assert.Equal(expected, response.StatusCode);
+            var body = await response.Content.ReadAsStringAsync();
+            var headers = string.Join("\n", response.Headers.Select(h => h.Key + ": " + string.Join(",", h.Value)));
+            return body + "\n" + headers;
+        }
+
+        var handedOut = await Mint(broker, FakeGitHub.AsDocumented, HttpStatusCode.OK);
+
+        // GitHub refuses, with a body carrying a token-shaped value and a marker of its own.
+        refusals.Add(await Mint(broker, _ => (422, $$"""{"message":"{{UpstreamMarker}}","token":"{{FakeGitHub.TokenMarker}}"}"""), HttpStatusCode.BadGateway));
+
+        // A 201 with a token and no expiry: malformed, so the token is not handed out.
+        refusals.Add(await Mint(broker, FakeGitHub.Altered(a => { a.Remove("expires_at"); a["message"] = UpstreamMarker; }), HttpStatusCode.BadGateway));
+
+        // Two answers wider than the request: the token exists and must not leave.
+        refusals.Add(await Mint(broker, FakeGitHub.Altered(a => a["repositories"]!.AsArray().Add(new JsonObject { ["name"] = "service-b" })), HttpStatusCode.BadGateway));
+        refusals.Add(await Mint(broker, FakeGitHub.Altered(a => a["permissions"]!["administration"] = "write"), HttpStatusCode.BadGateway));
+
+        refusals.Add(await Mint(badKey, FakeGitHub.AsDocumented, HttpStatusCode.InternalServerError));
+
+        // Every JWT GitHub received, whole and by its signature alone.
+        var jwts = gitHub.Requests.Select(r => r.Jwt).ToList();
+        Assert.Equal(5, jwts.Count);
+
+        // The key's body lines: a line that printed part of the key is still a leak.
+        var keyLines = BrokerHostFixture.AppKeyPem.Split('\n').Where(l => !l.StartsWith("-----", StringComparison.Ordinal) && l.Length > 0).ToList();
+
+        var logs = string.Join("\n", broker.Logs.Events.Concat(badKey.Logs.Events).Select(e => e.Everything()));
+        var everything = logs + "\n" + handedOut + "\n" + string.Join("\n", refusals);
+
+        // The controls: each mint was logged, and the token GitHub minted did reach the caller when
+        // the answer was right, so the searches below are over a path that carried it.
+        Assert.Equal(6, broker.Logs.Events.Concat(badKey.Logs.Events).Count(e => e.EventId.Id == 301));
+        Assert.Contains(FakeGitHub.TokenMarker, handedOut, StringComparison.Ordinal);
+
+        Assert.DoesNotContain(FakeGitHub.TokenMarker, logs, StringComparison.Ordinal);
+        Assert.DoesNotContain(UpstreamMarker, everything, StringComparison.Ordinal);
+        Assert.DoesNotContain(SecretMarker, everything, StringComparison.Ordinal);
+
+        foreach (var refusal in refusals)
+        {
+            Assert.DoesNotContain(FakeGitHub.TokenMarker, refusal, StringComparison.Ordinal);
+        }
+
+        foreach (var jwt in jwts)
+        {
+            Assert.DoesNotContain(jwt, everything, StringComparison.Ordinal);
+            Assert.DoesNotContain(jwt.Split('.')[2], everything, StringComparison.Ordinal);
+        }
+
+        foreach (var line in keyLines)
+        {
+            Assert.DoesNotContain(line, everything, StringComparison.Ordinal);
         }
     }
 

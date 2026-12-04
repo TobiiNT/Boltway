@@ -103,15 +103,22 @@ public sealed class BrokerRuleTests
     }
 
     /// <summary>
-    /// The types allowed to read a secret's value. Empty until something needs one.
+    /// The types allowed to read a secret's value, each with the argument for it.
     /// </summary>
     /// <remarks>
-    /// The signer that turns a private key into a token for the upstream is the first entry this
-    /// list is expected to gain, in the change that builds it. Every entry is a type that holds a
-    /// secret's value in a local for as long as one call takes, and the argument for it belongs here
-    /// beside its name.
+    /// Every entry is a type that holds a secret's value in a local for as long as one call takes,
+    /// and the argument for it belongs here beside its name.
     /// </remarks>
-    private static readonly string[] PermittedSecretReaders = [];
+    private static readonly string[] PermittedSecretReaders =
+    [
+        // The GitHub App's private key has to become an RSA key to sign the App's JWT, and nothing
+        // short of its PEM text can be imported. Its one call (Sign) imports the PEM into an RSA
+        // object disposed at the end of the call, writes nothing but the signature into the JWT,
+        // and on a key that will not import throws a message naming the secret's id with no inner
+        // exception, so the parser's own message cannot carry key text out. What leaves the type
+        // is the signed JWT, which is a credential for one request and expires within ten minutes.
+        "Boltway.Broker.GitHub.GitHubAppJwtSigner",
+    ];
 
     /// <summary>
     /// S-77. Exactly the named types read a secret's value; nothing else calls

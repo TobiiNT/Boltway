@@ -1,5 +1,6 @@
 using Boltway.Broker.Configuration;
 using Boltway.Broker.DependencyInjection;
+using Boltway.Broker.GitHub;
 using Boltway.Broker.Secrets;
 using Boltway.ResourceServer.DependencyInjection;
 
@@ -9,7 +10,10 @@ namespace Boltway.Broker.Host;
 /// The broker host's wiring, shared by <c>Program.cs</c> and the tests.
 /// </summary>
 /// <remarks>
-/// <para>Four settings, all required, read from configuration (environment variables in an image):</para>
+/// <para>
+/// Settings read from configuration (environment variables in an image). <c>README.md</c> beside this
+/// file lists them for an operator; this list is the code's.
+/// </para>
 /// <list type="table">
 /// <item><term><c>AUTHORIZATION_SERVER</c></term><description>
 /// The issuer of the one authorization server whose tokens are accepted. Its signing keys are
@@ -26,6 +30,23 @@ namespace Boltway.Broker.Host;
 /// The directory the broker reads its secrets from, one file per secret named by its id, readable by
 /// the broker's user only: <see cref="FileSecretSource"/> documents the rules. It must exist at
 /// startup.
+/// </description></item>
+/// <item><term><c>GITHUB_APP_ID</c></term><description>
+/// The GitHub App's numeric ID, the JWT's <c>iss</c>.
+/// </description></item>
+/// <item><term><c>GITHUB_APP_INSTALLATION_ID</c></term><description>
+/// The numeric ID of the installation tokens are minted for.
+/// </description></item>
+/// <item><term><c>GITHUB_APP_PRIVATE_KEY_SECRET</c></term><description>
+/// The secret id of the App's private key: with the file source, a file name in
+/// <c>SECRET_DIRECTORY</c>, checked against its rules at startup. The file itself is read on each mint.
+/// </description></item>
+/// <item><term><c>GITHUB_API_URL</c></term><description>
+/// Optional. The REST API's base URL, <c>https://api.github.com</c> unless set; a GitHub Enterprise
+/// Server deployment sets its own.
+/// </description></item>
+/// <item><term><c>GITHUB_APP_JWT_LIFETIME_SECONDS</c></term><description>
+/// Optional. How long the App's JWT lives, 300 unless set, at most 600.
 /// </description></item>
 /// </list>
 /// <para>
@@ -56,6 +77,11 @@ public static class BrokerHost
         [nameof(BrokerOptions.AuthorizationServer)] = "AUTHORIZATION_SERVER",
         [nameof(BrokerOptions.Resource)] = "RESOURCE",
         [nameof(BrokerOptions.RuleFile)] = "RULE_FILE",
+        [GitHubSetting(nameof(GitHubAppOptions.AppId))] = "GITHUB_APP_ID",
+        [GitHubSetting(nameof(GitHubAppOptions.InstallationId))] = "GITHUB_APP_INSTALLATION_ID",
+        [GitHubSetting(nameof(GitHubAppOptions.PrivateKeySecretId))] = "GITHUB_APP_PRIVATE_KEY_SECRET",
+        [GitHubSetting(nameof(GitHubAppOptions.ApiBaseUrl))] = "GITHUB_API_URL",
+        [GitHubSetting(nameof(GitHubAppOptions.JwtLifetime))] = "GITHUB_APP_JWT_LIFETIME_SECONDS",
     };
 
     /// <summary>The variable naming the secret directory. Not a <see cref="BrokerOptions"/> property: the library takes a source, not a directory.</summary>
@@ -72,6 +98,7 @@ public static class BrokerHost
 
         var issuer = configuration[Settings[nameof(BrokerOptions.AuthorizationServer)]];
         var problems = new List<BrokerConfigurationProblem>();
+        var registeredFileSource = false;
 
         // Before the broker, because AddBoltwayBroker looks for a source when it is called and cannot
         // see one registered after it.
@@ -83,6 +110,7 @@ public static class BrokerHost
             if (secretProblems.Count == 0)
             {
                 services.AddSingleton<ISecretSource>(new FileSecretSource(secretOptions));
+                registeredFileSource = true;
             }
             else
             {
@@ -97,6 +125,7 @@ public static class BrokerHost
                 options.AuthorizationServer = issuer;
                 options.Resource = configuration[Settings[nameof(BrokerOptions.Resource)]];
                 options.RuleFile = configuration[Settings[nameof(BrokerOptions.RuleFile)]];
+                ConfigureGitHub(options.GitHub, configuration, problems);
             });
         }
         catch (BrokerConfigurationException e)
@@ -108,6 +137,16 @@ public static class BrokerHost
                 .Select(p => p with { Setting = Settings.GetValueOrDefault(p.Setting, p.Setting) }));
         }
 
+        // The key's id against the file source's rules, so a name it would refuse is reported now
+        // rather than by the first mint. Only for the host's own source: one registered in its place
+        // has its own idea of an id.
+        var keyId = configuration[Settings[GitHubSetting(nameof(GitHubAppOptions.PrivateKeySecretId))]];
+
+        if (registeredFileSource && !string.IsNullOrEmpty(keyId) && FileSecretSource.CheckId(keyId) is { } refusal)
+        {
+            problems.Add(new("GITHUB_APP_PRIVATE_KEY_SECRET", $"is refused as a file name in SECRET_DIRECTORY: {refusal}."));
+        }
+
         if (problems.Count > 0)
         {
             throw new BrokerConfigurationException(problems);
@@ -116,6 +155,35 @@ public static class BrokerHost
         // After the broker, because the broker has just proved the issuer is usable; this call would
         // otherwise throw first, about one setting, and hide the rest of the list.
         services.AddJwksSigningKeys(issuer!);
+    }
+
+    private static string GitHubSetting(string member) => nameof(BrokerOptions.GitHub) + "." + member;
+
+    /// <summary>Copy the GitHub settings in. An unset optional one keeps the library's default.</summary>
+    private static void ConfigureGitHub(GitHubAppOptions gitHub, IConfiguration configuration, List<BrokerConfigurationProblem> problems)
+    {
+        gitHub.AppId = configuration["GITHUB_APP_ID"];
+        gitHub.InstallationId = configuration["GITHUB_APP_INSTALLATION_ID"];
+        gitHub.PrivateKeySecretId = configuration["GITHUB_APP_PRIVATE_KEY_SECRET"];
+
+        if (configuration["GITHUB_API_URL"] is { Length: > 0 } apiUrl)
+        {
+            gitHub.ApiBaseUrl = apiUrl;
+        }
+
+        if (configuration["GITHUB_APP_JWT_LIFETIME_SECONDS"] is { Length: > 0 } lifetime)
+        {
+            // Whole seconds, digits only. A value that is not one is reported here; one out of range
+            // is reported by the library's check, in the same list.
+            if (lifetime.All(char.IsAsciiDigit) && lifetime.Length <= 6)
+            {
+                gitHub.JwtLifetime = TimeSpan.FromSeconds(int.Parse(lifetime, System.Globalization.CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                problems.Add(new("GITHUB_APP_JWT_LIFETIME_SECONDS", "must be a whole number of seconds."));
+            }
+        }
     }
 
     /// <summary>The pipeline: routing, the bearer gate, then the broker's routes.</summary>

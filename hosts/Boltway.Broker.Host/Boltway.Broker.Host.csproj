@@ -4,8 +4,8 @@
     The credential broker as a deployable, configured by environment. The design is
     docs/decisions/credential-broker-2026-12.md; what it does today is docs/CAPABILITIES.md.
 
-    Not packable: a host is run, not referenced. No Dockerfile yet either - an image is a later
-    ticket, and this project has nothing to mint until then.
+    Not packable: a host is run, not referenced. No Dockerfile yet either: an image is a later
+    ticket. README.md beside this file lists the settings it reads.
 
     Its references stop at Boltway.Broker, which stops at Boltway.ResourceServer (S-71). The
     architecture suite scans this assembly by name, because Every_project_with_code_is_scanned

@@ -50,12 +50,13 @@ public sealed class BrokerHostTests
 
     [Theory]
     [InlineData("GET", "/")]
-    [InlineData("POST", "/v1/github/token")]
+    [InlineData("POST", "/v1/github/other")]
+    [InlineData("GET", "/v1/github/token")]
     [InlineData("GET", "/rules.json")]
     public async Task N06_control_with_a_valid_token_there_is_still_nothing_there(string method, string path)
     {
-        // The token is accepted, and the answer is 404: no mint route exists yet, and none is mapped
-        // that would answer with nothing behind it.
+        // The token is accepted, and the answer is 404: the one credential route is a POST to one
+        // path, and nothing else is mapped that would answer with nothing behind it.
         await using var broker = await BrokerHostFixture.StartAsync();
 
         using var response = await broker.SendAsync(new HttpMethod(method), path, BrokerHostFixture.Token());
@@ -153,11 +154,11 @@ public sealed class BrokerHostTests
     {
         var thrown = StartWith([], withSecretSource: false);
 
-        Assert.Equal(
-            ["AUTHORIZATION_SERVER", "RESOURCE", "RULE_FILE", "SECRET_DIRECTORY"],
-            thrown.Problems.Select(p => p.Setting).Order(StringComparer.Ordinal));
+        string[] every = ["AUTHORIZATION_SERVER", "GITHUB_APP_ID", "GITHUB_APP_INSTALLATION_ID", "GITHUB_APP_PRIVATE_KEY_SECRET", "RESOURCE", "RULE_FILE", "SECRET_DIRECTORY"];
 
-        foreach (var setting in new[] { "AUTHORIZATION_SERVER", "RESOURCE", "RULE_FILE", "SECRET_DIRECTORY" })
+        Assert.Equal(every, thrown.Problems.Select(p => p.Setting).Order(StringComparer.Ordinal));
+
+        foreach (var setting in every)
         {
             Assert.Contains(setting, thrown.Message, StringComparison.Ordinal);
         }
@@ -216,7 +217,7 @@ public sealed class BrokerHostTests
         var thrown = StartWith(new(StringComparer.Ordinal) { ["SECRET_DIRECTORY"] = absent }, withSecretSource: false);
 
         Assert.Equal(
-            ["AUTHORIZATION_SERVER", "RESOURCE", "RULE_FILE", "SECRET_DIRECTORY"],
+            ["AUTHORIZATION_SERVER", "GITHUB_APP_ID", "GITHUB_APP_INSTALLATION_ID", "GITHUB_APP_PRIVATE_KEY_SECRET", "RESOURCE", "RULE_FILE", "SECRET_DIRECTORY"],
             thrown.Problems.Select(p => p.Setting).Order(StringComparer.Ordinal));
         Assert.Contains(absent, thrown.Problems.Single(p => p.Setting == "SECRET_DIRECTORY").Problem, StringComparison.Ordinal);
     }
@@ -256,12 +257,8 @@ public sealed class BrokerHostTests
     {
         using var rules = new TempRuleFile(BrokerHostFixture.DefaultRules);
 
-        var thrown = Assert.Throws<BrokerConfigurationException>(() => new ServiceCollection().AddBoltwayBroker(o =>
-        {
-            o.AuthorizationServer = BrokerHostFixture.Issuer;
-            o.Resource = BrokerHostFixture.Resource;
-            o.RuleFile = rules.Path;
-        }));
+        var thrown = Assert.Throws<BrokerConfigurationException>(() => new ServiceCollection().AddBoltwayBroker(
+            o => BrokerHostFixture.Configure(o, rules.Path)));
 
         var problem = Assert.Single(thrown.Problems);
         Assert.Equal(nameof(ISecretSource), problem.Setting);
@@ -285,12 +282,7 @@ public sealed class BrokerHostTests
 
         var services = new ServiceCollection();
         services.AddSingleton<ISecretSource>(source);
-        services.AddBoltwayBroker(o =>
-        {
-            o.AuthorizationServer = BrokerHostFixture.Issuer;
-            o.Resource = BrokerHostFixture.Resource;
-            o.RuleFile = rules.Path;
-        });
+        services.AddBoltwayBroker(o => BrokerHostFixture.Configure(o, rules.Path));
 
         // One registration: a default added beside it would be a second source that some resolver,
         // an IEnumerable<ISecretSource> one say, could pick up instead.
@@ -322,20 +314,13 @@ public sealed class BrokerHostTests
 
         var replaced = Container();
         replaced.AddSingleton<IBrokerRuleMatcher, RefuseAll>();
-        replaced.AddBoltwayBroker(o => Configure(o, rules.Path));
+        replaced.AddBoltwayBroker(o => BrokerHostFixture.Configure(o, rules.Path));
 
         var plain = Container();
-        plain.AddBoltwayBroker(o => Configure(o, rules.Path));
+        plain.AddBoltwayBroker(o => BrokerHostFixture.Configure(o, rules.Path));
 
         Assert.IsType<RefuseAll>(replaced.BuildServiceProvider().GetRequiredService<IBrokerRuleMatcher>());
         Assert.IsType<RuleMatcher>(plain.BuildServiceProvider().GetRequiredService<IBrokerRuleMatcher>());
-
-        static void Configure(BrokerOptions options, string path)
-        {
-            options.AuthorizationServer = BrokerHostFixture.Issuer;
-            options.Resource = BrokerHostFixture.Resource;
-            options.RuleFile = path;
-        }
     }
 
     [Fact]
@@ -346,8 +331,8 @@ public sealed class BrokerHostTests
 
         var thrown = Assert.Throws<BrokerConfigurationException>(() => services.AddBoltwayBroker(o =>
         {
-            o.AuthorizationServer = BrokerHostFixture.Issuer;
-            o.Resource = BrokerHostFixture.Resource;
+            BrokerHostFixture.Configure(o, ruleFile: null!);
+            o.RuleFile = null;
         }));
 
         Assert.Equal(nameof(BrokerOptions.RuleFile), Assert.Single(thrown.Problems).Setting);

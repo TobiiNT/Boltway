@@ -403,6 +403,164 @@ public sealed class UpstreamEndpointClientTests : IDisposable
         return ((IPEndPoint)probe.LocalEndPoint!).Port;
     }
 
+    // ------------------------------------------------------------------ the JSON POST
+
+    private const string JsonBody = """{"repositories":["service-a"],"permissions":{"contents":"read"}}""";
+
+    private static UpstreamJsonRequest JsonRequest(int port, int expectedStatus = 201) =>
+        JsonRequest(port, expectedStatus, []);
+
+    private static UpstreamJsonRequest JsonRequest(int port, int expectedStatus, IReadOnlyList<KeyValuePair<string, string>> headers)
+    {
+        Assert.True(AbsoluteHttpsUrl.TryCreate($"https://api.example:{port}/app/installations/42/access_tokens", out var url));
+
+        return new UpstreamJsonRequest(url, FetchPurpose.UpstreamCredentialMint, Encoding.UTF8.GetBytes(JsonBody))
+        {
+            BearerToken = new UpstreamClientSecret(Secret),
+            Accept = "application/vnd.github+json",
+            Headers = headers.Count > 0 ? headers : [new("X-GitHub-Api-Version", "2022-11-28"), new("User-Agent", "Boltway.Broker")],
+            ExpectedStatus = expectedStatus,
+        };
+    }
+
+    [Fact]
+    public async Task A_json_post_sends_the_body_the_headers_and_the_bearer_exactly()
+    {
+        using var listener = new RecordingListener(() => Response("201 Created", """{"token":"t"}"""));
+
+        var outcome = await NewClient().PostJsonAsync(JsonRequest(listener.Port), CancellationToken.None);
+
+        Assert.Equal("""{"token":"t"}""", Encoding.UTF8.GetString(Assert.IsType<FetchOutcome.Ok>(outcome).Body));
+
+        var received = listener.Received;
+        Assert.StartsWith("POST /app/installations/42/access_tokens HTTP/1.1", received, StringComparison.Ordinal);
+        Assert.Contains("Authorization: Bearer " + Secret + "\r\n", received, StringComparison.Ordinal);
+        Assert.Contains("Accept: application/vnd.github+json\r\n", received, StringComparison.Ordinal);
+        Assert.Contains("X-GitHub-Api-Version: 2022-11-28\r\n", received, StringComparison.Ordinal);
+        Assert.Contains("User-Agent: Boltway.Broker\r\n", received, StringComparison.Ordinal);
+        Assert.Contains("Content-Type: application/json\r\n", received, StringComparison.Ordinal);
+
+        // The body is the caller's bytes and nothing else: no form encoding, no added field.
+        Assert.EndsWith("\r\n\r\n" + JsonBody, received, StringComparison.Ordinal);
+
+        // One Accept, the caller's: the transport's own default is replaced, not appended to.
+        Assert.Single(received.Split("\r\n"), line => line.StartsWith("Accept:", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task A_json_post_reads_only_the_expected_status()
+    {
+        // GitHub answers a minted token with 201. A 200 where 201 was expected is a status, not a
+        // body: an upstream that answers something else has not done what was asked.
+        using var listener = new RecordingListener(() => Response("200 OK", """{"token":"t"}"""));
+
+        var outcome = await NewClient().PostJsonAsync(JsonRequest(listener.Port, expectedStatus: 201), CancellationToken.None);
+
+        Assert.Equal(200, Assert.IsType<FetchOutcome.NotOk>(outcome).Status);
+    }
+
+    [Fact]
+    public async Task A_json_post_expecting_200_by_default_treats_201_as_a_status()
+    {
+        // The control on the default: nothing but 200 succeeds unless the caller says otherwise.
+        using var listener = new RecordingListener(() => Response("201 Created", """{"token":"t"}"""));
+
+        Assert.True(AbsoluteHttpsUrl.TryCreate($"https://api.example:{listener.Port}/x", out var url));
+        var request = new UpstreamJsonRequest(url, FetchPurpose.UpstreamCredentialMint, Encoding.UTF8.GetBytes("{}"))
+        {
+            BearerToken = new UpstreamClientSecret(Secret),
+        };
+
+        Assert.Equal(201, Assert.IsType<FetchOutcome.NotOk>(await NewClient().PostJsonAsync(request, CancellationToken.None)).Status);
+    }
+
+    [Fact]
+    public async Task A_redirect_from_a_json_post_is_reported_and_not_followed()
+    {
+        using var listener = new RecordingListener(
+            () => Response("307 Temporary Redirect", "", "Location: https://evil.example/collect"));
+
+        var outcome = await NewClient().PostJsonAsync(JsonRequest(listener.Port), CancellationToken.None);
+
+        Assert.Equal(307, Assert.IsType<FetchOutcome.Redirected>(outcome).Status);
+    }
+
+    [Theory]
+    [InlineData("Authorization")]
+    [InlineData("authorization")]
+    [InlineData("Accept")]
+    [InlineData("Content-Type")]
+    [InlineData("Content-Length")]
+    [InlineData("Host")]
+    public async Task A_json_post_refuses_a_header_the_transport_owns_and_sends_nothing(string name)
+    {
+        using var listener = new RecordingListener(() => Response("201 Created", "{}"));
+
+        var thrown = await Assert.ThrowsAsync<ArgumentException>(() => NewClient().PostJsonAsync(
+            JsonRequest(listener.Port, 201, [new(name, "Bearer " + Secret)]), CancellationToken.None));
+
+        Assert.Contains(name, thrown.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(Secret, thrown.Message, StringComparison.Ordinal);
+        Assert.Equal(string.Empty, listener.Received);
+    }
+
+    [Theory]
+    [InlineData(199)]
+    [InlineData(300)]
+    [InlineData(404)]
+    public async Task A_json_post_refuses_an_expected_status_that_is_not_a_success(int status)
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() => NewClient().PostJsonAsync(
+            JsonRequest(1, status), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task No_outcome_from_a_json_post_contains_the_bearer()
+    {
+        (string Name, Func<Task<FetchOutcome>> Act)[] cases =
+        [
+            ("ok", () => WithJsonListener(() => Response("201 Created", "{}"))),
+            ("not-ok", () => WithJsonListener(() => Response("422 Unprocessable Entity", "{\"message\":\"x\"}"))),
+            ("redirect", () => WithJsonListener(() => Response("302 Found", "", "Location: https://evil.example/"))),
+            ("too-large", () => WithJsonListener(() => Response("201 Created", new string('x', 64 * 1024)))),
+            ("blocked", () => NewClient(allowPrivateAddresses: false).PostJsonAsync(JsonRequest(1), CancellationToken.None)),
+            ("transport", () => NewClient().PostJsonAsync(JsonRequest(UnusedPort()), CancellationToken.None)),
+        ];
+
+        List<string> leaks = [];
+        List<string> kinds = [];
+
+        foreach (var (name, act) in cases)
+        {
+            var outcome = await act();
+            kinds.Add(outcome.GetType().Name);
+
+            if (Render(outcome).Contains(Secret, StringComparison.Ordinal))
+            {
+                leaks.Add($"  {name}: {outcome.GetType().Name} renders the bearer");
+            }
+        }
+
+        // The control: each case reached the branch it names, so the sweep covered six branches.
+        Assert.Equal(["Ok", "NotOk", "Redirected", "TooLarge", "Blocked", "TransportFailed"], kinds);
+        Assert.True(leaks.Count == 0, "A fetch outcome carries the bearer:" + Environment.NewLine + string.Join(Environment.NewLine, leaks));
+    }
+
+    private async Task<FetchOutcome> WithJsonListener(Func<byte[]> respond)
+    {
+        using var listener = new RecordingListener(respond);
+        var request = JsonRequest(listener.Port);
+
+        return await NewClient().PostJsonAsync(
+            new UpstreamJsonRequest(request.Url, request.Purpose, request.Body)
+            {
+                BearerToken = request.BearerToken,
+                ExpectedStatus = 201,
+                MaxBytes = 4096,
+            },
+            CancellationToken.None);
+    }
+
     // ------------------------------------------------------------------ the secret type itself
 
     /// <summary>

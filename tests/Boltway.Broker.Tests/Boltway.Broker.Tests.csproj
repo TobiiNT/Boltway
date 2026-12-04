@@ -5,8 +5,10 @@
     (spec/REQUIREMENTS.md section 13), and spec/REQUIREMENTS.md names these classes back.
 
     It references the host as well as the library, so the host tests start the wiring
-    Program.cs starts rather than a copy of it. No InternalsVisibleTo grant: everything these tests
-    touch is public, which is also what a deployment replacing a seam would touch.
+    Program.cs starts rather than a copy of it. Boltway.Broker grants it nothing: what these tests
+    touch of the broker is public, which is also what a deployment replacing a seam would touch.
+    Boltway.OAuth.Net grants it its internals for one member, SslOptionsForTests, so the fake GitHub
+    is reached over real TLS through the shipped transport (see that project's file).
   -->
 
   <PropertyGroup>

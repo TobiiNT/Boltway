@@ -97,34 +97,50 @@ Not decisions. Gaps. [`ROADMAP.md`](../ROADMAP.md) is the wider version of this 
 authorization server gets judged on, measured against Keycloak on a named commit - and says plainly
 that nothing in it is committed to. What is here is narrower and closer to the code.
 
-- **A credential broker: mints nothing yet.** A third deployable that gives a client holding only
-  this server's token a short-lived, narrowed credential to a third-party service (a GitHub App
-  installation token first), from rules the deployment owns, with a WebAuthn-signed approval for
-  what a rule marks. Design: [`decisions/credential-broker-2026-12.md`](decisions/credential-broker-2026-12.md)
-  and `spec/REQUIREMENTS.md` §13.
+- **A credential broker: mints GitHub installation tokens, and approvals are not built.** A third
+  deployable that gives a client holding only this server's token a short-lived, narrowed
+  credential to a third-party service (a GitHub App installation token first), from rules the
+  deployment owns, with a WebAuthn-signed approval for what a rule marks. Design:
+  [`decisions/credential-broker-2026-12.md`](decisions/credential-broker-2026-12.md) and
+  `spec/REQUIREMENTS.md` §13.
 
   **What exists:** `hosts/Boltway.Broker.Host` over `src/Boltway.Broker`. It validates access
-  tokens this server issued for the broker's own resource, through `Boltway.ResourceServer` (S-71);
-  `/health` and the protected-resource metadata are anonymous and every other path needs a valid
-  token. It reads a rule file at startup and refuses to start on any problem with it, or with its
-  settings, naming all of them at once (S-76, S-83). The matcher decides a request - default deny,
-  a subset of one rule, strictest wins in any order, exact strings (S-72 to S-75) - and logs one
-  attributed line per decision (S-79). `SecretValue` is the one type that holds a secret, with an
-  architecture test on who may read it (S-77). `ISecretSource` is the seam secrets are read through,
-  with no default in the library: a host that registers none refuses to start, in the same list as
-  every other problem (S-83). `FileSecretSource` reads each secret from a file named by its id in one
+  tokens this server issued for the broker's own resource, through `Boltway.ResourceServer` (S-71),
+  and takes the client from the token's `client_id` claim, the one this server writes; `/health`
+  and the protected-resource metadata are anonymous and every other path needs a valid token. It
+  reads a rule file at startup and refuses to start on any problem with it, or with its settings,
+  naming all of them at once (S-76, S-83). The matcher decides a request - default deny, a subset
+  of one rule, strictest wins in any order, exact strings (S-72 to S-75) - and logs one attributed
+  line per decision (S-79). `SecretValue` is the one type that holds a secret, with an
+  architecture test naming the one type that may read it, the JWT signer (S-77). `ISecretSource`
+  is the seam secrets are read through, with no default in the library: a host that registers none
+  refuses to start (S-83). `FileSecretSource` reads each secret from a file named by its id in one
   directory, as Docker and Compose mount them, refusing an id that could name another file and, on
-  Unix, a file its group or other users can access; the host registers it from `SECRET_DIRECTORY`,
-  which must exist at startup (decision record section 4.4).
+  Unix, a file its group or other users can access; the host registers it from `SECRET_DIRECTORY`
+  (decision record section 4.4).
 
-  **What does not:** any route that returns a credential - a valid token on any path but the two
-  above gets `404` - so no GitHub App signing and no upstream call (S-78), and nothing reads a secret
-  yet; approvals and WebAuthn (S-80, S-81); the emergency lock (S-82); and an image. The Bitwarden
-  adapter the design first named was measured and not built: its native library does not load on the
-  Alpine image the other hosts use, and its licence is not open-source
-  (`spec/bitwarden-sdk-native-2026-12-04.md`). The owner chose mounted files instead, which keep the
-  same trust root and give up the store's audit trail and rotation (decision record section 4.4). The
-  matcher already answers `approve` for a rule that says so, and nothing yet acts on it.
+  `POST /v1/github/token` with `{"repositories": [...], "permissions": {...}}` mints a GitHub App
+  installation token for exactly that request when one `allow` rule for the client covers it: the
+  App's JWT is signed RS256 with its private key, read through `ISecretSource` on every mint, and
+  the request goes through the guarded transport to the installation's `access_tokens` endpoint
+  with the request's repositories and permissions and nothing else (S-73, S-78). The answer is
+  `{token, expires_at, repositories, permissions}` with `Cache-Control: no-store`. An answer from
+  GitHub that covers more than was asked, or that could not be checked, is refused with `502` and
+  the token is not handed out (S-73); a status other than `201`, a redirect, an answer over the cap
+  or a malformed body is `502` naming the status and never the body (S-78). Every mint, refused or
+  not, logs the client, the rule, the request and the outcome, never the token (S-79). The App,
+  its installation and the key's secret id are settings; the API's base URL defaults to
+  `https://api.github.com` and can name a GitHub Enterprise Server. What GitHub accepts and answers
+  is from its documentation, not measured against GitHub.
+
+  **What does not:** approvals and WebAuthn (S-80, S-81): a request a rule marks `approve` is
+  refused with `403 approval_not_available` and nothing is minted; the emergency lock (S-82); and an
+  image. A token GitHub minted wider than the request is refused but not revoked, so it lives at
+  GitHub until it expires; revoking it is not built. The Bitwarden adapter the design first named
+  was measured and not built: its native library does not load on the Alpine image the other hosts
+  use, and its licence is not open-source (`spec/bitwarden-sdk-native-2026-12-04.md`). The owner
+  chose mounted files instead, which keep the same trust root and give up the store's audit trail
+  and rotation (decision record section 4.4).
   **Not on NuGet**: neither project packs, by the decision record's section 4.8.
 - **Dynamic client registration (RFC 7591).** `ClientRegistrationProfile.DynamicRegistration` exists
   and **selecting it is a startup failure**, with a message naming CIMD as the way out. Nothing

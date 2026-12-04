@@ -32,8 +32,8 @@ public enum FetchPurpose
     /// An upstream identity provider's token endpoint, exchanging an authorization code.
     /// </summary>
     /// <remarks>
-    /// The only purpose whose request carries a credential of this server's, and the only one that
-    /// is a POST.
+    /// A form POST carrying a credential of this server's. <see cref="UpstreamCredentialMint"/> is the
+    /// other purpose that carries one.
     /// </remarks>
     UpstreamTokenExchange,
 
@@ -60,6 +60,16 @@ public enum FetchPurpose
     /// attacker chose, which is the one with the tight budgets.
     /// </remarks>
     AuthorizationServerJwks,
+
+    /// <summary>
+    /// An operator-configured API that mints a short-lived credential, such as a GitHub App's
+    /// installation token endpoint: a JSON POST carrying a bearer credential of this process's.
+    /// </summary>
+    /// <remarks>
+    /// Added last so no existing value's number moves. The URL is configured by the operator, never
+    /// taken from a request, which is the trust class <see cref="UpstreamEndpointClient"/> serves.
+    /// </remarks>
+    UpstreamCredentialMint,
 }
 
 /// <summary>Why a fetch was refused before any connection was made.</summary>

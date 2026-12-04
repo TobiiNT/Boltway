@@ -8,7 +8,7 @@ using Boltway.OAuth.Primitives.Http;
 namespace Boltway.OAuth.Net;
 
 /// <summary>
-/// A request body, for the one caller that sends one.
+/// A request body: a form for a token exchange, or JSON for an API that mints a credential.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -26,6 +26,7 @@ namespace Boltway.OAuth.Net;
 /// </remarks>
 internal sealed class GuardedRequestBody
 {
+    /// <summary>A form POST: an upstream token exchange.</summary>
     internal GuardedRequestBody(
         IReadOnlyList<KeyValuePair<string, string>> form, string? authorizationHeader)
     {
@@ -33,11 +34,38 @@ internal sealed class GuardedRequestBody
         AuthorizationHeader = authorizationHeader;
     }
 
-    /// <summary>The <c>application/x-www-form-urlencoded</c> fields.</summary>
-    internal IReadOnlyList<KeyValuePair<string, string>> Form { get; }
+    /// <summary>A JSON POST to an API that mints a credential. The caller has checked the headers.</summary>
+    internal GuardedRequestBody(
+        ReadOnlyMemory<byte> json,
+        string authorizationHeader,
+        string accept,
+        IReadOnlyList<KeyValuePair<string, string>> headers,
+        int expectedStatus)
+    {
+        Json = json;
+        AuthorizationHeader = authorizationHeader;
+        Accept = accept;
+        Headers = headers;
+        ExpectedStatus = expectedStatus;
+    }
+
+    /// <summary>The <c>application/x-www-form-urlencoded</c> fields, or <see langword="null"/> for a JSON body.</summary>
+    internal IReadOnlyList<KeyValuePair<string, string>>? Form { get; }
+
+    /// <summary>The <c>application/json</c> body, when <see cref="Form"/> is <see langword="null"/>.</summary>
+    internal ReadOnlyMemory<byte> Json { get; }
 
     /// <summary>A complete <c>Authorization</c> header value, or <see langword="null"/>.</summary>
     internal string? AuthorizationHeader { get; }
+
+    /// <summary>The <c>Accept</c> header.</summary>
+    internal string Accept { get; } = "application/json";
+
+    /// <summary>Further headers, none of them a credential.</summary>
+    internal IReadOnlyList<KeyValuePair<string, string>> Headers { get; } = [];
+
+    /// <summary>The one status whose body is read.</summary>
+    internal int ExpectedStatus { get; } = 200;
 }
 
 /// <summary>
@@ -120,7 +148,7 @@ internal sealed class GuardedTransport : IDisposable
     /// Resolve, check every address, send, and read at most <paramref name="maxBytes"/>.
     /// </summary>
     /// <param name="url">Where to send it.</param>
-    /// <param name="body">A form body and its credential, or <see langword="null"/> for a GET.</param>
+    /// <param name="body">A form or JSON body and its credential, or <see langword="null"/> for a GET.</param>
     /// <param name="maxBytes">Cap on bytes <b>read</b>.</param>
     /// <param name="budget">Total time for DNS, connect, TLS and body.</param>
     /// <param name="cancellationToken">The caller's cancellation.</param>
@@ -179,12 +207,27 @@ internal sealed class GuardedTransport : IDisposable
             using var message = new HttpRequestMessage(
                 body is null ? HttpMethod.Get : HttpMethod.Post, url.Value);
 
-            message.Headers.Add("Accept", "application/json");
+            message.Headers.Add("Accept", body?.Accept ?? "application/json");
             message.Options.Set(ValidatedAddressKey, addresses[0]);
 
             if (body is not null)
             {
-                message.Content = new FormUrlEncodedContent(body.Form);
+                if (body.Form is { } form)
+                {
+                    message.Content = new FormUrlEncodedContent(form);
+                }
+                else
+                {
+                    message.Content = new ReadOnlyMemoryContent(body.Json);
+                    message.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+                }
+
+                foreach (var (name, value) in body.Headers)
+                {
+                    // Names and values the caller's code wrote, never a credential: the client
+                    // refuses Authorization here before a body is built.
+                    message.Headers.Add(name, value);
+                }
 
                 if (body.AuthorizationHeader is { } authorization)
                 {
@@ -206,7 +249,9 @@ internal sealed class GuardedTransport : IDisposable
                 return new FetchOutcome.Redirected(status, response.Headers.Location?.OriginalString);
             }
 
-            if (status != 200)
+            // Exactly one status is success. An upstream that answers another one, even another
+            // 2xx, has not done what was asked, and its body is not read.
+            if (status != (body?.ExpectedStatus ?? 200))
             {
                 return new FetchOutcome.NotOk(status);
             }

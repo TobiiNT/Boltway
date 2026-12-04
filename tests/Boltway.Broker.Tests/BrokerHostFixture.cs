@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Boltway.Broker.Configuration;
 using Boltway.Broker.Host;
 using Boltway.Broker.Secrets;
 using Boltway.OAuth.Net;
@@ -68,20 +69,62 @@ internal sealed class BrokerHostFixture : IAsyncDisposable
           "repositories": ["service-a"], "permissions": { "contents": "read" } } ] }
         """;
 
-    internal static Dictionary<string, string?> Settings(string ruleFile) => new(StringComparer.Ordinal)
+    /// <summary>The GitHub App the fixture's broker mints as. Invented numbers.</summary>
+    internal const string AppId = "12345";
+
+    internal const string InstallationId = "67890";
+
+    internal const string KeySecretId = "github-app-key";
+
+    /// <summary>
+    /// The App's key, generated for this test run and never written anywhere but a temporary file or
+    /// memory. A fake GitHub verifies the JWT with its public half.
+    /// </summary>
+    internal static RSA AppKey { get; } = RSA.Create(2048);
+
+    /// <summary>PKCS#1, the format GitHub's documentation says it hands an App's key out in.</summary>
+    internal static string AppKeyPem { get; } = AppKey.ExportRSAPrivateKeyPem();
+
+    internal static Dictionary<string, string?> Settings(string ruleFile, string? gitHubApi = null)
     {
-        ["AUTHORIZATION_SERVER"] = Issuer,
-        ["RESOURCE"] = Resource,
-        ["RULE_FILE"] = ruleFile,
-    };
+        var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["AUTHORIZATION_SERVER"] = Issuer,
+            ["RESOURCE"] = Resource,
+            ["RULE_FILE"] = ruleFile,
+            ["GITHUB_APP_ID"] = AppId,
+            ["GITHUB_APP_INSTALLATION_ID"] = InstallationId,
+            ["GITHUB_APP_PRIVATE_KEY_SECRET"] = KeySecretId,
+        };
+
+        if (gitHubApi is not null)
+        {
+            settings["GITHUB_API_URL"] = gitHubApi;
+        }
+
+        return settings;
+    }
+
+    /// <summary>The same configuration for a test that calls <c>AddBoltwayBroker</c> directly.</summary>
+    internal static void Configure(BrokerOptions options, string ruleFile)
+    {
+        options.AuthorizationServer = Issuer;
+        options.Resource = Resource;
+        options.RuleFile = ruleFile;
+        options.GitHub.AppId = AppId;
+        options.GitHub.InstallationId = InstallationId;
+        options.GitHub.PrivateKeySecretId = KeySecretId;
+    }
 
     internal static async Task<BrokerHostFixture> StartAsync(
         string rules = DefaultRules,
-        Action<IServiceCollection>? before = null)
+        Action<IServiceCollection>? before = null,
+        FakeGitHub? gitHub = null,
+        string apiPath = "")
     {
         var file = new TempRuleFile(rules);
         var sink = new LogSink();
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(Settings(file.Path)).Build();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(Settings(file.Path, gitHub?.BaseUrl + apiPath)).Build();
 
         var host = await new HostBuilder()
             .ConfigureWebHost(web => web
@@ -92,10 +135,14 @@ internal sealed class BrokerHostFixture : IAsyncDisposable
                     services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace));
                     services.AddSingleton<IUpstreamEndpointClient>(new ScriptedUpstream());
 
+                    // GitHub: the fake over real TLS when the test has one, and otherwise a client
+                    // that reaches nothing, so no test can mint against the real api.github.com.
+                    services.AddSingleton<IUpstreamJsonClient>(gitHub is null ? new NoUpstream() : FakeGitHub.Client());
+
                     before?.Invoke(services);
 
                     // TryAdd, so a test that registered its own source in `before` keeps it.
-                    services.TryAddSingleton<ISecretSource>(new FixedSecretSource());
+                    services.TryAddSingleton<ISecretSource>(new FixedSecretSource((KeySecretId, AppKeyPem)));
 
                     BrokerHost.AddServices(services, configuration);
                 })
@@ -134,6 +181,19 @@ internal sealed class BrokerHostFixture : IAsyncDisposable
         return new JwtTokenMinter().MintAccessToken(descriptor, Key).Wire;
     }
 
+    /// <summary>POST a JSON body to the mint route.</summary>
+    internal async Task<HttpResponseMessage> MintAsync(string json, string? token = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/github/token")
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json"),
+        };
+
+        request.Headers.Authorization = new("Bearer", token ?? Token());
+
+        return await Client.SendAsync(request);
+    }
+
     internal async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string? token = null)
     {
         using var request = new HttpRequestMessage(method, path);
@@ -151,6 +211,13 @@ internal sealed class BrokerHostFixture : IAsyncDisposable
         await _host.StopAsync();
         _host.Dispose();
         _rules.Dispose();
+    }
+
+    /// <summary>Reaches nothing: the GitHub client of a test that has no fake GitHub.</summary>
+    private sealed class NoUpstream : IUpstreamJsonClient
+    {
+        public Task<FetchOutcome> PostJsonAsync(UpstreamJsonRequest request, CancellationToken cancellationToken) =>
+            Task.FromResult<FetchOutcome>(new FetchOutcome.TransportFailed("this test has no upstream"));
     }
 
     /// <summary>Answers the authorization server's discovery document and its key set.</summary>

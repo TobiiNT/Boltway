@@ -1,7 +1,9 @@
 using Boltway.Broker.Configuration;
+using Boltway.Broker.GitHub;
 using Boltway.Broker.Matching;
 using Boltway.Broker.Rules;
 using Boltway.Broker.Secrets;
+using Boltway.OAuth.Net;
 using Boltway.ResourceServer.DependencyInjection;
 using Boltway.ResourceServer.Endpoints;
 using Microsoft.AspNetCore.Builder;
@@ -17,16 +19,16 @@ public static class BrokerServiceCollectionExtensions
 {
     /// <summary>
     /// Make this host a resource server of one authorization server, and register the broker's rules,
-    /// matcher and authorizer.
+    /// matcher, authorizer and GitHub mint path.
     /// </summary>
     /// <param name="services">The container.</param>
-    /// <param name="configure">Whose tokens to accept, the broker's own resource, and the rule file.</param>
+    /// <param name="configure">Whose tokens to accept, the broker's own resource, the rule file, and the GitHub App.</param>
     /// <returns>The same container.</returns>
     /// <remarks>
     /// <para>
     /// <b>Seams are <c>TryAdd</c>, so a replacement goes BEFORE this call.</b> Register an
-    /// <see cref="IBrokerRuleSource"/> or an <see cref="IBrokerRuleMatcher"/> first and the default is
-    /// never added. Only a rule source registered first spares the rule file: the check runs inside
+    /// <see cref="IBrokerRuleSource"/>, an <see cref="IBrokerRuleMatcher"/> or an
+    /// <see cref="IUpstreamJsonClient"/> first and the default is never added. Only a rule source registered first spares the rule file: the check runs inside
     /// this call and cannot see a registration made after it, so a source added later still needs a
     /// valid <see cref="BrokerOptions.RuleFile"/> and the file is still read. A <c>TryAdd</c> made
     /// after this call does nothing at all.
@@ -39,7 +41,8 @@ public static class BrokerServiceCollectionExtensions
     /// <para>
     /// <b>Everything is checked here, at registration, and reported at once (S-76, S-83):</b> the
     /// authorization server's issuer, the broker's resource identifier, the secret source's presence,
-    /// and the rule file, which is read and validated in this call. A broker that started and then
+    /// the GitHub App's settings (<see cref="BrokerOptions.GitHub"/>), and the rule file, which is read
+    /// and validated in this call. The App's private key is not read here: it is read on every mint. A broker that started and then
     /// refused every request because its rules did not load would look healthy to a probe and be
     /// useless to every client; one that does not start is a failed deploy with the reasons in its log.
     /// </para>
@@ -65,7 +68,8 @@ public static class BrokerServiceCollectionExtensions
             options,
             readRuleFile: !ruleSourceReplaced,
             secretSourceRegistered,
-            out var rules);
+            out var rules,
+            out var gitHub);
 
         if (problems.Count > 0)
         {
@@ -94,20 +98,34 @@ public static class BrokerServiceCollectionExtensions
         services.TryAddSingleton<IBrokerRuleMatcher, RuleMatcher>();
         services.AddSingleton<CredentialRequestAuthorizer>();
 
+        // The mint path. The JSON client is the guarded transport (S-78) and a seam, so a test or a
+        // deployment with its own transport settings registers one first. Its own instance rather
+        // than the key fetch's, so the two count separate outbound budgets and a burst of mints
+        // cannot starve the refresh of the keys every request is checked with.
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<IUpstreamJsonClient>(sp => new UpstreamEndpointClient(
+            sp.GetService<UpstreamEndpointClientOptions>(),
+            resolver: null,
+            sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(gitHub!);
+        services.AddSingleton<GitHubAppJwtSigner>();
+        services.AddSingleton<GitHubInstallationTokenMinter>();
+
         return services;
     }
 
     /// <summary>
     /// Map the broker's routes: <c>/health</c>, anonymous; the protected-resource metadata,
-    /// anonymous; and every other path behind a valid token.
+    /// anonymous; <c>POST /v1/github/token</c>; and every other path behind a valid token.
     /// </summary>
     /// <param name="endpoints">The route builder.</param>
     /// <returns>The same builder.</returns>
     /// <remarks>
     /// <para>
-    /// <b>No credential route exists yet,</b> and none is mapped: N-06 forbids a route that answers
-    /// with nothing behind it. A caller with a valid token gets <c>404</c> on any path that is not
-    /// one of the above; a caller without one gets <c>401</c> on every such path.
+    /// <b>One credential route, <c>POST /v1/github/token</c></b>, behind a valid token like every
+    /// path but the two above; <c>GitHubTokenEndpoint</c> documents it. A caller with a valid token
+    /// gets <c>404</c> on any other path; a caller without one gets <c>401</c> on every path but the
+    /// two anonymous ones.
     /// </para>
     /// <para>
     /// <b>The catch-all is what makes "every other path" literal.</b> The bearer gate leaves a
@@ -135,6 +153,8 @@ public static class BrokerServiceCollectionExtensions
         endpoints.MapGet("/health", () => Results.Json(new { status = "ok" })).AllowAnonymous();
 
         endpoints.MapProtectedResourceMetadata();
+
+        endpoints.MapPost(GitHubTokenEndpoint.Path, GitHubTokenEndpoint.HandleAsync);
 
         endpoints.MapFallback("{*path}", () => Results.NotFound());
 
