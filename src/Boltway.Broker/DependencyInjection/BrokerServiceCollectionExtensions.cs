@@ -1,9 +1,13 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Boltway.Broker.Configuration;
 using Boltway.Broker.GitHub;
 using Boltway.Broker.Matching;
+using Boltway.Broker.Mcp;
 using Boltway.Broker.Rules;
 using Boltway.Broker.Secrets;
 using Boltway.OAuth.Net;
+using Boltway.ResourceServer.Authorization;
 using Boltway.ResourceServer.DependencyInjection;
 using Boltway.ResourceServer.Endpoints;
 using Microsoft.AspNetCore.Builder;
@@ -11,6 +15,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using ModelContextProtocol;
 
 namespace Boltway.Broker.DependencyInjection;
 
@@ -19,7 +26,7 @@ public static class BrokerServiceCollectionExtensions
 {
     /// <summary>
     /// Make this host a resource server of one authorization server, and register the broker's rules,
-    /// matcher, authorizer and GitHub mint path.
+    /// matcher, authorizer, GitHub mint path and MCP tools.
     /// </summary>
     /// <param name="services">The container.</param>
     /// <param name="configure">Whose tokens to accept, the broker's own resource, the rule file, and the GitHub App.</param>
@@ -111,21 +118,68 @@ public static class BrokerServiceCollectionExtensions
         services.AddSingleton<GitHubAppJwtSigner>();
         services.AddSingleton<GitHubInstallationTokenMinter>();
 
+        // The one path both doors take, the route and the MCP tool (S-84).
+        services.AddSingleton<GitHubTokenIssuer>();
+
+        // The MCP surface. The tools read the client from the validated token on the request, the way
+        // the route does, so they need the request; the gate in front of them is the host's bearer
+        // gate, mapped on the endpoint in MapBoltwayBroker.
+        services.AddHttpContextAccessor();
+
+        // Before anything can log: at Trace the SDK logs every message whole, and github_token's
+        // message is the minted token (S-77). McpSdkLogCap has the measurement and why it is a
+        // post-configuration.
+        services.AddLogging();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<LoggerFilterOptions>, McpSdkLogCap>());
+
+        services.AddMcpServer(o => o.ServerInfo = new() { Name = "boltway-broker", Version = ThisVersion })
+            .WithHttpTransport()
+            .WithTools<BrokerTools>(Wire);
+
         return services;
     }
 
+    /// <summary>The MCP endpoint's path.</summary>
+    public const string McpPath = "/mcp";
+
+    /// <summary>The SDK's options, except that a null is written rather than left out.</summary>
+    /// <remarks>
+    /// The output schema the SDK generates lists every constructor parameter as required, nullable or
+    /// not, and its default options leave a null property out; a client that checks a result against
+    /// the schema then refuses it. <c>list_rules</c> has nullable members (an <c>unless</c>, and its two
+    /// halves), so they are written as <c>null</c>. The administration MCP surface made the same
+    /// choice for the same reason, measured there through a hosted MCP client.
+    /// </remarks>
+    private static readonly JsonSerializerOptions Wire = CreateWire();
+
+    private static JsonSerializerOptions CreateWire()
+    {
+        var options = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions)
+        {
+            DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+        };
+
+        options.MakeReadOnly();
+        return options;
+    }
+
+    private static string ThisVersion =>
+        typeof(BrokerServiceCollectionExtensions).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+
     /// <summary>
     /// Map the broker's routes: <c>/health</c>, anonymous; the protected-resource metadata,
-    /// anonymous; <c>POST /v1/github/token</c>; and every other path behind a valid token.
+    /// anonymous; <c>POST /v1/github/token</c>; the MCP endpoint at <see cref="McpPath"/>; and every
+    /// other path behind a valid token.
     /// </summary>
     /// <param name="endpoints">The route builder.</param>
     /// <returns>The same builder.</returns>
     /// <remarks>
     /// <para>
-    /// <b>One credential route, <c>POST /v1/github/token</c></b>, behind a valid token like every
-    /// path but the two above; <c>GitHubTokenEndpoint</c> documents it. A caller with a valid token
-    /// gets <c>404</c> on any other path; a caller without one gets <c>401</c> on every path but the
-    /// two anonymous ones.
+    /// <b>One credential route, <c>POST /v1/github/token</c>, and one MCP endpoint</b>, behind a valid
+    /// token like every path but the two above; <c>GitHubTokenEndpoint</c> and <c>BrokerTools</c>
+    /// document them, and both reach GitHub through <c>GitHubTokenIssuer</c> (S-84). A caller with a
+    /// valid token gets <c>404</c> on any other path; a caller without one gets <c>401</c> on every
+    /// path but the two anonymous ones.
     /// </para>
     /// <para>
     /// <b>The catch-all is what makes "every other path" literal.</b> The bearer gate leaves a
@@ -155,6 +209,11 @@ public static class BrokerServiceCollectionExtensions
         endpoints.MapProtectedResourceMetadata();
 
         endpoints.MapPost(GitHubTokenEndpoint.Path, GitHubTokenEndpoint.HandleAsync);
+
+        // RequireBearer, as the host's default already demands, stated on the endpoint so it holds if
+        // that default ever changes. Not RequireScope: one endpoint carries every tool, and a scope
+        // named here would also fill the 401's scope parameter for every client.
+        endpoints.MapMcp(McpPath).RequireBearer();
 
         endpoints.MapFallback("{*path}", () => Results.NotFound());
 

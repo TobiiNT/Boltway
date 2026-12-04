@@ -49,8 +49,8 @@ internal sealed class MintFailedException(MintFailure failure, string detail) : 
 /// <summary>
 /// An installation token GitHub minted and the broker checked. A class with no public member holding
 /// the token and no <see cref="object.ToString"/> of its own, so nothing that prints or serializes
-/// it by reflection finds the value; only the endpoint in this assembly writes it, into the one
-/// response that carries it (S-77).
+/// it by reflection finds the value. Only the two doors in this assembly copy it out, each into the
+/// one response that carries it: the route's body, and the MCP tool's result (S-77, S-84).
 /// </summary>
 internal sealed class MintedInstallationToken
 {

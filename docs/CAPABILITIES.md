@@ -97,7 +97,7 @@ Not decisions. Gaps. [`ROADMAP.md`](../ROADMAP.md) is the wider version of this 
 authorization server gets judged on, measured against Keycloak on a named commit - and says plainly
 that nothing in it is committed to. What is here is narrower and closer to the code.
 
-- **A credential broker: mints GitHub installation tokens, and approvals are not built.** A third
+- **A credential broker: mints GitHub installation tokens over HTTP and MCP, and approvals are not built.** A third
   deployable that gives a client holding only this server's token a short-lived, narrowed
   credential to a third-party service (a GitHub App installation token first), from rules the
   deployment owns, with a WebAuthn-signed approval for what a rule marks. Design:
@@ -133,12 +133,23 @@ that nothing in it is committed to. What is here is narrower and closer to the c
   `https://api.github.com` and can name a GitHub Enterprise Server. What GitHub accepts and answers
   is from its documentation, not measured against GitHub.
 
+  `/mcp` is an MCP endpoint (Streamable HTTP, `Boltway.Mcp` over the SDK) behind the same token
+  check (S-84). `github_token` takes the route's two arguments and goes through the same type the
+  route does, `GitHubTokenIssuer`, so the client, the decision, the mint, the refusal codes and the
+  log lines are one implementation rather than two that agree; a refusal is a tool error carrying the
+  code and the rule's id. `list_rules` answers the calling client's own rules, read-only. The SDK
+  logs whole messages at `Trace`, the minted token included, so the broker keeps its log categories
+  out of `Trace` whatever the configuration says, and never logs them at a lower level than the
+  configuration asks for (S-77, measured 2026-12-04).
+
   The host ships as an image, `ghcr.io/<owner>/boltway-broker`, built and tagged by the same CI
   matrix as the other two hosts; it runs as uid 1654, the owner a secret file must have
   (`hosts/Boltway.Broker.Host/README.md`).
 
   **What does not:** approvals and WebAuthn (S-80, S-81): a request a rule marks `approve` is
-  refused with `403 approval_not_available` and nothing is minted; and the emergency lock (S-82). A token GitHub minted wider than the request is refused but not revoked, so it lives at
+  refused with `403 approval_not_available` (a tool error with that code over MCP) and nothing is
+  minted, and there is no `approval_status` tool, which lands with approvals; and the emergency
+  lock (S-82). A token GitHub minted wider than the request is refused but not revoked, so it lives at
   GitHub until it expires; revoking it is not built. The Bitwarden adapter the design first named
   was measured and not built: its native library does not load on the Alpine image the other hosts
   use, and its licence is not open-source (`spec/bitwarden-sdk-native-2026-12-04.md`). The owner

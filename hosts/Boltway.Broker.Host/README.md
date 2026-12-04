@@ -4,11 +4,11 @@ The credential broker as a process. A client that holds only an access token fro
 authorization server asks it for a GitHub App installation token, and gets one narrowed to exactly
 the repositories and permissions it asked for, if a rule the deployment wrote allows them. The
 design is [`docs/decisions/credential-broker-2026-12.md`](../../docs/decisions/credential-broker-2026-12.md);
-the requirements are `spec/REQUIREMENTS.md` §13, `S-71` to `S-83`; what is built and what is not is
+the requirements are `spec/REQUIREMENTS.md` §13, `S-71` to `S-84`; what is built and what is not is
 [`docs/CAPABILITIES.md`](../../docs/CAPABILITIES.md).
 
 **Not built yet:** approvals (a request a rule marks `approve` is refused with
-`403 approval_not_available`) and the emergency lock.
+`403 approval_not_available`, and there is no `approval_status` tool) and the emergency lock.
 
 ## The image
 
@@ -104,6 +104,26 @@ Every refusal is `{"error", "error_description", "rule_id"}`, `rule_id` only whe
 
 Every mint, refused by GitHub or not, logs one line with the client, the rule, the requested
 repositories and permissions, and the outcome. The token is never in it.
+
+## The MCP endpoint
+
+`/mcp` is a Streamable HTTP MCP endpoint behind the same token check as the route: no token, or a
+token for another resource or from another issuer, is `401` with the same challenge. Two tools, with
+English descriptions a model reads:
+
+| Tool | Arguments | What it does |
+|---|---|---|
+| `github_token` | `repositories`, `permissions`, as in the route's body | The route's request through the same code: the same client (the token's `client_id`), the same decision, the same mint, the same log lines. The result is the route's `200` body. A refusal is a tool error whose text carries the route's code as `ToolError [code]` and its sentence, with `rule_id: <id>` where a rule decided; an argument other than the two is `invalid_request`, as a member other than the two is on the route |
+| `list_rules` | none | The rules that name the calling client, by id: effect, repositories, permissions and `unless`, as the rule file says them. Another client's rules are never listed. An empty list means every request from this client is refused |
+
+There is no `approval_status`: approvals are not built, so there is no approval id it could report
+on. It lands with them.
+
+At `Trace`, the MCP SDK logs every message it sends whole, and the message `github_token` sends is
+the token (measured 2026-12-04, ModelContextProtocol 2.2.0). The broker therefore keeps every
+`ModelContextProtocol*` log category out of `Trace`, whatever the logging configuration asks for. It
+only ever raises a level: a configuration logging `Warning` and up gets `Warning` and up from the SDK
+too. The rest of the host logs at whatever level it is set to.
 
 ## Outbound calls
 
