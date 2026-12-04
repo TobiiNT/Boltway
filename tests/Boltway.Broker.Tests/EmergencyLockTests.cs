@@ -135,7 +135,10 @@ public sealed class EmergencyLockTests : IAsyncLifetime
             .Select(e => (Pattern: e.RoutePattern.RawText ?? string.Empty, Methods: e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? []))
             .Where(r => r.Pattern is not "/health" and not "{*path}"
                 && !r.Pattern.StartsWith("/.well-known/", StringComparison.Ordinal)
-                && !r.Pattern.StartsWith("/mcp", StringComparison.Ordinal))
+                // The MCP endpoint and what the SDK maps under it, and nothing that merely starts
+                // with the same letters: a later /mcp-approvals outside the lock must land here.
+                && r.Pattern is not "/mcp"
+                && !r.Pattern.StartsWith("/mcp/", StringComparison.Ordinal))
             .SelectMany(r => r.Methods.Select(m => (Method: m, Path: Concrete(r.Pattern))))
             .ToList();
 

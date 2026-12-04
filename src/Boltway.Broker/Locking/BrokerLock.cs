@@ -46,7 +46,7 @@ internal sealed partial class BrokerLock
     internal static BrokerRefusal Refusal { get; } = new(
         StatusCodes.Status423Locked,
         Code,
-        "The broker's emergency lock is on, so it answers no request and mints nothing until its operator turns the lock off.");
+        "The broker's emergency lock is on, so it runs no credential request and no tool and mints nothing until its operator turns the lock off.");
 
     private readonly ILogger<BrokerLock> _logger;
 

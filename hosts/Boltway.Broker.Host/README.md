@@ -132,7 +132,8 @@ too. The rest of the host logs at whatever level it is set to.
 
 `EMERGENCY_LOCK=true` and a restart make the broker refuse every call until it is set back and
 restarted: `POST /v1/github/token` answers `423 broker_locked`, and every MCP tool, `list_rules`
-included, is a tool error `ToolError [broker_locked]` with the same sentence. Nothing is decided,
+included, is a tool error `ToolError [broker_locked]` with the same sentence. MCP's own `initialize`
+and `tools/list` still answer; they mint nothing. Nothing is decided,
 nothing is minted, and GitHub is asked nothing. The token check still comes first, so a caller
 without a valid token gets the same `401` as from an open broker. `/health` says
 `{"status":"locked"}`, and every refused call logs one `Warning`, event `BrokerLocked` (302):

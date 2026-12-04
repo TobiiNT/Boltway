@@ -143,9 +143,10 @@ that nothing in it is committed to. What is here is narrower and closer to the c
   configuration asks for (S-77, measured 2026-12-04).
 
   The emergency lock (S-82): one setting, `EMERGENCY_LOCK=true` (`BrokerOptions.EmergencyLock`),
-  makes the broker refuse every call as `broker_locked` with one sentence, `423` on the route and a
-  tool error on every MCP tool, `list_rules` included, before any request is read, any rule decided
-  or GitHub asked; each refused call logs one line naming the client and the call. The token check
+  makes the broker refuse every credential request and every tool call as `broker_locked` with one
+  sentence, `423` on the route before its body is read and a tool error on every MCP tool,
+  `list_rules` included, before its arguments are read, any rule decided or GitHub asked (MCP's own
+  `initialize` and `tools/list` still answer, and mint nothing); each refused call logs one line naming the client and the call. The token check
   still answers first, and `/health` still answers `200`, as `{"status":"locked"}`. It is read at
   startup, so turning it on or off is a restart. It is checked at the two doors rather than in the
   mint path, so the approval routes and `approval_status` are covered when they land, provided the
