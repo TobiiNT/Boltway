@@ -97,6 +97,11 @@ Not decisions. Gaps. [`ROADMAP.md`](../ROADMAP.md) is the wider version of this 
 authorization server gets judged on, measured against Keycloak on a named commit - and says plainly
 that nothing in it is committed to. What is here is narrower and closer to the code.
 
+- **A credential broker.** A third deployable that gives a client holding only this server's token
+  a short-lived, narrowed credential to a third-party service (a GitHub App installation token
+  first), from rules the deployment owns, with a WebAuthn-signed approval for what a rule marks.
+  Designed, not built: [`decisions/credential-broker-2026-12.md`](decisions/credential-broker-2026-12.md)
+  and `spec/REQUIREMENTS.md` §13. No package, no host and no endpoint exists yet.
 - **Dynamic client registration (RFC 7591).** `ClientRegistrationProfile.DynamicRegistration` exists
   and **selecting it is a startup failure**, with a message naming CIMD as the way out. Nothing
   routes `/register`. Refusing at startup rather than quietly not advertising is deliberate: a
