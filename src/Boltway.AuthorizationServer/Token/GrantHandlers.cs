@@ -787,14 +787,27 @@ public static class ResourceNarrowing
         // Parsed first so the comparison sees what /authorize saw: a lone root slash is the origin
         // (RFC 3986 §6.2.3; see RequestedResource.TryParse), and a client that sent it there sends it
         // here too.
-        var asked = RequestedResource.TryParse(requested[0], out var parsedRequest)
-            ? parsedRequest.Value
-            : requested[0];
+        var parsed = RequestedResource.TryParse(requested[0], out var parsedRequest);
+        var asked = parsed ? parsedRequest.Value : requested[0];
 
         // Never widen. The requested value has to be in the set the user consented to, compared
         // ordinally against the canonical strings stored at consent time.
         if (!permitted.Contains(asked, StringComparer.Ordinal))
         {
+            // One more chance before refusing: the registry may know the requested value as a second
+            // spelling of a resource the grant does cover (ResourceRegistration.Aliases). An MCP
+            // client authorizes with the resource it read from RFC 9728 metadata and refreshes with
+            // the MCP server's URL, a path under it; without this every such refresh is refused here.
+            // Only what the registry resolves to is compared with the grant, so nothing is widened:
+            // a value that resolves to nothing, or to a resource outside the grant, falls through to
+            // the refusal below, unchanged.
+            if (parsed
+                && await registry.ResolveAsync(parsedRequest, client, cancellationToken) is { } aliased
+                && permitted.Contains(aliased.Canonical, StringComparer.Ordinal))
+            {
+                return new NarrowedResource(aliased, null);
+            }
+
             return Failed(
                 ReasonCode.ResourceUnavailable,
                 "The requested 'resource' is not available to this client.",

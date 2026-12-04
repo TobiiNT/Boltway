@@ -518,6 +518,17 @@ builder.Services.AddSingleton<IResourceRegistry>(ConfiguredResourceRegistry.Crea
         .ToDictionary(
             r => r.Key,
             r => (IReadOnlyList<string>)ParseRoleList(r.Value.AllowedRoles!),
+            StringComparer.Ordinal),
+
+    // `aliases` on an entry - further URLs a client may name for that resource, space separated,
+    // each a path on its origin. For a resource server whose metadata names its origin while an MCP
+    // client refreshes with the MCP endpoint's URL under it; `ResourceRegistration.Aliases` has the
+    // argument. Absent is none, and the registry refuses each bad alias by name.
+    aliases: resources
+        .Where(r => r.Value.Aliases is not null)
+        .ToDictionary(
+            r => r.Key,
+            r => (IReadOnlyList<string>)r.Value.Aliases!.Split(' ', StringSplitOptions.RemoveEmptyEntries),
             StringComparer.Ordinal)));
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -3030,6 +3041,12 @@ internal sealed class ResourceEntry
     /// Absent admits every account. <c>ResourceRegistration.AllowedRoles</c> carries the argument.
     /// </summary>
     public string? AllowedRoles { get; set; }
+
+    /// <summary>
+    /// Space separated URLs a client may also name for this resource, each a path on its origin.
+    /// Absent is none. <c>ResourceRegistration.Aliases</c> carries the argument.
+    /// </summary>
+    public string? Aliases { get; set; }
 }
 
 /// <summary>One entry in SEED_ROLES. See the migrate verb.</summary>

@@ -44,6 +44,42 @@ public sealed record ResourceRegistration(
     /// </para>
     /// </remarks>
     public IReadOnlyList<string>? AllowedRoles { get; init; }
+
+    /// <summary>
+    /// Further identifiers a client may name for this resource; <see langword="null"/> or empty for
+    /// none. Each is exact and canonical, on the same origin as <see cref="Resource"/>, with a path.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>The case this is for.</b> One resource server serves an API at its origin and an MCP
+    /// endpoint at a path under it, and advertises the origin in its RFC 9728 metadata. An MCP
+    /// client authorizes with the resource it read from that metadata, then refreshes with the MCP
+    /// server's URL, which the MCP authorization specification calls the canonical resource URI.
+    /// The grant covers the origin only, so every refresh was refused with <c>invalid_target</c>
+    /// (X-23) and the person had to sign in again. Listing the MCP endpoint's URL here makes that
+    /// refresh, and an authorization naming it, resolve to <see cref="Resource"/>.
+    /// </para>
+    /// <para>
+    /// <b>An alias is a second spelling of this resource, not a second resource.</b> It resolves to
+    /// <see cref="Resource"/>: a grant records <see cref="Resource"/>, and a token's <c>aud</c> is
+    /// <see cref="Resource"/>, so the resource server accepts exactly what it accepted before. It
+    /// defines no scopes, takes no part in deriving a service account's audience, and is never a
+    /// default. Registering the MCP endpoint as a resource of its own with the same scopes would
+    /// instead give a service account that names no resource two resources defining every one of
+    /// its scopes, and A-02 refuses that.
+    /// </para>
+    /// <para>
+    /// What a deployment gives up by listing one: a token audienced at the origin is what the MCP
+    /// client receives, so a resource server that accepts only the MCP endpoint's URL as its
+    /// audience refuses it. Alias the URL that the resource server does not validate against.
+    /// </para>
+    /// <para>
+    /// An <see cref="IResourceRegistry"/> other than <c>ConfiguredResourceRegistry</c> decides for
+    /// itself whether to honour this list; that one validates it at startup and resolves it. A property rather than a positional parameter, for the reason
+    /// <see cref="AllowedRoles"/> gives.
+    /// </para>
+    /// </remarks>
+    public IReadOnlyList<string>? Aliases { get; init; }
 }
 
 /// <summary>
@@ -88,6 +124,14 @@ public interface IResourceRegistry
     /// caller reports them identically.</b> Distinguishing them tells an attacker which resource
     /// identifiers exist, which is an enumeration oracle over the customer's internal service
     /// topology.
+    /// <para>
+    /// <b>The identifier returned need not be the one requested.</b> It is what the grant records
+    /// and what <c>aud</c> carries, so a registry that knows a requested value as another spelling
+    /// of a registered resource (<see cref="ResourceRegistration.Aliases"/>) returns the
+    /// registration's identifier. The token endpoint relies on that: a <c>resource</c> outside a
+    /// grant is served when this method resolves it to a resource inside the grant, and refused
+    /// otherwise, exactly as before.
+    /// </para>
     /// </remarks>
     ValueTask<ResourceIdentifier?> ResolveAsync(
         RequestedResource requested, ClientRecord client, CancellationToken cancellationToken);

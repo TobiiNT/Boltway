@@ -24,7 +24,7 @@ scale event, which is a data-loss bug wearing a default's clothing.
 | `FORWARDED_HOPS` | How many proxies stand in front, for `X-Forwarded-For`. `1` if unset; behind a CDN *and* a reverse proxy it is `2`. A value that does not parse is refused rather than clamped - see below, because getting it wrong is silent. |
 | `SIGNING_KEYS` | **required.** The JSON key ring. See below. |
 | `REFRESH_TOKEN_DERIVATION_KEY` | **required.** 32 random bytes, base64. Every refresh token is derived from it, so a value that differs between restarts or replicas silently breaks all of them. |
-| `RESOURCES` | **required.** `{"https://connector.example.com/mcp":{"name":"…","scopes":"docs:read docs:write email"}}`. The URL is the audience, compared byte for byte. Add `email` to a resource's scopes to release the caller's address to it - see below. An entry may carry `"allowedRoles":"role-a role-b"`, space separated: an account must hold one of them to obtain a token for that resource, whichever client asks - see *Who may use a client or a resource* below. |
+| `RESOURCES` | **required.** `{"https://connector.example.com/mcp":{"name":"…","scopes":"docs:read docs:write email"}}`. The URL is the audience, compared byte for byte. Add `email` to a resource's scopes to release the caller's address to it - see below. An entry may carry `"allowedRoles":"role-a role-b"`, space separated: an account must hold one of them to obtain a token for that resource, whichever client asks - see *Who may use a client or a resource* below. An entry may also carry `"aliases":"https://api.example.com/mcp"`, space separated: further URLs a client may name for that resource, each a path on its origin, resolved to the entry - see *A resource named by a path under it* below. |
 | `CLIENTS` | Clients registered by hand: `{"<client_id>":{"name":"…","redirectUris":"https://app.example.com/signin-oidc","secretSha256":"…"}}`. Optional - a client identifying itself by a metadata URL needs no entry. **This is where the admin UI is registered**, and where a resource server that calls `/introspect` (`"introspectionOnly":true`) or a service account (`"owner":"<subject>"`, `"scopes":"…"`) is. A browser application with no secret and only `https` redirect URIs may carry `"redirectProvesIdentity":true`, so that with `REMEMBER_CONSENT` it is not asked to consent on every authorization - refused at startup on anything else. A relying party that reads the address from the ID token and never calls `/userinfo` - an identity-aware proxy is the usual one - may carry `"idTokenCarriesEmail":true`, so that its ID token holds `email` and `email_verified` when `email` is granted; refused at startup on a service account and on an entry with no redirect URI. The same browser application should also carry `"refreshTokenExpiryIsFixed":true`: OAuth 2.1 -17 §9.3.2 forbids a browser-based application's rotated refresh token from outliving the first one, and without it each rotation starts a fresh `REFRESH_TOKEN_LIFETIME` - refused at startup on a service account, which is issued no refresh token. `secretSha256` is base64 of SHA-256 of the secret, so it is not itself a credential; mint the pair with `new-client-secret`. Any entry but an introspection-only one may carry `"allowedRoles":"role-a role-b"`, the roles whose accounts may sign in to it at all, or whose account a service account may act as. See below, and *Who may use a client or a resource*. |
 | `FEDERATED_CLIENTS` | Federated client credentials, **off unless set.** `{"<client_id>":{"issuers":[{"issuer":"https://issuer.example.com","jwksUri":"https://issuer.example.com/jwks","claims":{"sub":"…"},"allowedValuesClaim":"environment","allowedValues":["production"]}]}}`. A service account presents a short-lived token from one of its issuers at `/token` instead of a secret. Every issuer needs at least one claim constraint; matching is exact. A `CLIENTS` entry named here without `secretSha256` becomes federation-only. Read strictly - an unknown member is refused. See below. |
 | `FEDERATED_AUDIENCE` | Optional, read only with `FEDERATED_CLIENTS`. The exact `aud` a federated token must carry, and nothing beside it. `ISSUER` if unset. |
@@ -421,6 +421,30 @@ RESOURCES='{"https://api.example.com":{"name":"API","scopes":"read write","allow
 - **No list admits every account**, which is every existing entry. An empty list is refused at
   startup rather than read as "nobody", and so is a list on an introspection-only client, which signs
   nobody in.
+
+### A resource named by a path under it
+
+A resource server that serves an API at its origin and an MCP endpoint under it advertises the
+origin in its RFC 9728 metadata, and its web and machine clients ask for tokens for the origin. An
+MCP client authorizes with that origin too, then refreshes with the MCP endpoint's URL, which the
+MCP authorization specification calls the canonical resource URI. The grant covers the origin only,
+so every such refresh is refused with `invalid_target` (X-23) and the person signs in again.
+
+```
+RESOURCES='{"https://api.example.com":{"name":"API","scopes":"read write","aliases":"https://api.example.com/mcp"}}'
+```
+
+- **An alias resolves to its entry.** At `/authorize` and at `/token`, a `resource` exactly equal to
+  an alias is the entry: the grant records the entry's URL and the token's `aud` is the entry's URL,
+  so the resource server accepts what it accepted before. A refresh naming the alias on a grant for
+  the entry is served.
+- **An alias is not a resource.** It defines no scopes, is never a default, and is not counted when
+  a service account that names no resource is given its audience. Registering the MCP URL as a second
+  entry with the same scopes would make two candidates there, and that request would be refused.
+- **Refused at startup, every problem at once:** an alias that is not canonical, is not `https`, has
+  a query or a fragment, is on another origin, has no path, is itself an entry, or appears twice; and
+  an `aliases` on an entry that does not exist.
+- **None is the default**, and with none every refusal is what it was.
 
 **A misspelling refuses startup.** `CLIENTS`, `RESOURCES`, `SEED_ROLES` and `FEDERATED_CLIENTS` are
 read strictly: a member this image does not know stops the server with a message naming the setting
