@@ -16,6 +16,12 @@ Three conventions, because a changelog nobody can rely on is worse than none:
   method announces itself at the consumer's next build; a renamed class in the rendered markup and
   a changed default in the container never do, so they carry the same marker.
 
+## [0.7.1]
+
+### Changed
+
+- **Every `invalid_target` the token endpoint logs names the client.** The three refusals in `ResourceNarrowing.ResolveAsync` (a resource outside the grant, more than one resource, none on a grant of several) now start their private detail with `client_id=`, as the registry's refusal already did. Before, the line said what was asked and what the grant covers but not who asked, and on one deployment 161 such lines in three days could be traced to a client only through a proxy's User-Agent (measured 2026-12-04). The detail is the log's alone; the response does not change.
+
 ## [0.7.0] - 2026-12-03
 
 0.7.0 rather than 0.6.1, which was never tagged: this release adds public surface - groups, their

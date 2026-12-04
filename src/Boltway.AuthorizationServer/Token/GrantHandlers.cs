@@ -750,7 +750,12 @@ public static class ResourceNarrowing
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(permitted);
 
+        ArgumentNullException.ThrowIfNull(client);
         var requested = parameters.All("resource");
+
+        // Every refusal below names the client, as ResolveOneAsync's already did: the line was the
+        // only record of who asked, and without it 161 refusals from one client on one deployment
+        // (measured 2026-12-04) could be told apart only by a User-Agent the proxy logged.
 
         // More than one is refused rather than served with a multi-valued `aud`. RFC 8707 §3 says an
         // authorization server "may be unwilling or unable to fulfill a token request with multiple
@@ -761,7 +766,7 @@ public static class ResourceNarrowing
             return Failed(
                 ReasonCode.ResourceTooMany,
                 "Only one 'resource' may be requested at the token endpoint.",
-                $"requested={requested.Count}");
+                $"client_id={client.ClientId.Value}; requested={requested.Count}");
         }
 
         if (requested.Count == 0)
@@ -773,7 +778,7 @@ public static class ResourceNarrowing
                 return Failed(
                     ReasonCode.ResourceDefaultUnavailable,
                     "The 'resource' parameter is required: this grant covers more than one resource.",
-                    $"grant covers {permitted.Count}: {string.Join(' ', permitted)}");
+                    $"client_id={client.ClientId.Value}; grant covers {permitted.Count}: {string.Join(' ', permitted)}");
             }
 
             return await ResolveOneAsync(permitted[0], client, registry, cancellationToken);
@@ -793,7 +798,7 @@ public static class ResourceNarrowing
             return Failed(
                 ReasonCode.ResourceUnavailable,
                 "The requested 'resource' is not available to this client.",
-                $"requested={requested[0]}; grant covers {string.Join(' ', permitted)}");
+                $"client_id={client.ClientId.Value}; requested={requested[0]}; grant covers {string.Join(' ', permitted)}");
         }
 
         return await ResolveOneAsync(asked, client, registry, cancellationToken);
