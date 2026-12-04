@@ -18,12 +18,19 @@ Three conventions, because a changelog nobody can rely on is worse than none:
 
 ## [0.8.0]
 
-0.8.0 rather than 0.7.2: this release adds public surface to `Boltway.OAuth.Net`. Nothing is
-removed or re-signatured, so code compiled against 0.7.1 links unchanged.
+0.8.0 rather than 0.7.2, for two reasons either of which would be enough: a service account that
+obtained a token for a resource none of its scopes define is refused now, and a deployment could
+have depended on that, which `VERSIONING.md` puts on the minor number; and this release adds public
+surface to `Boltway.OAuth.Net`. No public signature changed or was removed, so code compiled against
+0.7.1 links unchanged.
 
 ### Added
 
 - **A guarded JSON POST with a bearer, for minting a credential at an upstream.** New `IUpstreamJsonClient` with one method, `PostJsonAsync(UpstreamJsonRequest, CancellationToken)`, implemented by `UpstreamEndpointClient`; new `UpstreamJsonRequest` (the URL, a `FetchPurpose`, the JSON body, a required `UpstreamClientSecret` sent as `Authorization: Bearer`, `Accept`, extra headers, the 2xx status that counts as success, a byte cap and a timeout); new `FetchPurpose.UpstreamCredentialMint`. It goes through the same guarded transport as every other outbound call: no redirects, the address check, the pinned connection, the timeouts and the per-host budget. A header the transport sets itself (`Authorization`, `Accept`, `Content-Type`, `Content-Length`, `Host`) is refused in `Headers` rather than sent twice, and a non-2xx expected status is refused. A new interface rather than a member on `IUpstreamEndpointClient`, so nobody who implemented that interface has to add one. The upstream's body is never part of a failure's detail.
+
+### Fixed
+
+- **Breaking, for a service account that was issued a token for a resource none of its scopes define: a `client_credentials` token reaches only the resources its client's scopes are for.** When no single registered resource defines every scope pinned on the client, `ClientCredentialsGrant` used to treat the whole registry as in reach, so a service account whose scopes span two resources could name a third - one defining none of its scopes, such as a remote shell or an administrative API - and be issued a token audienced at it. Whether that resource then refuses a token carrying none of its scopes is outside this server. The set is now the resources that define at least one of the client's scopes: naming any other is `invalid_target`, and the grant row records the narrower set. The role gate (X-43) reads the same set, so an owner no longer has to hold a role on resources its service account has no scope for; a deployment that added roles to an unrelated resource's `allowedRoles` for that reason can take them out. Unchanged: one resource defining every scope is still the audience without a `resource` parameter, and scopes no resource defines at all (`openid` alone) still reach every resource, because narrowing to nothing there would refuse a request that works today. A grant row written before the upgrade keeps the wider set it was stored with; nothing reads it back for issuance, but the owner's sessions page lists it until the row is revoked.
 
 ## [0.7.1] - 2026-12-04
 

@@ -670,6 +670,97 @@ public sealed class ServiceAccountEndToEndTests
     }
 
     /// <summary>
+    /// Three resources, and a service account whose scopes two of them define. The third is the one
+    /// no scope of this service account is for - a remote shell, an administrative API.
+    /// </summary>
+    private static TestResourceRegistry ThreeResources() => new TestResourceRegistry()
+        .Add(Build.Resource, "docs:read docs:write")
+        .Add(Build.OtherResource, "users:read users:write")
+        .Add(ClientCredentialsAudienceTests.ShellResource, "shell:exec");
+
+    /// <summary>
+    /// Scopes spanning two resources do not reach a third that defines none of them.
+    /// </summary>
+    /// <remarks>
+    /// Red before the fix: two resources each defining some of the scopes was the ambiguous case,
+    /// and the ambiguous case fell back to every registered resource, so naming the third was
+    /// issued a token audienced at it. What that resource then does with a token carrying none of
+    /// its scopes is not this server's to know.
+    /// </remarks>
+    [Fact]
+    public async Task A_service_account_is_refused_a_resource_none_of_its_scopes_define()
+    {
+        await using var server = await StartAsync(registry: ThreeResources());
+        await CreateAccountAsync(server);
+
+        var (clientId, secret) = await CreateServiceAccountAsync(server, "docs:read", "users:read");
+
+        using var token = await TokenAsync(
+            server, clientId, secret, ("resource", ClientCredentialsAudienceTests.ShellResource));
+
+        await ShouldBeAsync(token, HttpStatusCode.BadRequest);
+
+        var body = await token.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("invalid_target", body.GetProperty("error").GetString());
+    }
+
+    /// <summary>
+    /// The control: the same service account is issued a token for either resource its scopes are
+    /// for, and still has to say which, because two remain.
+    /// </summary>
+    [Fact]
+    public async Task A_service_account_whose_scopes_span_two_resources_obtains_a_token_for_each()
+    {
+        await using var server = await StartAsync(registry: ThreeResources());
+        await CreateAccountAsync(server);
+
+        var (clientId, secret) = await CreateServiceAccountAsync(server, "docs:read", "users:read");
+
+        using (var docs = await TokenAsync(server, clientId, secret, ("resource", Build.Resource)))
+        {
+            await ShouldBeAsync(docs, HttpStatusCode.OK);
+        }
+
+        using (var users = await TokenAsync(server, clientId, secret, ("resource", Build.OtherResource)))
+        {
+            await ShouldBeAsync(users, HttpStatusCode.OK);
+        }
+
+        using var without = await TokenAsync(server, clientId, secret, ("resource", string.Empty));
+
+        await ShouldBeAsync(without, HttpStatusCode.BadRequest);
+
+        var body = await without.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("invalid_target", body.GetProperty("error").GetString());
+    }
+
+    /// <summary>
+    /// The role gate reads the resources the scopes are for, not every registered one. X-43.
+    /// </summary>
+    /// <remarks>
+    /// Red before the fix: the gate ran over every registered resource in the ambiguous case, so an
+    /// owner allowed on both resources its service account is scoped for was refused because of a
+    /// third it never asked for - and the way past that was adding the owner's role to the third
+    /// resource's list, which is the opposite of what the list is for.
+    /// </remarks>
+    [Fact]
+    public async Task A_resource_the_scopes_do_not_reach_does_not_gate_the_service_account()
+    {
+        await using var server = await StartAsync(registry: ThreeResources()
+            .AllowRoles(Build.Resource, ["founder"])
+            .AllowRoles(Build.OtherResource, ["founder"])
+            .AllowRoles(ClientCredentialsAudienceTests.ShellResource, ["shell-operator"]));
+
+        await CreateAccountAsync(server);
+
+        var (clientId, secret) = await CreateServiceAccountAsync(server, "docs:read", "users:read");
+
+        using var token = await TokenAsync(server, clientId, secret, ("resource", Build.Resource));
+
+        await ShouldBeAsync(token, HttpStatusCode.OK);
+    }
+
+    /// <summary>
     /// Turning stored clients on does not take the configured clients' secrets away.
     /// </summary>
     /// <remarks>
