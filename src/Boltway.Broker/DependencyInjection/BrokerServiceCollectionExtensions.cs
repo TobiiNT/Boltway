@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Boltway.Broker.Configuration;
 using Boltway.Broker.GitHub;
+using Boltway.Broker.Locking;
 using Boltway.Broker.Matching;
 using Boltway.Broker.Mcp;
 using Boltway.Broker.Rules;
@@ -121,6 +122,10 @@ public static class BrokerServiceCollectionExtensions
         // The one path both doors take, the route and the MCP tool (S-84).
         services.AddSingleton<GitHubTokenIssuer>();
 
+        // The emergency lock (S-82). Not a seam: a replacement that answered differently would be a
+        // way to unlock the broker that the option does not show.
+        services.AddSingleton(sp => new BrokerLock(options.EmergencyLock, sp.GetRequiredService<ILogger<BrokerLock>>()));
+
         // The MCP surface. The tools read the client from the validated token on the request, the way
         // the route does, so they need the request; the gate in front of them is the host's bearer
         // gate, mapped on the endpoint in MapBoltwayBroker.
@@ -132,9 +137,11 @@ public static class BrokerServiceCollectionExtensions
         services.AddLogging();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<LoggerFilterOptions>, McpSdkLogCap>());
 
+        // The lock's filter covers every tool call, those listed now and any added later (S-82).
         services.AddMcpServer(o => o.ServerInfo = new() { Name = "boltway-broker", Version = ThisVersion })
             .WithHttpTransport()
-            .WithTools<BrokerTools>(Wire);
+            .WithTools<BrokerTools>(Wire)
+            .WithRequestFilters(filters => filters.AddCallToolFilter(BrokerLock.Filter));
 
         return services;
     }
@@ -182,6 +189,12 @@ public static class BrokerServiceCollectionExtensions
     /// path but the two anonymous ones.
     /// </para>
     /// <para>
+    /// <b>The emergency lock answers in front of the credential route (S-82).</b> It is mapped in a
+    /// group whose convention refuses every call with <c>423 broker_locked</c> while
+    /// <see cref="BrokerOptions.EmergencyLock"/> is on, and the MCP tools pass a filter that does the
+    /// same; <c>/health</c> says <c>locked</c>. A route that answers a client goes in that group.
+    /// </para>
+    /// <para>
     /// <b>The catch-all is what makes "every other path" literal.</b> The bearer gate leaves a
     /// request that matched no endpoint alone, so without a fallback route an unauthenticated
     /// caller could tell an existing path from a missing one by the status. With it, every path is
@@ -201,14 +214,23 @@ public static class BrokerServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        // Anonymous and constant. It says the process is up and its configuration loaded - which is
-        // all a probe needs, since a broker whose rules did not load never started - and nothing about
-        // any client, rule or request.
-        endpoints.MapGet("/health", () => Results.Json(new { status = "ok" })).AllowAnonymous();
+        // Anonymous. It says the process is up and its configuration loaded - which is all a probe
+        // needs, since a broker whose rules did not load never started - and whether the emergency
+        // lock is on (S-82), so an operator can see why every call is refused. Nothing about any
+        // client, rule or request. 200 either way: a locked broker is doing what it was told, and a
+        // probe that restarts an unhealthy container would restart it into the same lock.
+        endpoints.MapGet("/health", (BrokerLock gate) => Results.Json(new { status = gate.IsLocked ? "locked" : "ok" }))
+            .AllowAnonymous();
 
         endpoints.MapProtectedResourceMetadata();
 
-        endpoints.MapPost(GitHubTokenEndpoint.Path, GitHubTokenEndpoint.HandleAsync);
+        // Every route that answers a client goes in this group, and the group answers the emergency
+        // lock before any of them reads a request (S-82). The approval routes (S-80) belong here too;
+        // EmergencyLockTests reads the routing table, so one mapped outside it fails that test.
+        var calls = endpoints.MapGroup(string.Empty);
+        ((IEndpointConventionBuilder)calls).Add(BrokerLock.Gate);
+
+        calls.MapPost(GitHubTokenEndpoint.Path, GitHubTokenEndpoint.HandleAsync);
 
         // RequireBearer, as the host's default already demands, stated on the endpoint so it holds if
         // that default ever changes. Not RequireScope: one endpoint carries every tool, and a scope

@@ -26,7 +26,8 @@ namespace Boltway.Broker.GitHub;
 /// <c>denied_by_rule</c>, <c>denied_by_unless</c>); <c>403 approval_not_available</c> for a request a
 /// rule marks <c>approve</c>; <c>500</c> when the App's key could not be read or used; <c>502</c> when
 /// GitHub failed or answered wider than asked; <c>503</c> when this instance's own outbound budget is
-/// spent.
+/// spent. While the emergency lock is on, <c>423 broker_locked</c> answers instead of all of these,
+/// before this class runs (<c>BrokerLock.Gate</c>, S-82).
 /// </para>
 /// <para>
 /// <b>What is here is the wire and nothing else.</b> Who the client is, the decision, the mint, the
@@ -198,7 +199,8 @@ internal static class GitHubTokenEndpoint
         static (CredentialRequest?, BrokerRefusal?) Bad(string problem) => (null, BrokerRefusal.InvalidRequest(problem));
     }
 
-    private static async Task RefuseAsync(HttpContext context, BrokerRefusal refusal)
+    /// <summary>Write a refusal in the route's shape. The emergency lock writes its refusal here too, so the two cannot differ.</summary>
+    internal static async Task RefuseAsync(HttpContext context, BrokerRefusal refusal)
     {
         context.Response.StatusCode = refusal.Status;
         context.Response.ContentType = "application/json";

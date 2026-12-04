@@ -3,7 +3,7 @@
 **Date:** 2026-12-04 · **Status:** decision record, **partly built**: the host, token validation,
 the rule file and the matcher (sections 4.2 and 4.3), the secret source seam with a file source
 the host registers (section 4.4), and minting a GitHub installation token (section 1), over HTTP and
-MCP (`S-84`); approvals and the emergency lock are not · **Scope:** a third deployable beside the
+MCP (`S-84`), and the emergency lock (`S-82`); approvals are not · **Scope:** a third deployable beside the
 authorization server and the admin BFF. Requirements: `spec/REQUIREMENTS.md` §13, `S-71` to `S-84`.
 
 A client that holds only a token from this authorization server asks the broker for a credential
