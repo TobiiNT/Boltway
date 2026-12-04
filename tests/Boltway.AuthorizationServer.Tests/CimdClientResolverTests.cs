@@ -1504,6 +1504,7 @@ public sealed class CimdClientResolverTests
 
         Assert.Contains("cimd-live-2026-08-03.json", names, StringComparer.Ordinal);
         Assert.Contains("cimd-live-2026-08-17.json", names, StringComparer.Ordinal);
+        Assert.Contains("cimd-live-2026-12-04.json", names, StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -1642,6 +1643,39 @@ public sealed class CimdClientResolverTests
             Assert.Equal(ClientAuthMethod.None, client.TokenEndpointAuthMethod);
             Assert.Equal(ClientType.Public, client.ClientType);
         }
+    }
+
+    /// <summary>
+    /// ChatGPT's document declares the jwt-bearer grant by 2026-12-04, and still resolves to a client
+    /// holding only the grants this server enabled. C-14 against the real bytes.
+    /// </summary>
+    /// <remarks>
+    /// <c>chatgpt.com/oauth/client.json</c> added <c>urn:ietf:params:oauth:grant-type:jwt-bearer</c>
+    /// to <c>grant_types</c> some time between the 2026-08-17 capture and 2026-11-12, when
+    /// <c>vendor-cimd</c> first reported it. Claude's document has declared the same grant since
+    /// the first capture, and this server offers no such grant (docs/CAPABILITIES.md, absent on
+    /// purpose). C-14 says a document is never refused for a grant this server has not enabled;
+    /// the declared set is intersected instead, so the record carries nothing a request could be
+    /// granted on that the server would not grant anyway.
+    /// </remarks>
+    [Fact]
+    public async Task The_live_chatgpt_document_declares_jwt_bearer_by_2026_12_04_and_still_resolves()
+    {
+        const string JwtBearer = "urn:ietf:params:oauth:grant-type:jwt-bearer";
+        var (url, body) = ReadCapture("cimd-live-2026-12-04.json")
+            .Single(c => c.Url == "https://chatgpt.com/oauth/client.json");
+
+        Assert.Contains(JwtBearer, body, StringComparison.Ordinal);
+
+        var resolver = new CimdClientResolver(new StubFetcher().Serve(url, body), TimeProvider.System)
+        {
+            EnabledGrantTypes = ["authorization_code", "refresh_token"],
+        };
+        var resolution = await resolver.ResolveAsync(Identifier(url), CancellationToken.None);
+
+        var client = Assert.IsType<ClientRecord>(resolution.Client);
+        Assert.Equal(["authorization_code", "refresh_token"], client.GrantTypes.Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(JwtBearer, client.GrantTypes, StringComparer.Ordinal);
     }
 
     /// <summary>

@@ -86,8 +86,8 @@ packages carry none of this material and their metadata is Apache-2.0 with nothi
 
 ## `cimd-live-*.json` are fixtures, not loose snapshots
 
-Two captures of the Client ID Metadata Documents that Claude, Claude Code and ChatGPT actually
-serve: `cimd-live-2026-08-03.json` and `cimd-live-2026-08-17.json`. The date is in the filename
+Three captures of the Client ID Metadata Documents that Claude, Claude Code and ChatGPT actually
+serve: `cimd-live-2026-08-03.json`, `cimd-live-2026-08-17.json` and `cimd-live-2026-12-04.json`. The date is in the filename
 because `LESSONS.md` #8 is about a measurement encoded as a standing fact, and a fixture that fails
 when the world moves is the only place a dated observation belongs.
 
@@ -95,13 +95,14 @@ when the world moves is the only place a dated observation belongs.
 line followed by that URL's response body, repeated. The extension is there because the bodies are.
 The 08-17 file opens with three comment lines recording what changed: both ChatGPT documents grew
 `token_endpoint_auth_method`, the RFC 7591 singular, beside the RFC 8414 plural they already
-carried.
+carried. The 12-04 file opens the same way: `chatgpt.com/oauth/client.json` added the
+jwt-bearer grant to `grant_types`, which `REQUIREMENTS.md` C-14 and C-32 were re-read against.
 
 **They are wired in, and adding one takes no edit anywhere.**
 `tests/Boltway.AuthorizationServer.Tests` globs `spec/cimd-live-*.json` into its output directory as
 `Content`; `CimdClientResolverTests` enumerates whatever it finds and drives every captured document
 through the resolver, and `No_captured_vendor_document_asks_for_dpop` — the `D-02` tripwire — reads
-the same files for any `dpop`-prefixed member. `Every_capture_in_spec_is_read` asserts both by name,
+the same files for any `dpop`-prefixed member. `Every_capture_in_spec_is_read` asserts each by name,
 so a broken glob fails loudly instead of passing as a theory over an empty set.
 
 That test exists because the opposite happened. `cimd-live-2026-08-17.json` — the capture recording
