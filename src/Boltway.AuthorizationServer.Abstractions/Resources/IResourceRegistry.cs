@@ -47,7 +47,7 @@ public sealed record ResourceRegistration(
 
     /// <summary>
     /// Further identifiers a client may name for this resource; <see langword="null"/> or empty for
-    /// none. Each is exact and canonical, on the same origin as <see cref="Resource"/>, with a path.
+    /// none. Each is exact and canonical, a path on <see cref="Resource"/>'s origin and below its path.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -69,13 +69,24 @@ public sealed record ResourceRegistration(
     /// its scopes, and A-02 refuses that.
     /// </para>
     /// <para>
-    /// What a deployment gives up by listing one: a token audienced at the origin is what the MCP
-    /// client receives, so a resource server that accepts only the MCP endpoint's URL as its
-    /// audience refuses it. Alias the URL that the resource server does not validate against.
+    /// <b>What listing one costs, in both directions.</b> A client that asked for the alias, the
+    /// narrower URL, receives a token for <see cref="Resource"/>, valid at everything that resource
+    /// serves and not only below the alias's path. That is the point of an alias and it is opt-in,
+    /// but it is a wider token than the client named, so alias only a URL served by the same
+    /// resource server under the same trust. The other direction: a resource server that accepts
+    /// only the alias's URL as its audience refuses that token, so alias the URL the resource
+    /// server does not validate against.
+    /// </para>
+    /// <para>
+    /// <b>Under the registration's own path.</b> On the same origin, and below
+    /// <see cref="Resource"/>'s path when it has one: <c>https://host/tenant-a</c> may take
+    /// <c>https://host/tenant-a/mcp</c> and not <c>https://host/tenant-b/mcp</c>.
     /// </para>
     /// <para>
     /// An <see cref="IResourceRegistry"/> other than <c>ConfiguredResourceRegistry</c> decides for
-    /// itself whether to honour this list; that one validates it at startup and resolves it. A property rather than a positional parameter, for the reason
+    /// itself whether to honour this list, through
+    /// <see cref="IResourceRegistry.ResolveAliasAsync"/>; that one validates it at startup and
+    /// resolves it. A property rather than a positional parameter, for the reason
     /// <see cref="AllowedRoles"/> gives.
     /// </para>
     /// </remarks>
@@ -128,13 +139,44 @@ public interface IResourceRegistry
     /// <b>The identifier returned need not be the one requested.</b> It is what the grant records
     /// and what <c>aud</c> carries, so a registry that knows a requested value as another spelling
     /// of a registered resource (<see cref="ResourceRegistration.Aliases"/>) returns the
-    /// registration's identifier. The token endpoint relies on that: a <c>resource</c> outside a
-    /// grant is served when this method resolves it to a resource inside the grant, and refused
-    /// otherwise, exactly as before.
+    /// registration's identifier. The token endpoint never serves a resolution outside the grant
+    /// it is narrowing: a value that resolves to a resource the grant does not cover is refused,
+    /// whatever was asked.
     /// </para>
     /// </remarks>
     ValueTask<ResourceIdentifier?> ResolveAsync(
         RequestedResource requested, ClientRecord client, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The registered resource <paramref name="requested"/> is an alias of, or
+    /// <see langword="null"/> if it is not one.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Asked only by the token endpoint, and only for a <c>resource</c> outside the grant</b>,
+    /// just before it would refuse. A result the grant covers is served; anything else, null
+    /// included, is refused with exactly the words it was refused with before this member existed.
+    /// An MCP client authorizes with the resource from RFC 9728 metadata and refreshes with the MCP
+    /// server's URL, a path under it; this is the one question that lets that refresh succeed on a
+    /// grant for the resource.
+    /// </para>
+    /// <para>
+    /// <b>A separate member rather than a second use of <see cref="ResolveAsync"/>, so that a
+    /// registry with no aliases is not asked anything new.</b> Calling <see cref="ResolveAsync"/>
+    /// on every refusal would cost an implementation that throws, or reaches a store, or counts its
+    /// calls, a call it never had, and would turn its transient failure into a server error where
+    /// <c>invalid_target</c> was answered. A default member returning <see langword="null"/>: an
+    /// implementation that does not override it behaves exactly as before, and none has to change
+    /// to keep compiling.
+    /// </para>
+    /// </remarks>
+    /// <param name="requested">The <c>resource</c> as the client sent it, parsed.</param>
+    /// <param name="client">The client asking.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>The registration's identifier, or <see langword="null"/>.</returns>
+    ValueTask<ResourceIdentifier?> ResolveAliasAsync(
+        RequestedResource requested, ClientRecord client, CancellationToken cancellationToken) =>
+        ValueTask.FromResult<ResourceIdentifier?>(null);
 
     /// <summary>
     /// The resource to use when a request names none.

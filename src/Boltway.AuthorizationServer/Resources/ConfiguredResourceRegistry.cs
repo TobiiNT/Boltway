@@ -312,6 +312,19 @@ public sealed class ConfiguredResourceRegistry : IResourceRegistry
     }
 
     /// <inheritdoc />
+    public ValueTask<ResourceIdentifier?> ResolveAliasAsync(
+        RequestedResource requested, ClientRecord client, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+
+        // Aliases only. A registration's own identifier is not an alias of anything, and answering
+        // it here would let the token endpoint treat a value it just found outside the grant as
+        // something to look up twice.
+        return ValueTask.FromResult(
+            _byAlias.TryGetValue(requested.Value, out var registration) ? registration.Resource : null);
+    }
+
+    /// <inheritdoc />
     public ValueTask<ResourceIdentifier?> DefaultForAsync(ClientRecord client, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(client);
@@ -354,8 +367,8 @@ public sealed class ConfiguredResourceRegistry : IResourceRegistry
     /// form, so an alias that is not in that form could never match and would fail in silence.
     /// </para>
     /// <para>
-    /// <b>Same origin, and a path.</b> An alias exists for a resource server that serves one
-    /// resource at its origin and is named by a path below it as well. An alias on another host
+    /// <b>Same origin, and a path below the registration's.</b> An alias exists for a resource
+    /// server that serves one resource and is named by a path below it as well. An alias on another host
     /// would let a grant for one server be refreshed under a name that belongs to another, which is
     /// the cross-resource confusion RFC 8707 exists to stop; one with no path is the origin itself.
     /// </para>
@@ -447,6 +460,17 @@ public sealed class ConfiguredResourceRegistry : IResourceRegistry
         {
             return prefix + "which has no path. An alias is a path on the resource's origin; the origin "
                 + "itself is a resource to register, not an alias.";
+        }
+
+        // Below the owner's own path when it has one. The origin alone would let a resource at
+        // https://host/tenant-a take https://host/tenant-b/mcp, a URL that names somebody else's
+        // part of the host; a token for tenant-a would then be what a client asking for tenant-b
+        // received.
+        if (!string.Equals(owner, origin, StringComparison.Ordinal)
+            && !alias.StartsWith(owner + "/", StringComparison.Ordinal))
+        {
+            return prefix + $"which is not under its path. An alias of a resource with a path is a path "
+                + $"below it, '{owner}/...', so it cannot name another part of the same host.";
         }
 
         return null;

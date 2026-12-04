@@ -1,8 +1,10 @@
 using System.Net;
 using System.Text.Json;
 using System.Web;
+using Boltway.AuthorizationServer.Abstractions.Clients;
 using Boltway.AuthorizationServer.Abstractions.Resources;
 using Boltway.AuthorizationServer.Authorize;
+using Boltway.AuthorizationServer.Clients;
 using Boltway.AuthorizationServer.Requests;
 using Boltway.AuthorizationServer.Resources;
 using Boltway.AuthorizationServer.Token;
@@ -38,7 +40,22 @@ public sealed class ResourceAliasTests
 
     private const string Alias = "https://mcp.example.com/mcp";
 
-    private const string ClientId = "https://claude.ai/.well-known/oauth-client";
+    private const string ClientId = "https://client.example/oauth/metadata.json";
+
+    private const string RedirectUri = "https://client.example/callback";
+
+    private static ClientRecord Client() => Build.Client(ClientId, ClientType.Public, RedirectUri);
+
+    private static Dictionary<string, string[]> AuthorizeRequest(params string[] resources)
+    {
+        var request = Build.ValidRequest(ClientId);
+        request["redirect_uri"] = [RedirectUri];
+        request["resource"] = resources;
+        return request;
+    }
+
+    private static AuthorizePipeline Pipeline(IResourceRegistry registry) =>
+        Build.Pipeline(resolver: new TestClientResolver(Client()), resources: registry);
 
     private static ScopeSet Scopes(string value)
     {
@@ -85,7 +102,7 @@ public sealed class ResourceAliasTests
                 ["resource"] = requested is null ? [] : [requested],
             }),
             permitted,
-            Build.Client(ClientId),
+            Client(),
             registry,
             CancellationToken.None);
 
@@ -96,7 +113,7 @@ public sealed class ResourceAliasTests
     {
         Assert.True(RequestedResource.TryParse(Alias, out var requested));
 
-        var resolved = await WithAlias().ResolveAsync(requested, Build.Client(ClientId), CancellationToken.None);
+        var resolved = await WithAlias().ResolveAsync(requested, Client(), CancellationToken.None);
 
         Assert.Equal(Origin, resolved?.Canonical);
     }
@@ -106,7 +123,7 @@ public sealed class ResourceAliasTests
     {
         Assert.True(RequestedResource.TryParse(Alias, out var requested));
 
-        Assert.Null(await WithoutAlias().ResolveAsync(requested, Build.Client(ClientId), CancellationToken.None));
+        Assert.Null(await WithoutAlias().ResolveAsync(requested, Client(), CancellationToken.None));
     }
 
     [Theory]
@@ -119,16 +136,15 @@ public sealed class ResourceAliasTests
     {
         Assert.True(RequestedResource.TryParse(near, out var requested));
 
-        Assert.Null(await WithAlias().ResolveAsync(requested, Build.Client(ClientId), CancellationToken.None));
+        Assert.Null(await WithAlias().ResolveAsync(requested, Client(), CancellationToken.None));
     }
 
     [Fact]
     public async Task Authorize_with_the_alias_records_the_registration()
     {
-        var request = Build.ValidRequest();
-        request["resource"] = [Alias];
+        var request = AuthorizeRequest(Alias);
 
-        var outcome = await Build.Pipeline(resources: WithAlias())
+        var outcome = await Pipeline(WithAlias())
             .ValidateAsync(Build.Context(request), CancellationToken.None);
 
         var validated = Assert.IsType<AuthorizeOutcome.Validated>(outcome);
@@ -138,10 +154,9 @@ public sealed class ResourceAliasTests
     [Fact]
     public async Task Authorize_with_the_alias_and_the_registration_records_the_registration_once()
     {
-        var request = Build.ValidRequest();
-        request["resource"] = [Origin, Alias];
+        var request = AuthorizeRequest(Origin, Alias);
 
-        var outcome = await Build.Pipeline(resources: WithAlias())
+        var outcome = await Pipeline(WithAlias())
             .ValidateAsync(Build.Context(request), CancellationToken.None);
 
         var validated = Assert.IsType<AuthorizeOutcome.Validated>(outcome);
@@ -151,10 +166,9 @@ public sealed class ResourceAliasTests
     [Fact]
     public async Task Authorize_with_the_path_and_no_alias_is_refused()
     {
-        var request = Build.ValidRequest();
-        request["resource"] = [Alias];
+        var request = AuthorizeRequest(Alias);
 
-        var outcome = await Build.Pipeline(resources: WithoutAlias())
+        var outcome = await Pipeline(WithoutAlias())
             .ValidateAsync(Build.Context(request), CancellationToken.None);
 
         var redirect = Assert.IsType<AuthorizeOutcome.Redirect>(outcome);
@@ -203,7 +217,7 @@ public sealed class ResourceAliasTests
     }
 
     [Fact]
-    public async Task An_alias_does_not_widen_a_grant_that_does_not_cover_its_registration()
+    public async Task An_alias_does_not_widen_a_grant_for_another_registered_resource()
     {
         // Never widen: the alias names the origin, and this grant is for another resource.
         var registry = ConfiguredResourceRegistry.Create(
@@ -253,7 +267,7 @@ public sealed class ResourceAliasTests
         var registry = ConfiguredResourceRegistry.Create(
             Resources(Origin), requireResourceParameter: false, null, null, Aliases(Origin, Alias));
 
-        var fallback = await registry.DefaultForAsync(Build.Client(ClientId), CancellationToken.None);
+        var fallback = await registry.DefaultForAsync(Client(), CancellationToken.None);
 
         Assert.Equal(Origin, fallback?.Canonical);
     }
@@ -310,14 +324,15 @@ public sealed class ResourceAliasTests
     {
         var twice = Refused(Aliases(Origin, Alias, Alias), Origin);
 
+        // Under both registrations' paths, so only the repetition can refuse it.
         var two = Refused(
             new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
             {
-                [Origin] = [Alias],
-                ["https://mcp.example.com/api"] = [Alias],
+                [Origin] = [Alias + "/x"],
+                [Alias] = [Alias + "/x"],
             },
             Origin,
-            "https://mcp.example.com/api");
+            Alias);
 
         Assert.Contains("more than once", twice.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("more than once", two.Message, StringComparison.OrdinalIgnoreCase);
@@ -377,20 +392,235 @@ public sealed class ResourceAliasTests
         Assert.Equal(2, (await registry.AllAsync(CancellationToken.None)).Count);
     }
 
+    [Fact]
+    public void An_alias_outside_its_registrations_path_is_refused()
+    {
+        // Same origin is not enough when the registration has a path of its own.
+        const string TenantA = "https://mcp.example.com/tenant-a";
+
+        var thrown = Refused(Aliases(TenantA, "https://mcp.example.com/tenant-b/mcp"), TenantA);
+        var prefixOnly = Refused(Aliases(TenantA, "https://mcp.example.com/tenant-ab/mcp"), TenantA);
+
+        Assert.Contains("not under its path", thrown.Message, StringComparison.Ordinal);
+        Assert.Contains("not under its path", prefixOnly.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_alias_under_its_registrations_path_is_the_control()
+    {
+        const string TenantA = "https://mcp.example.com/tenant-a";
+
+        var registry = ConfiguredResourceRegistry.Create(
+            Resources(TenantA), true, null, null, Aliases(TenantA, TenantA + "/mcp"));
+
+        Assert.True(RequestedResource.TryParse(TenantA + "/mcp", out var requested));
+        Assert.Equal(TenantA, (await registry.ResolveAsync(requested, Client(), CancellationToken.None))?.Canonical);
+    }
+
+    // ------------------------------------------------------------------ a grant that predates the alias
+
+    [Fact]
+    public async Task A_grant_for_a_resource_later_made_an_alias_does_not_refresh_into_its_new_registration()
+    {
+        // A person consented to Alias when it was a registration of its own; the grant records it.
+        // The operator has since made it an alias of Origin. Refreshing must not turn that consent
+        // into a token for Origin, which nobody consented to - whether the client names the old
+        // resource or names none.
+        var registry = WithAlias();
+
+        var named = await NarrowAsync(registry, Alias, Alias);
+        var unnamed = await NarrowAsync(registry, null, Alias);
+
+        foreach (var narrowed in new[] { named, unnamed })
+        {
+            Assert.Null(narrowed.Resource);
+            var rejection = Assert.IsType<GrantOutcome.Failed>(narrowed.Error).Rejection;
+            Assert.Equal(ReasonCode.ResourceUnavailable, rejection.Reason);
+            Assert.Equal(OAuthErrorCode.InvalidTarget, rejection.Error);
+            Assert.Contains($"resolved it to {Origin}", rejection.PrivateDetail, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task A_grant_for_a_resource_that_is_still_registered_refreshes_as_before()
+    {
+        // The control: the same grant, a registry where Alias is a registration again.
+        var registry = ConfiguredResourceRegistry.Create(Resources(Origin, Alias));
+
+        var named = await NarrowAsync(registry, Alias, Alias);
+        var unnamed = await NarrowAsync(registry, null, Alias);
+
+        Assert.Equal(Alias, named.Resource!.Canonical);
+        Assert.Equal(Alias, unnamed.Resource!.Canonical);
+    }
+
+    // ------------------------------------------------------------------ a registry of a deployment's own
+
+    /// <summary>
+    /// A registry a deployment wrote, whose aliases are a function of its own: every value resolves
+    /// to itself through <see cref="IResourceRegistry.ResolveAsync"/>, and
+    /// <see cref="IResourceRegistry.ResolveAliasAsync"/> answers what the test says.
+    /// </summary>
+    private sealed class CustomRegistry(Func<string, string?> alias) : IResourceRegistry
+    {
+        public int ResolveCalls { get; private set; }
+
+        public int AliasCalls { get; private set; }
+
+        public ValueTask<ResourceIdentifier?> ResolveAsync(
+            RequestedResource requested, ClientRecord client, CancellationToken cancellationToken)
+        {
+            ResolveCalls++;
+            return ValueTask.FromResult(Mint(requested.Value));
+        }
+
+        public ValueTask<ResourceIdentifier?> ResolveAliasAsync(
+            RequestedResource requested, ClientRecord client, CancellationToken cancellationToken)
+        {
+            AliasCalls++;
+            return ValueTask.FromResult(alias(requested.Value) is { } target ? Mint(target) : null);
+        }
+
+        public ValueTask<ResourceIdentifier?> DefaultForAsync(ClientRecord client, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<ResourceIdentifier?>(null);
+
+        public ValueTask<IReadOnlyList<ResourceRegistration>> AllAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<ResourceRegistration>>([]);
+
+        private static ResourceIdentifier? Mint(string canonical) =>
+            ResourceIdentifier.TryRegister(canonical, out var identifier, out _) ? identifier : null;
+    }
+
+    /// <summary>
+    /// A registry written before aliases existed: it maps one value to another in
+    /// <see cref="IResourceRegistry.ResolveAsync"/> and does not override the alias member.
+    /// </summary>
+    private sealed class MappingRegistry(string from, string to) : IResourceRegistry
+    {
+        public int ResolveCalls { get; private set; }
+
+        public ValueTask<ResourceIdentifier?> ResolveAsync(
+            RequestedResource requested, ClientRecord client, CancellationToken cancellationToken)
+        {
+            ResolveCalls++;
+            var target = string.Equals(requested.Value, from, StringComparison.Ordinal) ? to : requested.Value;
+            return ValueTask.FromResult(
+                ResourceIdentifier.TryRegister(target, out var identifier, out _) ? identifier : null);
+        }
+
+        public ValueTask<ResourceIdentifier?> DefaultForAsync(ClientRecord client, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<ResourceIdentifier?>(null);
+
+        public ValueTask<IReadOnlyList<ResourceRegistration>> AllAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<ResourceRegistration>>([]);
+    }
+
+    private const string NotAvailable = "The requested 'resource' is not available to this client.";
+
+    [Fact]
+    public async Task A_custom_registry_mapping_an_alias_into_the_grant_is_served()
+    {
+        var registry = new CustomRegistry(value => value == Alias ? Origin : null);
+
+        var narrowed = await NarrowAsync(registry, Alias, Origin);
+
+        Assert.Null(narrowed.Error);
+        Assert.Equal(Origin, narrowed.Resource!.Canonical);
+        Assert.Equal(1, registry.AliasCalls);
+    }
+
+    [Theory]
+    // An alias of a resource outside the grant.
+    [InlineData(Build.OtherResource)]
+    // No alias at all.
+    [InlineData(null)]
+    public async Task A_custom_registry_mapping_outside_the_grant_or_nowhere_is_refused_as_before(string? target)
+    {
+        var registry = new CustomRegistry(value => value == Alias ? target : null);
+
+        var narrowed = await NarrowAsync(registry, Alias, Origin);
+
+        var rejection = Assert.IsType<GrantOutcome.Failed>(narrowed.Error).Rejection;
+        Assert.Equal(ReasonCode.ResourceUnavailable, rejection.Reason);
+        Assert.Equal(NotAvailable, rejection.Description);
+        Assert.Equal($"client_id={ClientId}; requested={Alias}; grant covers {Origin}", rejection.PrivateDetail);
+    }
+
+    [Fact]
+    public async Task A_registry_written_before_aliases_is_asked_nothing_new_on_a_refusal()
+    {
+        // It maps Alias to Origin in ResolveAsync, as it always could. The token endpoint refused
+        // that outside the grant before aliases existed, and still does, without calling it: a
+        // registry that throws or counts calls sees exactly what it saw.
+        var registry = new MappingRegistry(Alias, Origin);
+
+        var narrowed = await NarrowAsync(registry, Alias, Origin);
+
+        var rejection = Assert.IsType<GrantOutcome.Failed>(narrowed.Error).Rejection;
+        Assert.Equal($"client_id={ClientId}; requested={Alias}; grant covers {Origin}", rejection.PrivateDetail);
+        Assert.Equal(0, registry.ResolveCalls);
+    }
+
+    // ------------------------------------------------------------------ CIMD section 10.1
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_alias_is_refused_as_a_cimd_client_id(bool aliased)
+    {
+        // CIMD-03 §10.1 reserves the identifier of a resource server this server issues for. An
+        // alias is the URL of that server under a path, so a client naming itself after it is
+        // refused before any fetch; without the alias the same URL is fetched as usual.
+        var services = new ServiceCollection();
+        services.AddSingleton(new Boltway.AuthorizationServer.Configuration.AuthorizationServerOptions());
+        services.AddSingleton<IResourceRegistry>(aliased ? WithAlias() : WithoutAlias());
+        services.AddCimdClientResolver();
+
+        var wired = Assert.IsType<CimdClientResolver>(
+            Assert.Single(services.BuildServiceProvider().GetServices<IClientResolver>()));
+
+        var fetcher = new StubFetcher().Serve(
+            Alias, $$"""{"client_id":"{{Alias}}","redirect_uris":["{{Alias}}/callback"]}""");
+
+        var resolver = new CimdClientResolver(fetcher, TimeProvider.System)
+        {
+            ReservedIdentifiers = wired.ReservedIdentifiers,
+        };
+
+        Assert.True(ClientIdentifier.TryParseFromRequest(Alias, out var clientId));
+        var resolution = await resolver.ResolveAsync(clientId, CancellationToken.None);
+
+        if (aliased)
+        {
+            Assert.Null(resolution.Client);
+            Assert.Contains("CIMD section 10.1", resolution.Detail, StringComparison.Ordinal);
+            Assert.Equal(0, fetcher.Calls);
+        }
+        else
+        {
+            Assert.Equal(1, fetcher.Calls);
+            Assert.DoesNotContain("CIMD section 10.1", resolution.Detail ?? string.Empty, StringComparison.Ordinal);
+        }
+    }
+
     // ------------------------------------------------------------------ end to end
 
     private static readonly CodeVerifier Verifier = CodeVerifier.Generate();
 
     private static async Task<FlowFixture> FixtureAsync(bool alias) =>
-        await FlowFixture.StartAsync(seed => seed.ConfigureServices = services =>
-            services.AddSingleton<IResourceRegistry>(alias ? WithAlias() : WithoutAlias()));
+        await FlowFixture.StartAsync(seed =>
+        {
+            seed.Client = Build.Client(ClientId, ClientType.Confidential, RedirectUri);
+            seed.ConfigureServices = services =>
+                services.AddSingleton<IResourceRegistry>(alias ? WithAlias() : WithoutAlias());
+        });
 
     private static async Task<JsonElement> AuthorizeAndExchangeAsync(FlowFixture fixture, string resource)
     {
         var query = string.Join('&',
             "response_type=code",
             "client_id=" + Uri.EscapeDataString(ClientId),
-            "redirect_uri=" + Uri.EscapeDataString("https://claude.ai/api/mcp/auth_callback"),
+            "redirect_uri=" + Uri.EscapeDataString(RedirectUri),
             "code_challenge=" + Verifier.ComputeS256Challenge(),
             "code_challenge_method=S256",
             "scope=" + Uri.EscapeDataString("mcp:tools offline_access"),
@@ -410,7 +640,7 @@ public sealed class ResourceAliasTests
                 ["grant_type"] = "authorization_code",
                 ["code"] = code!,
                 ["client_id"] = ClientId,
-                ["redirect_uri"] = "https://claude.ai/api/mcp/auth_callback",
+                ["redirect_uri"] = RedirectUri,
                 ["code_verifier"] = Verifier.Value,
             }));
 

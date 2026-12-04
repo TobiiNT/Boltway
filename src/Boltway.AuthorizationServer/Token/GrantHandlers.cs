@@ -781,7 +781,7 @@ public static class ResourceNarrowing
                     $"client_id={client.ClientId.Value}; grant covers {permitted.Count}: {string.Join(' ', permitted)}");
             }
 
-            return await ResolveOneAsync(permitted[0], client, registry, cancellationToken);
+            return await ResolveOneAsync(permitted[0], permitted, client, registry, cancellationToken);
         }
 
         // Parsed first so the comparison sees what /authorize saw: a lone root slash is the origin
@@ -794,15 +794,16 @@ public static class ResourceNarrowing
         // ordinally against the canonical strings stored at consent time.
         if (!permitted.Contains(asked, StringComparer.Ordinal))
         {
-            // One more chance before refusing: the registry may know the requested value as a second
-            // spelling of a resource the grant does cover (ResourceRegistration.Aliases). An MCP
-            // client authorizes with the resource it read from RFC 9728 metadata and refreshes with
-            // the MCP server's URL, a path under it; without this every such refresh is refused here.
-            // Only what the registry resolves to is compared with the grant, so nothing is widened:
-            // a value that resolves to nothing, or to a resource outside the grant, falls through to
-            // the refusal below, unchanged.
+            // One more chance before refusing: the registry may know the requested value as an alias
+            // of a resource the grant does cover (ResourceRegistration.Aliases). An MCP client
+            // authorizes with the resource it read from RFC 9728 metadata and refreshes with the MCP
+            // server's URL, a path under it; without this every such refresh is refused here. What
+            // the alias resolves to must be in the grant, so a grant is never stretched to a
+            // resource it does not record. A value that is no alias, or an alias of a resource
+            // outside the grant, falls through to the refusal below, unchanged. ResolveAliasAsync
+            // rather than ResolveAsync, so a registry with no aliases is asked nothing new.
             if (parsed
-                && await registry.ResolveAsync(parsedRequest, client, cancellationToken) is { } aliased
+                && await registry.ResolveAliasAsync(parsedRequest, client, cancellationToken) is { } aliased
                 && permitted.Contains(aliased.Canonical, StringComparer.Ordinal))
             {
                 return new NarrowedResource(aliased, null);
@@ -814,11 +815,15 @@ public static class ResourceNarrowing
                 $"client_id={client.ClientId.Value}; requested={requested[0]}; grant covers {string.Join(' ', permitted)}");
         }
 
-        return await ResolveOneAsync(asked, client, registry, cancellationToken);
+        return await ResolveOneAsync(asked, permitted, client, registry, cancellationToken);
     }
 
     private static async ValueTask<NarrowedResource> ResolveOneAsync(
-        string canonical, ClientRecord client, IResourceRegistry registry, CancellationToken cancellationToken)
+        string canonical,
+        IReadOnlyList<string> permitted,
+        ClientRecord client,
+        IResourceRegistry registry,
+        CancellationToken cancellationToken)
     {
         if (!RequestedResource.TryParse(canonical, out var parsed))
         {
@@ -834,12 +839,29 @@ public static class ResourceNarrowing
         // a resource that was not resolved here. Unknown and not-permitted return the same null and
         // therefore the same words - distinguishing them enumerates the customer's internal service
         // topology.
-        return resolved is null
-            ? Failed(
+        if (resolved is null)
+        {
+            return Failed(
                 ReasonCode.ResourceUnavailable,
                 "The requested 'resource' is not available to this client.",
-                $"client_id={client.ClientId.Value}; resource={canonical}; the registry declined it")
-            : new NarrowedResource(resolved, null);
+                $"client_id={client.ClientId.Value}; resource={canonical}; the registry declined it");
+        }
+
+        // What the registry resolved to has to be in the grant too, not only what was asked. A
+        // grant records what /authorize resolved at the time, and a registry's answer can move
+        // since: a resource a person consented to, later made an alias of another, would otherwise
+        // refresh into a token for the other one, which nobody consented to. For a registry that
+        // resolves every value to itself this is the comparison above, again, and always true.
+        if (!permitted.Contains(resolved.Canonical, StringComparer.Ordinal))
+        {
+            return Failed(
+                ReasonCode.ResourceUnavailable,
+                "The requested 'resource' is not available to this client.",
+                $"client_id={client.ClientId.Value}; resource={canonical}; the registry resolved it to "
+                + $"{resolved.Canonical}, which the grant does not cover: {string.Join(' ', permitted)}");
+        }
+
+        return new NarrowedResource(resolved, null);
     }
 
     private static NarrowedResource Failed(ReasonCode reason, string description, string? detail = null) =>
