@@ -4,6 +4,7 @@ using Boltway.Broker.DependencyInjection;
 using Boltway.Broker.Host;
 using Boltway.Broker.Matching;
 using Boltway.Broker.Rules;
+using Boltway.Broker.Secrets;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -127,22 +128,39 @@ public sealed class BrokerHostTests
 
     // ---- S-76 and S-83: configuration is whole, and reported whole -----------------------------
 
-    private static BrokerConfigurationException StartWith(Dictionary<string, string?> settings)
+    /// <summary>A container the way a deployment hands it to the host: with a secret source, unless told otherwise.</summary>
+    private static ServiceCollection Container(bool withSecretSource = true)
+    {
+        var services = new ServiceCollection();
+
+        if (withSecretSource)
+        {
+            services.AddSingleton<ISecretSource>(new FixedSecretSource());
+        }
+
+        return services;
+    }
+
+    private static BrokerConfigurationException StartWith(Dictionary<string, string?> settings, bool withSecretSource = true)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
 
-        return Assert.Throws<BrokerConfigurationException>(() => BrokerHost.AddServices(new ServiceCollection(), configuration));
+        return Assert.Throws<BrokerConfigurationException>(() => BrokerHost.AddServices(Container(withSecretSource), configuration));
     }
 
     [Fact]
-    public void S83_every_missing_setting_is_named_in_one_exception_by_the_variable_an_operator_sets()
+    public void S83_every_missing_setting_is_named_in_one_exception()
     {
-        var thrown = StartWith([]);
+        var thrown = StartWith([], withSecretSource: false);
 
-        Assert.Equal(["AUTHORIZATION_SERVER", "RESOURCE", "RULE_FILE"], thrown.Problems.Select(p => p.Setting).Order(StringComparer.Ordinal));
-        Assert.Contains("AUTHORIZATION_SERVER", thrown.Message, StringComparison.Ordinal);
-        Assert.Contains("RESOURCE", thrown.Message, StringComparison.Ordinal);
-        Assert.Contains("RULE_FILE", thrown.Message, StringComparison.Ordinal);
+        Assert.Equal(
+            ["AUTHORIZATION_SERVER", "RESOURCE", "RULE_FILE", "SECRET_DIRECTORY"],
+            thrown.Problems.Select(p => p.Setting).Order(StringComparer.Ordinal));
+
+        foreach (var setting in new[] { "AUTHORIZATION_SERVER", "RESOURCE", "RULE_FILE", "SECRET_DIRECTORY" })
+        {
+            Assert.Contains(setting, thrown.Message, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -177,12 +195,107 @@ public sealed class BrokerHostTests
     }
 
     [Fact]
+    public void S83_a_host_with_no_SECRET_DIRECTORY_refuses_to_start_naming_it()
+    {
+        using var rules = new TempRuleFile(BrokerHostFixture.DefaultRules);
+
+        var thrown = StartWith(BrokerHostFixture.Settings(rules.Path), withSecretSource: false);
+
+        // Named by the variable an operator sets, and only once: the library's own "no ISecretSource"
+        // would send somebody looking for a registration call they cannot make.
+        var problem = Assert.Single(thrown.Problems);
+        Assert.Equal("SECRET_DIRECTORY", problem.Setting);
+        Assert.Contains("missing", problem.Problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void S83_a_SECRET_DIRECTORY_that_does_not_exist_is_reported_with_every_other_problem()
+    {
+        var absent = Path.Combine(Path.GetTempPath(), "absent-" + Guid.NewGuid().ToString("N"));
+
+        var thrown = StartWith(new(StringComparer.Ordinal) { ["SECRET_DIRECTORY"] = absent }, withSecretSource: false);
+
+        Assert.Equal(
+            ["AUTHORIZATION_SERVER", "RESOURCE", "RULE_FILE", "SECRET_DIRECTORY"],
+            thrown.Problems.Select(p => p.Setting).Order(StringComparer.Ordinal));
+        Assert.Contains(absent, thrown.Problems.Single(p => p.Setting == "SECRET_DIRECTORY").Problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void S83_control_with_SECRET_DIRECTORY_the_host_starts_and_reads_secrets_from_files()
+    {
+        using var rules = new TempRuleFile(BrokerHostFixture.DefaultRules);
+        using var secrets = new TempSecretDirectory();
+
+        var settings = BrokerHostFixture.Settings(rules.Path);
+        settings["SECRET_DIRECTORY"] = secrets.Directory;
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+
+        var services = Container(withSecretSource: false);
+        BrokerHost.AddServices(services, configuration);
+
+        Assert.IsType<FileSecretSource>(Assert.Single(services, d => d.ServiceType == typeof(ISecretSource)).ImplementationInstance);
+    }
+
+    [Fact]
+    public void A_secret_source_registered_before_the_host_wins_and_SECRET_DIRECTORY_is_not_read()
+    {
+        // The same rule as the rule source's: a deployment that builds on BrokerHost with a source of
+        // its own is not made to point a setting at a directory it does not use.
+        using var rules = new TempRuleFile(BrokerHostFixture.DefaultRules);
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(BrokerHostFixture.Settings(rules.Path)).Build();
+
+        var services = Container();
+        BrokerHost.AddServices(services, configuration);
+
+        Assert.IsType<FixedSecretSource>(Assert.Single(services, d => d.ServiceType == typeof(ISecretSource)).ImplementationInstance);
+    }
+
+    [Fact]
+    public void S83_a_library_host_with_no_secret_source_is_told_where_to_register_one()
+    {
+        using var rules = new TempRuleFile(BrokerHostFixture.DefaultRules);
+
+        var thrown = Assert.Throws<BrokerConfigurationException>(() => new ServiceCollection().AddBoltwayBroker(o =>
+        {
+            o.AuthorizationServer = BrokerHostFixture.Issuer;
+            o.Resource = BrokerHostFixture.Resource;
+            o.RuleFile = rules.Path;
+        }));
+
+        var problem = Assert.Single(thrown.Problems);
+        Assert.Equal(nameof(ISecretSource), problem.Setting);
+        Assert.Contains("before AddBoltwayBroker", problem.Problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void S76_control_a_complete_configuration_starts()
     {
         using var rules = new TempRuleFile(BrokerHostFixture.DefaultRules);
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(BrokerHostFixture.Settings(rules.Path)).Build();
 
-        BrokerHost.AddServices(new ServiceCollection(), configuration);
+        BrokerHost.AddServices(Container(), configuration);
+    }
+
+    [Fact]
+    public void The_secret_source_is_the_one_registered_and_the_library_adds_none_of_its_own()
+    {
+        using var rules = new TempRuleFile(BrokerHostFixture.DefaultRules);
+        var source = new FixedSecretSource();
+
+        var services = new ServiceCollection();
+        services.AddSingleton<ISecretSource>(source);
+        services.AddBoltwayBroker(o =>
+        {
+            o.AuthorizationServer = BrokerHostFixture.Issuer;
+            o.Resource = BrokerHostFixture.Resource;
+            o.RuleFile = rules.Path;
+        });
+
+        // One registration: a default added beside it would be a second source that some resolver,
+        // an IEnumerable<ISecretSource> one say, could pick up instead.
+        Assert.Single(services, d => d.ServiceType == typeof(ISecretSource));
+        Assert.Same(source, services.BuildServiceProvider().GetRequiredService<ISecretSource>());
     }
 
     // ---- Seams: TryAdd, and which side of the call a replacement goes on -----------------------
@@ -207,11 +320,11 @@ public sealed class BrokerHostTests
     {
         using var rules = new TempRuleFile(BrokerHostFixture.DefaultRules);
 
-        var replaced = new ServiceCollection();
+        var replaced = Container();
         replaced.AddSingleton<IBrokerRuleMatcher, RefuseAll>();
         replaced.AddBoltwayBroker(o => Configure(o, rules.Path));
 
-        var plain = new ServiceCollection();
+        var plain = Container();
         plain.AddBoltwayBroker(o => Configure(o, rules.Path));
 
         Assert.IsType<RefuseAll>(replaced.BuildServiceProvider().GetRequiredService<IBrokerRuleMatcher>());
@@ -229,13 +342,15 @@ public sealed class BrokerHostTests
     public void A_rule_source_registered_after_does_not_spare_the_rule_file()
     {
         // The check runs inside AddBoltwayBroker, so it can only see what was registered before it.
-        var services = new ServiceCollection();
+        var services = Container();
 
-        Assert.Throws<BrokerConfigurationException>(() => services.AddBoltwayBroker(o =>
+        var thrown = Assert.Throws<BrokerConfigurationException>(() => services.AddBoltwayBroker(o =>
         {
             o.AuthorizationServer = BrokerHostFixture.Issuer;
             o.Resource = BrokerHostFixture.Resource;
         }));
+
+        Assert.Equal(nameof(BrokerOptions.RuleFile), Assert.Single(thrown.Problems).Setting);
     }
 
     internal sealed class RefuseAll : IBrokerRuleMatcher

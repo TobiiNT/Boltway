@@ -22,11 +22,12 @@ namespace Boltway.Broker.Tests;
 /// appear nowhere else in the repository, so a hit means the value travelled.
 /// </para>
 /// <para>
-/// <b>What this does not yet prove, said plainly.</b> Nothing in the broker reads a secret today:
-/// there is no secret source and no signer. The paths swept below are every refusal and failure
-/// path that exists - the bearer gate's 401s, each matcher refusal, and the startup failures - with a
-/// secret held in the container the whole time. The sweep becomes a test of the mint path when the
-/// mint path is built, by adding it to the list.
+/// <b>What this does not yet prove, said plainly.</b> Nothing in the broker reads a secret on a
+/// request today: <c>FileSecretSource</c> exists and the host registers it, but no signer calls it.
+/// The paths swept below are every refusal and failure path that exists - the bearer gate's 401s,
+/// each matcher refusal, the startup failures, and every way the file source refuses a read - with a
+/// secret holding the marker in reach the whole time. The sweep becomes a test of the mint path when
+/// it is built, by adding it to the list.
 /// </para>
 /// </remarks>
 public sealed class SecretLeakTests
@@ -95,7 +96,7 @@ public sealed class SecretLeakTests
     public async Task S77_no_refusal_or_failure_path_logs_or_returns_a_secret_or_the_callers_token()
     {
         await using var broker = await BrokerHostFixture.StartAsync(
-            before: services => services.AddSingleton(new SecretValue(SecretMarker)));
+            before: services => services.AddSingleton<ISecretSource>(new FixedSecretSource(("upstream-key", SecretMarker))));
 
         var validToken = BrokerHostFixture.Token();
         var wrongAudience = BrokerHostFixture.Token(audience: BrokerHostFixture.OtherResource);
@@ -163,6 +164,50 @@ public sealed class SecretLeakTests
         }
     }
 
+    // ---- The file source's failure paths ------------------------------------------------------
+
+    [Fact]
+    public async Task S77_no_failure_of_the_file_source_carries_the_files_content()
+    {
+        using var secrets = new TempSecretDirectory();
+
+        // The marker followed by bytes that are not UTF-8: the runtime's decoding error quotes the
+        // bytes it could not translate, so the hex of the tail is searched for as well.
+        byte[] tail = [0xC3, 0x28, 0xFE, 0xFF];
+        secrets.WriteBytes("binary", [.. System.Text.Encoding.ASCII.GetBytes(SecretMarker), .. tail]);
+        secrets.Write("open", SecretMarker, TempSecretDirectory.OwnerOnly | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+        secrets.WriteUnderRoot("outside", SecretMarker);
+        Directory.CreateDirectory(Path.Combine(secrets.Directory, "a-directory"));
+
+        string[] ids = ["binary", "absent", "../outside", "a-directory", ".", ""];
+
+        if (!OperatingSystem.IsWindows())
+        {
+            ids = [.. ids, "open"];
+        }
+
+        var source = secrets.Source();
+        var failures = new List<string>();
+
+        foreach (var id in ids)
+        {
+            failures.Add((await Assert.ThrowsAsync<SecretSourceException>(() => source.GetAsync(id, default))).ToString());
+        }
+
+        // An operator who points SECRET_DIRECTORY at the key file rather than at its directory.
+        failures.AddRange(FileSecretSource.Check(new FileSecretSourceOptions { Directory = Path.Combine(secrets.Directory, "binary") }));
+
+        var everything = string.Join("\n", failures);
+
+        Assert.DoesNotContain(SecretMarker, everything, StringComparison.Ordinal);
+        Assert.DoesNotContain(Convert.ToHexString(tail[..1]), everything, StringComparison.Ordinal);
+        Assert.DoesNotContain(Convert.ToHexString(tail[2..]), everything, StringComparison.Ordinal);
+
+        // The control: with nothing wrong, the same marker comes back, so the files above held it.
+        secrets.Write("good", SecretMarker);
+        Assert.Equal(SecretMarker, (await source.GetAsync("good", default)).Reveal());
+    }
+
     [Fact]
     public void S77_a_startup_failure_repeats_nothing_from_the_rule_file()
     {
@@ -174,7 +219,10 @@ public sealed class SecretLeakTests
 
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(BrokerHostFixture.Settings(rules.Path)).Build();
 
-        var thrown = Assert.Throws<BrokerConfigurationException>(() => BrokerHost.AddServices(new ServiceCollection(), configuration));
+        var services = new ServiceCollection();
+        services.AddSingleton<ISecretSource>(new FixedSecretSource(("upstream-key", SecretMarker)));
+
+        var thrown = Assert.Throws<BrokerConfigurationException>(() => BrokerHost.AddServices(services, configuration));
 
         Assert.NotEmpty(thrown.Problems);
         Assert.DoesNotContain(SecretMarker, thrown.ToString(), StringComparison.Ordinal);

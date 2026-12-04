@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Boltway.Broker.Matching;
 using Boltway.Broker.Rules;
+using Boltway.Broker.Secrets;
 using Microsoft.Extensions.Logging;
 
 namespace Boltway.Broker.Tests;
@@ -34,6 +35,28 @@ internal static class Rule
 
     private static KeyValuePair<string, PermissionLevel>[] Map((string Name, PermissionLevel Level)[] permissions) =>
         [.. permissions.Select(p => KeyValuePair.Create(p.Name, p.Level))];
+}
+
+/// <summary>
+/// A secret source answering from a fixed table, and refusing every id it was not given.
+/// </summary>
+/// <remarks>
+/// It builds each <see cref="SecretValue"/> from the string it was handed and never reads one back,
+/// so it adds no caller of <c>Reveal</c> for the architecture rule to argue with.
+/// </remarks>
+internal sealed class FixedSecretSource : ISecretSource
+{
+    private readonly Dictionary<string, string> _values;
+
+    internal FixedSecretSource(params (string Id, string Value)[] values)
+    {
+        _values = values.ToDictionary(v => v.Id, v => v.Value, StringComparer.Ordinal);
+    }
+
+    public Task<SecretValue> GetAsync(string secretId, CancellationToken cancellationToken) =>
+        _values.TryGetValue(secretId, out var value)
+            ? Task.FromResult(new SecretValue(value))
+            : throw new KeyNotFoundException($"No secret with id '{secretId}'.");
 }
 
 /// <summary>A rule file on disk for one test, deleted after.</summary>
@@ -111,6 +134,83 @@ internal sealed class LogSink : ILoggerProvider
             }
 
             events.Enqueue(new CapturedLog(category, eventId, logLevel, properties, formatter(state, exception), exception));
+        }
+    }
+}
+
+/// <summary>
+/// A directory laid out the way a deployment mounts secrets, for one test, deleted after.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <see cref="Root"/> holds <see cref="Directory"/>, the secret directory a source is pointed at, and
+/// anything a test plants beside it to prove a read cannot reach it. Every file is written with the
+/// mode a test names, <c>0600</c> unless told otherwise, so a test about permissions is measuring the
+/// mode it set rather than whatever the process umask produced.
+/// </para>
+/// <para>
+/// Modes are set only off Windows, where <see cref="File.SetUnixFileMode(string, UnixFileMode)"/>
+/// throws; the tests that depend on a mode are <see cref="UnixOnlyFactAttribute"/>.
+/// </para>
+/// </remarks>
+internal sealed class TempSecretDirectory : IDisposable
+{
+    internal const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+    internal TempSecretDirectory()
+    {
+        Root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "broker-secrets-" + Guid.NewGuid().ToString("N"));
+        Directory = System.IO.Path.Combine(Root, "secrets");
+        System.IO.Directory.CreateDirectory(Directory);
+    }
+
+    /// <summary>The parent of <see cref="Directory"/>: outside the secret directory.</summary>
+    internal string Root { get; }
+
+    /// <summary>The secret directory.</summary>
+    internal string Directory { get; }
+
+    /// <summary>Write a secret file inside <see cref="Directory"/>.</summary>
+    internal string Write(string name, string content, UnixFileMode mode = OwnerOnly) =>
+        WriteAt(System.IO.Path.Combine(Directory, name), System.Text.Encoding.UTF8.GetBytes(content), mode);
+
+    /// <summary>Write raw bytes inside <see cref="Directory"/>.</summary>
+    internal string WriteBytes(string name, byte[] content, UnixFileMode mode = OwnerOnly) =>
+        WriteAt(System.IO.Path.Combine(Directory, name), content, mode);
+
+    /// <summary>Write a file anywhere under <see cref="Root"/>, creating its directory.</summary>
+    internal string WriteUnderRoot(string relativePath, string content, UnixFileMode mode = OwnerOnly) =>
+        WriteAt(System.IO.Path.Combine(Root, relativePath), System.Text.Encoding.UTF8.GetBytes(content), mode);
+
+    internal FileSecretSource Source() => new(new FileSecretSourceOptions { Directory = Directory });
+
+    public void Dispose() => System.IO.Directory.Delete(Root, recursive: true);
+
+    private static string WriteAt(string path, byte[] content, UnixFileMode mode)
+    {
+        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, content);
+
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, mode);
+        }
+
+        return path;
+    }
+}
+
+/// <summary>
+/// A fact about Unix file modes, which do not exist on Windows. Reported as skipped there, by name,
+/// rather than passing: a test that cannot measure anything says so.
+/// </summary>
+internal sealed class UnixOnlyFactAttribute : FactAttribute
+{
+    public UnixOnlyFactAttribute()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Skip = "Unix file modes do not exist on Windows, and FileSecretSource does not check them there.";
         }
     }
 }

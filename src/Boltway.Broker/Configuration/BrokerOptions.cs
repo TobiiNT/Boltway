@@ -27,7 +27,10 @@ public sealed class BrokerOptions
 }
 
 /// <summary>One thing wrong with a broker's configuration.</summary>
-/// <param name="Setting">The <see cref="BrokerOptions"/> property it is about.</param>
+/// <param name="Setting">
+/// The <see cref="BrokerOptions"/> property it is about, or the name of a required seam that was not
+/// registered (<c>ISecretSource</c>).
+/// </param>
 /// <param name="Problem">What is wrong, in a sentence.</param>
 public sealed record BrokerConfigurationProblem(string Setting, string Problem)
 {
