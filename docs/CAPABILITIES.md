@@ -111,17 +111,20 @@ that nothing in it is committed to. What is here is narrower and closer to the c
   a subset of one rule, strictest wins in any order, exact strings (S-72 to S-75) - and logs one
   attributed line per decision (S-79). `SecretValue` is the one type that holds a secret, with an
   architecture test on who may read it (S-77). `ISecretSource` is the seam secrets are read through,
-  with no default: a host that registers none refuses to start, in the same list as every other
-  problem (S-83).
+  with no default in the library: a host that registers none refuses to start, in the same list as
+  every other problem (S-83). `FileSecretSource` reads each secret from a file named by its id in one
+  directory, as Docker and Compose mount them, refusing an id that could name another file and, on
+  Unix, a file its group or other users can access; the host registers it from `SECRET_DIRECTORY`,
+  which must exist at startup (decision record section 4.4).
 
   **What does not:** any route that returns a credential - a valid token on any path but the two
-  above gets `404` - so no GitHub App signing and no upstream call (S-78); approvals and WebAuthn
-  (S-80, S-81); the emergency lock (S-82); any implementation of `ISecretSource`, so the host as
-  shipped does not start on its own; and an image. The Bitwarden adapter the design named was
-  measured and not built: its native library does not load on the Alpine image the other hosts use,
-  and its licence is not open-source (`spec/bitwarden-sdk-native-2026-12-04.md`, decision record
-  section 4.4). The matcher already answers `approve` for a rule that says so, and nothing yet acts
-  on it.
+  above gets `404` - so no GitHub App signing and no upstream call (S-78), and nothing reads a secret
+  yet; approvals and WebAuthn (S-80, S-81); the emergency lock (S-82); and an image. The Bitwarden
+  adapter the design first named was measured and not built: its native library does not load on the
+  Alpine image the other hosts use, and its licence is not open-source
+  (`spec/bitwarden-sdk-native-2026-12-04.md`). The owner chose mounted files instead, which keep the
+  same trust root and give up the store's audit trail and rotation (decision record section 4.4). The
+  matcher already answers `approve` for a rule that says so, and nothing yet acts on it.
   **Not on NuGet**: neither project packs, by the decision record's section 4.8.
 - **Dynamic client registration (RFC 7591).** `ClientRegistrationProfile.DynamicRegistration` exists
   and **selecting it is a startup failure**, with a message naming CIMD as the way out. Nothing

@@ -9,11 +9,12 @@ namespace Boltway.Broker.Secrets;
 /// <b>No default, on purpose.</b> Every default a library could ship is wrong for a broker: an
 /// in-memory source has nothing in it, an environment-variable source puts the long-lived secret
 /// where every child process, every crash dump and anything that can read the process's environment
-/// sees it, and a file source is a policy about where keys live that belongs to the deployment. A
-/// broker that started without a
+/// sees it, and even <see cref="FileSecretSource"/>, which ships here, needs a directory that only
+/// the deployment can name. A broker that started without a
 /// source would refuse every mint at the first request and look healthy to a probe until then, so
 /// the missing source is reported at startup, in the same list as every other configuration problem
-/// (<c>docs/decisions/credential-broker-2026-12.md</c> section 4.4).
+/// (<c>docs/decisions/credential-broker-2026-12.md</c> section 4.4). The broker host registers a
+/// <see cref="FileSecretSource"/> from its <c>SECRET_DIRECTORY</c> setting.
 /// </para>
 /// <para>
 /// <b>What an implementation owes (S-76, S-77):</b>
@@ -29,8 +30,8 @@ namespace Boltway.Broker.Secrets;
 /// </list>
 /// <para>
 /// <b>Not consumed yet.</b> Nothing in the broker reads a secret until the mint path exists. The seam
-/// is here first so the startup check, and the shape an adapter must have, are settled before the
-/// code that depends on them.
+/// and its first implementation are here first so the startup check, and the shape a source must
+/// have, are settled before the code that depends on them.
 /// </para>
 /// </remarks>
 public interface ISecretSource

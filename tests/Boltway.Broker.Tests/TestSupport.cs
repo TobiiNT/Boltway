@@ -137,3 +137,80 @@ internal sealed class LogSink : ILoggerProvider
         }
     }
 }
+
+/// <summary>
+/// A directory laid out the way a deployment mounts secrets, for one test, deleted after.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <see cref="Root"/> holds <see cref="Directory"/>, the secret directory a source is pointed at, and
+/// anything a test plants beside it to prove a read cannot reach it. Every file is written with the
+/// mode a test names, <c>0600</c> unless told otherwise, so a test about permissions is measuring the
+/// mode it set rather than whatever the process umask produced.
+/// </para>
+/// <para>
+/// Modes are set only off Windows, where <see cref="File.SetUnixFileMode(string, UnixFileMode)"/>
+/// throws; the tests that depend on a mode are <see cref="UnixOnlyFactAttribute"/>.
+/// </para>
+/// </remarks>
+internal sealed class TempSecretDirectory : IDisposable
+{
+    internal const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+    internal TempSecretDirectory()
+    {
+        Root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "broker-secrets-" + Guid.NewGuid().ToString("N"));
+        Directory = System.IO.Path.Combine(Root, "secrets");
+        System.IO.Directory.CreateDirectory(Directory);
+    }
+
+    /// <summary>The parent of <see cref="Directory"/>: outside the secret directory.</summary>
+    internal string Root { get; }
+
+    /// <summary>The secret directory.</summary>
+    internal string Directory { get; }
+
+    /// <summary>Write a secret file inside <see cref="Directory"/>.</summary>
+    internal string Write(string name, string content, UnixFileMode mode = OwnerOnly) =>
+        WriteAt(System.IO.Path.Combine(Directory, name), System.Text.Encoding.UTF8.GetBytes(content), mode);
+
+    /// <summary>Write raw bytes inside <see cref="Directory"/>.</summary>
+    internal string WriteBytes(string name, byte[] content, UnixFileMode mode = OwnerOnly) =>
+        WriteAt(System.IO.Path.Combine(Directory, name), content, mode);
+
+    /// <summary>Write a file anywhere under <see cref="Root"/>, creating its directory.</summary>
+    internal string WriteUnderRoot(string relativePath, string content, UnixFileMode mode = OwnerOnly) =>
+        WriteAt(System.IO.Path.Combine(Root, relativePath), System.Text.Encoding.UTF8.GetBytes(content), mode);
+
+    internal FileSecretSource Source() => new(new FileSecretSourceOptions { Directory = Directory });
+
+    public void Dispose() => System.IO.Directory.Delete(Root, recursive: true);
+
+    private static string WriteAt(string path, byte[] content, UnixFileMode mode)
+    {
+        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, content);
+
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, mode);
+        }
+
+        return path;
+    }
+}
+
+/// <summary>
+/// A fact about Unix file modes, which do not exist on Windows. Reported as skipped there, by name,
+/// rather than passing: a test that cannot measure anything says so.
+/// </summary>
+internal sealed class UnixOnlyFactAttribute : FactAttribute
+{
+    public UnixOnlyFactAttribute()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Skip = "Unix file modes do not exist on Windows, and FileSecretSource does not check them there.";
+        }
+    }
+}
