@@ -194,6 +194,57 @@ internal sealed class BrokerHostFixture : IAsyncDisposable
         return await Client.SendAsync(request);
     }
 
+    /// <summary>
+    /// One JSON-RPC request to the MCP endpoint, as a Streamable HTTP client sends it. The caller reads
+    /// the status before the body, because a request the bearer gate refuses never reaches the SDK.
+    /// </summary>
+    internal async Task<HttpResponseMessage> McpAsync(string method, string @params, string? token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+        {
+            Content = new StringContent(
+                $$"""{"jsonrpc":"2.0","id":1,"method":"{{method}}","params":{{@params}}}""",
+                Encoding.UTF8,
+                "application/json"),
+        };
+
+        request.Headers.Accept.ParseAdd("application/json, text/event-stream");
+
+        if (token is not null)
+        {
+            request.Headers.Authorization = new("Bearer", token);
+        }
+
+        return await Client.SendAsync(request);
+    }
+
+    /// <summary>Call a tool with a valid token for <paramref name="clientId"/>, and parse the JSON-RPC answer.</summary>
+    internal async Task<JsonElement> CallToolAsync(string name, string arguments, string clientId = "client-a")
+    {
+        using var response = await McpAsync("tools/call", $$"""{"name":"{{name}}","arguments":{{arguments}}}""", Token(clientId));
+
+        if (response.StatusCode != System.Net.HttpStatusCode.OK)
+        {
+            throw new InvalidOperationException($"The MCP endpoint answered {(int)response.StatusCode}.");
+        }
+
+        return ParseMcp(await response.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>A JSON-RPC answer, whether it came as JSON or as one server-sent event.</summary>
+    internal static JsonElement ParseMcp(string body)
+    {
+        var json = body.TrimStart().StartsWith('{')
+            ? body
+            : string.Join(
+                '\n',
+                body.Split('\n')
+                    .Where(l => l.StartsWith("data:", StringComparison.Ordinal))
+                    .Select(l => l["data:".Length..].Trim()));
+
+        return JsonDocument.Parse(json).RootElement.Clone();
+    }
+
     internal async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string? token = null)
     {
         using var request = new HttpRequestMessage(method, path);
