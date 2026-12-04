@@ -1,5 +1,6 @@
 using Boltway.Broker.Configuration;
 using Boltway.Broker.DependencyInjection;
+using Boltway.Broker.Secrets;
 using Boltway.ResourceServer.DependencyInjection;
 
 namespace Boltway.Broker.Host;
@@ -27,6 +28,15 @@ namespace Boltway.Broker.Host;
 /// library already collects its own; this class only renames each setting to the variable an
 /// operator actually sets, because "AuthorizationServer: missing" sends somebody looking for a
 /// setting that does not exist in their deployment.
+/// </para>
+/// <para>
+/// <b>No secret source is built in, so this host does not start on its own today.</b> The broker
+/// requires an <see cref="ISecretSource"/> and has no default (S-83), and the adapter its decision
+/// record names was measured and not built: section 4.4 of
+/// <c>docs/decisions/credential-broker-2026-12.md</c> has why. Until an adapter exists, a source is
+/// registered in the container before <see cref="AddServices"/>, which is what the tests do; started
+/// from <c>Program.cs</c>, the host refuses and its message says so. Nothing is lost by that today:
+/// no route here reads a secret yet.
 /// </para>
 /// <para>
 /// <b>Not configurable yet, and said so:</b> the guarded transport's defaults apply to the key fetch,
@@ -66,14 +76,31 @@ public static class BrokerHost
         }
         catch (BrokerConfigurationException e)
         {
-            throw new BrokerConfigurationException(
-                [.. e.Problems.Select(p => p with { Setting = Settings.GetValueOrDefault(p.Setting, p.Setting) })]);
+            throw new BrokerConfigurationException([.. e.Problems.Select(ForOperator)]);
         }
 
         // After the broker, because the broker has just proved the issuer is usable; this call would
         // otherwise throw first, about one setting, and hide the rest of the list.
         services.AddJwksSigningKeys(issuer!);
     }
+
+    /// <summary>
+    /// One problem, in the words an operator of this host can act on: a setting by the variable they
+    /// set, and a missing secret source by what is actually missing.
+    /// </summary>
+    /// <remarks>
+    /// The library tells its caller to register a source before <c>AddBoltwayBroker</c>, which is
+    /// right for code and useless to somebody setting variables: there is no variable that supplies
+    /// one, because no adapter is built into this host.
+    /// </remarks>
+    private static BrokerConfigurationProblem ForOperator(BrokerConfigurationProblem problem) =>
+        string.Equals(problem.Setting, nameof(ISecretSource), StringComparison.Ordinal)
+            ? problem with
+            {
+                Problem = "no secret source is registered, and this host has no secret source built in yet, so no "
+                    + "setting supplies one. See docs/decisions/credential-broker-2026-12.md section 4.4.",
+            }
+            : problem with { Setting = Settings.GetValueOrDefault(problem.Setting, problem.Setting) };
 
     /// <summary>The pipeline: routing, the bearer gate, then the broker's routes.</summary>
     /// <param name="app">The application.</param>

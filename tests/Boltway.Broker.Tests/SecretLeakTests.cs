@@ -23,10 +23,11 @@ namespace Boltway.Broker.Tests;
 /// </para>
 /// <para>
 /// <b>What this does not yet prove, said plainly.</b> Nothing in the broker reads a secret today:
-/// there is no secret source and no signer. The paths swept below are every refusal and failure
-/// path that exists - the bearer gate's 401s, each matcher refusal, and the startup failures - with a
-/// secret held in the container the whole time. The sweep becomes a test of the mint path when the
-/// mint path is built, by adding it to the list.
+/// the <c>ISecretSource</c> seam exists, but no adapter ships and no signer calls it. The paths swept
+/// below are every refusal and failure path that exists - the bearer gate's 401s, each matcher
+/// refusal, and the startup failures - with a secret source holding the marker registered the whole
+/// time. The sweep becomes a test of the mint path, and of an adapter's failure paths, when each is
+/// built, by adding it to the list.
 /// </para>
 /// </remarks>
 public sealed class SecretLeakTests
@@ -95,7 +96,7 @@ public sealed class SecretLeakTests
     public async Task S77_no_refusal_or_failure_path_logs_or_returns_a_secret_or_the_callers_token()
     {
         await using var broker = await BrokerHostFixture.StartAsync(
-            before: services => services.AddSingleton(new SecretValue(SecretMarker)));
+            before: services => services.AddSingleton<ISecretSource>(new FixedSecretSource(("upstream-key", SecretMarker))));
 
         var validToken = BrokerHostFixture.Token();
         var wrongAudience = BrokerHostFixture.Token(audience: BrokerHostFixture.OtherResource);
@@ -174,7 +175,10 @@ public sealed class SecretLeakTests
 
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(BrokerHostFixture.Settings(rules.Path)).Build();
 
-        var thrown = Assert.Throws<BrokerConfigurationException>(() => BrokerHost.AddServices(new ServiceCollection(), configuration));
+        var services = new ServiceCollection();
+        services.AddSingleton<ISecretSource>(new FixedSecretSource(("upstream-key", SecretMarker)));
+
+        var thrown = Assert.Throws<BrokerConfigurationException>(() => BrokerHost.AddServices(services, configuration));
 
         Assert.NotEmpty(thrown.Problems);
         Assert.DoesNotContain(SecretMarker, thrown.ToString(), StringComparison.Ordinal);

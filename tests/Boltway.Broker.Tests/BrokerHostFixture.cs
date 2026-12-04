@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Boltway.Broker.Host;
+using Boltway.Broker.Secrets;
 using Boltway.OAuth.Net;
 using Boltway.OAuth.Primitives.Http;
 using Boltway.OAuth.Primitives.Ids;
@@ -11,6 +12,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
@@ -22,10 +24,13 @@ namespace Boltway.Broker.Tests;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>The one thing replaced is the network.</b> <c>BrokerHost.AddServices</c> wires the JWKS fetch
-/// through <c>IUpstreamEndpointClient</c> with <c>TryAdd</c>, so a scripted client registered first
-/// answers the discovery and key-set requests the host really makes at startup. Everything after
-/// that - the key primer, the bearer gate, the routes - is the host's own code.
+/// <b>Two things are supplied from outside, and both are what a deployment supplies.</b> The network:
+/// <c>BrokerHost.AddServices</c> wires the JWKS fetch through <c>IUpstreamEndpointClient</c> with
+/// <c>TryAdd</c>, so a scripted client registered first answers the discovery and key-set requests
+/// the host really makes at startup. And the secret source, which the broker has no default for and
+/// refuses to start without (S-83): a <see cref="FixedSecretSource"/> unless the test registers its
+/// own first. Everything after that - the key primer, the bearer gate, the routes - is the host's
+/// own code.
 /// </para>
 /// <para>
 /// Tokens are minted with the real <see cref="JwtTokenMinter"/> and a key whose public half the
@@ -88,6 +93,9 @@ internal sealed class BrokerHostFixture : IAsyncDisposable
                     services.AddSingleton<IUpstreamEndpointClient>(new ScriptedUpstream());
 
                     before?.Invoke(services);
+
+                    // TryAdd, so a test that registered its own source in `before` keeps it.
+                    services.TryAddSingleton<ISecretSource>(new FixedSecretSource());
 
                     BrokerHost.AddServices(services, configuration);
                 })

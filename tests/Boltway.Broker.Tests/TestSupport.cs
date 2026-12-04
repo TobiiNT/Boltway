@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Boltway.Broker.Matching;
 using Boltway.Broker.Rules;
+using Boltway.Broker.Secrets;
 using Microsoft.Extensions.Logging;
 
 namespace Boltway.Broker.Tests;
@@ -34,6 +35,28 @@ internal static class Rule
 
     private static KeyValuePair<string, PermissionLevel>[] Map((string Name, PermissionLevel Level)[] permissions) =>
         [.. permissions.Select(p => KeyValuePair.Create(p.Name, p.Level))];
+}
+
+/// <summary>
+/// A secret source answering from a fixed table, and refusing every id it was not given.
+/// </summary>
+/// <remarks>
+/// It builds each <see cref="SecretValue"/> from the string it was handed and never reads one back,
+/// so it adds no caller of <c>Reveal</c> for the architecture rule to argue with.
+/// </remarks>
+internal sealed class FixedSecretSource : ISecretSource
+{
+    private readonly Dictionary<string, string> _values;
+
+    internal FixedSecretSource(params (string Id, string Value)[] values)
+    {
+        _values = values.ToDictionary(v => v.Id, v => v.Value, StringComparer.Ordinal);
+    }
+
+    public Task<SecretValue> GetAsync(string secretId, CancellationToken cancellationToken) =>
+        _values.TryGetValue(secretId, out var value)
+            ? Task.FromResult(new SecretValue(value))
+            : throw new KeyNotFoundException($"No secret with id '{secretId}'.");
 }
 
 /// <summary>A rule file on disk for one test, deleted after.</summary>

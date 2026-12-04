@@ -1,6 +1,7 @@
 using Boltway.Broker.Configuration;
 using Boltway.Broker.Matching;
 using Boltway.Broker.Rules;
+using Boltway.Broker.Secrets;
 using Boltway.ResourceServer.DependencyInjection;
 using Boltway.ResourceServer.Endpoints;
 using Microsoft.AspNetCore.Builder;
@@ -31,11 +32,16 @@ public static class BrokerServiceCollectionExtensions
     /// after this call does nothing at all.
     /// </para>
     /// <para>
+    /// <b>An <see cref="ISecretSource"/> is required, and there is no default.</b> Register one before
+    /// this call, the same way; one registered after it is not seen, and the call refuses as though
+    /// there were none. Its remarks say why the library will not pick one for a deployment.
+    /// </para>
+    /// <para>
     /// <b>Everything is checked here, at registration, and reported at once (S-76, S-83):</b> the
-    /// authorization server's issuer, the broker's resource identifier, and the rule file, which is
-    /// read and validated in this call. A broker that started and then refused every request because
-    /// its rules did not load would look healthy to a probe and be useless to every client; one that
-    /// does not start is a failed deploy with the reasons in its log.
+    /// authorization server's issuer, the broker's resource identifier, the secret source's presence,
+    /// and the rule file, which is read and validated in this call. A broker that started and then
+    /// refused every request because its rules did not load would look healthy to a probe and be
+    /// useless to every client; one that does not start is a failed deploy with the reasons in its log.
     /// </para>
     /// <para>
     /// Verification keys are the host's decision, as for any resource server: call
@@ -53,7 +59,13 @@ public static class BrokerServiceCollectionExtensions
         configure(options);
 
         var ruleSourceReplaced = services.Any(d => d.ServiceType == typeof(IBrokerRuleSource));
-        var problems = BrokerConfigurationCheck.Run(options, readRuleFile: !ruleSourceReplaced, out var rules);
+        var secretSourceRegistered = services.Any(d => d.ServiceType == typeof(ISecretSource));
+
+        var problems = BrokerConfigurationCheck.Run(
+            options,
+            readRuleFile: !ruleSourceReplaced,
+            secretSourceRegistered,
+            out var rules);
 
         if (problems.Count > 0)
         {

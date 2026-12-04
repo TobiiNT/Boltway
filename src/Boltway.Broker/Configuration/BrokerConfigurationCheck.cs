@@ -1,11 +1,12 @@
 using Boltway.Broker.Rules;
+using Boltway.Broker.Secrets;
 using Boltway.OAuth.Primitives.Ids;
 
 namespace Boltway.Broker.Configuration;
 
 /// <summary>
-/// Every startup check on a broker's configuration, collected rather than thrown one at a time
-/// (S-76, S-83).
+/// Every startup check on a broker's configuration and its required seams, collected rather than
+/// thrown one at a time (S-76, S-83).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -26,15 +27,31 @@ namespace Boltway.Broker.Configuration;
 /// </remarks>
 internal static class BrokerConfigurationCheck
 {
-    /// <summary>Check the options, and read the rule file unless a rule source was registered.</summary>
+    /// <summary>Check the options and the seams, and read the rule file unless a rule source was registered.</summary>
     /// <param name="options">The configured options.</param>
     /// <param name="readRuleFile">Whether the rule file is the rule source.</param>
+    /// <param name="secretSourceRegistered">Whether an <see cref="ISecretSource"/> was registered before the call.</param>
     /// <param name="rules">The loaded rules, when <paramref name="readRuleFile"/> and nothing is wrong.</param>
     /// <returns>Every problem. Empty when the configuration is usable.</returns>
-    internal static List<BrokerConfigurationProblem> Run(BrokerOptions options, bool readRuleFile, out RuleSet? rules)
+    internal static List<BrokerConfigurationProblem> Run(
+        BrokerOptions options,
+        bool readRuleFile,
+        bool secretSourceRegistered,
+        out RuleSet? rules)
     {
         rules = null;
         var problems = new List<BrokerConfigurationProblem>();
+
+        if (!secretSourceRegistered)
+        {
+            // First in the list and independent of everything after it, so it is reported whatever
+            // else is wrong: an operator who fixes the settings should not discover this on the next
+            // start. ISecretSource's remarks say why there is no default to fall back on.
+            problems.Add(new(
+                nameof(ISecretSource),
+                "no secret source is registered, and the broker has no default. Register an ISecretSource "
+                + "before AddBoltwayBroker."));
+        }
 
         if (!IssuerString.TryCreate(options.AuthorizationServer, out _, out var issuerError))
         {
