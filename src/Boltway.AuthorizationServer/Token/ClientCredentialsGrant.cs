@@ -220,12 +220,13 @@ public sealed class ClientCredentialsGrant(
             return resourceError;
         }
 
-        // The role gate, against every resource the client's scopes reach - the set the grant row
-        // records - and refused rather than narrowed, for the reason the entitlement check above
-        // gives: a service account whose owner may not use a resource it is scoped for is a
-        // configuration mistake, and this is the first place in a position to say so. Without it a
-        // gated resource would be reachable by minting a service account for an account the gate
-        // refuses in a browser. X-43.
+        // The role gate, against `permitted`: every resource the client's scopes reach, the same set
+        // `resource` was just checked against and the grant row records, and never a resource none
+        // of the scopes are for (see `Audience`). Refused rather than narrowed, for the reason the
+        // entitlement check above gives: a service account whose owner may not use a resource it is
+        // scoped for is a configuration mistake, and this is the first place in a position to say
+        // so. Without it a gated resource would be reachable by minting a service account for an
+        // account the gate refuses in a browser. X-43.
         if (await Authorize.RoleGate
                 .RefusalAsync(_services, owner, client, permitted, cancellationToken)
                 .ConfigureAwait(false) is { } roleRefusal)
@@ -292,7 +293,8 @@ public sealed class ClientCredentialsGrant(
     /// <param name="registered">Everything the registry holds.</param>
     /// <param name="scopes">The scopes pinned on the client.</param>
     /// <returns>
-    /// The one resource that defines every one of them, or all of them when that is not exactly one.
+    /// The one resource that defines every one of them; otherwise every resource that defines at
+    /// least one of them; and every registered resource only when no resource defines any.
     /// </returns>
     /// <remarks>
     /// <para>
@@ -321,10 +323,28 @@ public sealed class ClientCredentialsGrant(
     /// of names it believes are OIDC's.
     /// </para>
     /// <para>
-    /// <b>Ambiguous and empty both fall back to everything, which is the behaviour before this
-    /// existed.</b> Two candidates is genuinely ambiguous and the caller must say. Zero means the
-    /// registry declares no scopes for anything - a deployment this cannot reason about - and
-    /// narrowing to nothing there would refuse a request that works today.
+    /// <b>Ambiguous narrows to the resources the scopes are for, never to everything.</b> When no
+    /// single resource defines the whole set - the scopes span two resources, or two resources both
+    /// define all of them - the caller has to say which with <c>resource</c>, and the choice it gets
+    /// is every resource that defines at least one of the scopes. A scope is evidence of which
+    /// resources are meant; a resource that defines none of them is not one, and nothing about the
+    /// client says it should be reachable.
+    /// </para>
+    /// <para>
+    /// This used to fall back to every registered resource, which is what the narrowing replaced.
+    /// The incident it allowed: a service account scoped for one resource was given one more scope,
+    /// defined by a second, and from that moment could also be issued a token audienced at a third
+    /// that defined none of its scopes - a remote-shell resource. Whether that resource refuses a
+    /// token carrying none of its scopes is outside this server, so the token should never have
+    /// existed. The role gate (X-43) read the same set, so the fallback also made an owner hold a
+    /// role on resources its service account had no scope for, and the only way to satisfy it was
+    /// to widen those resources' lists.
+    /// </para>
+    /// <para>
+    /// <b>Empty still falls back to everything, which is the behaviour before this existed.</b>
+    /// Zero means the registry declares none of these scopes for anything - a deployment this
+    /// cannot reason about - and narrowing to nothing there would refuse a request that works
+    /// today.
     /// </para>
     /// </remarks>
     internal static string[] Audience(IReadOnlyList<ResourceRegistration> registered, ScopeSet scopes)
@@ -346,7 +366,16 @@ public sealed class ClientCredentialsGrant(
             .Select(r => r.Resource.Canonical)
             .ToArray();
 
-        return candidates.Length == 1 ? candidates : all;
+        if (candidates.Length == 1)
+        {
+            return candidates;
+        }
+
+        // Never empty here: every scope in `defined` is defined by at least one registration.
+        return registered
+            .Where(r => defined.Any(s => r.Scopes.Contains(s)))
+            .Select(r => r.Resource.Canonical)
+            .ToArray();
     }
 
     /// <summary>The stable grant id for a (client, owner) pair.</summary>
