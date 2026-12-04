@@ -27,13 +27,19 @@ public sealed class BrokerRule
     /// <param name="repositories">The repositories it names.</param>
     /// <param name="permissions">Permission name to the highest level it names.</param>
     /// <param name="unless">A separate deny inside this rule, or <see langword="null"/>.</param>
+    /// <param name="approvers">
+    /// Who may approve a request this rule holds: the <c>sub</c> of each person at the authorization
+    /// server. Only on an <c>approve</c> rule, where it is required; <see cref="RuleFileLoader"/>
+    /// enforces both.
+    /// </param>
     public BrokerRule(
         string id,
         string clientId,
         RuleEffect effect,
         IEnumerable<string> repositories,
         IEnumerable<KeyValuePair<string, PermissionLevel>> permissions,
-        RuleCondition? unless = null)
+        RuleCondition? unless = null,
+        IEnumerable<string>? approvers = null)
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(clientId);
@@ -46,6 +52,7 @@ public sealed class BrokerRule
         Repositories = repositories.ToImmutableSortedSet(StringComparer.Ordinal);
         Permissions = permissions.ToImmutableSortedDictionary(StringComparer.Ordinal);
         Unless = unless;
+        Approvers = (approvers ?? []).ToImmutableSortedSet(StringComparer.Ordinal);
     }
 
     /// <summary>The rule's name, unique in its file.</summary>
@@ -69,6 +76,18 @@ public sealed class BrokerRule
     /// covered it.
     /// </summary>
     public RuleCondition? Unless { get; }
+
+    /// <summary>
+    /// The people who may approve a request this rule holds, by their <c>sub</c> at the
+    /// authorization server (S-80). Empty on every rule but an <c>approve</c>.
+    /// </summary>
+    /// <remarks>
+    /// A person approves by signing in to the authorization server as one of these subjects and then
+    /// signing the request with a passkey enrolled to that same subject (decision record section 4.5).
+    /// The subject is the authorization server's, compared ordinally, so a person is named the way
+    /// the server that signs them in names them, and disabling them there stops their approvals too.
+    /// </remarks>
+    public ImmutableSortedSet<string> Approvers { get; }
 }
 
 /// <summary>

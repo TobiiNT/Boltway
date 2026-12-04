@@ -33,6 +33,14 @@ public sealed class RuleFileResult
 ///       "repositories": ["service-a", "service-b"],
 ///       "permissions": { "contents": "write", "pull_requests": "write" },
 ///       "unless": { "permissions": { "administration": "read" } }
+///     },
+///     {
+///       "id": "client-a-admin-needs-a-person",
+///       "client_id": "client-a",
+///       "effect": "approve",
+///       "repositories": ["service-a"],
+///       "permissions": { "administration": "write" },
+///       "approvers": ["user-1"]
 ///     }
 ///   ]
 /// }
@@ -46,6 +54,10 @@ public sealed class RuleFileResult
 /// <item><description>
 /// <c>unless</c>: optional, not on a <c>deny</c>. An object with <c>repositories</c>,
 /// <c>permissions</c> or both, each non-empty when present. See <see cref="RuleCondition"/>.
+/// </description></item>
+/// <item><description>
+/// <c>approvers</c>: required on an <c>approve</c> rule and refused on any other, a non-empty array
+/// of subjects (<c>sub</c>) at the authorization server. See <see cref="BrokerRule.Approvers"/>.
 /// </description></item>
 /// </list>
 /// <para>
@@ -91,7 +103,7 @@ public static class RuleFileLoader
     private sealed class Reader(string path)
     {
         private static readonly string[] TopMembers = ["rules"];
-        private static readonly string[] RuleMembers = ["id", "client_id", "effect", "repositories", "permissions", "unless"];
+        private static readonly string[] RuleMembers = ["id", "client_id", "effect", "repositories", "permissions", "unless", "approvers"];
         private static readonly string[] RequiredRuleMembers = ["id", "client_id", "effect", "repositories", "permissions"];
         private static readonly string[] UnlessMembers = ["repositories", "permissions"];
 
@@ -255,13 +267,35 @@ public static class RuleFileLoader
                 }
             }
 
+            List<string>? approvers = null;
+
+            if (members.TryGetValue("approvers", out var approversElement))
+            {
+                if (effect is RuleEffect.Approve)
+                {
+                    approvers = Approvers(approversElement, where + ".approvers");
+                }
+                else if (effect is not null)
+                {
+                    // Refused rather than ignored: somebody who wrote approvers on an allow believed
+                    // the rule asked a person, and it would mint without asking anybody.
+                    Problem(where + ".approvers", "is on a rule whose effect is not approve, where nobody is asked.");
+                }
+            }
+            else if (effect is RuleEffect.Approve)
+            {
+                // No default approver. A request held for nobody is a request that expires, and a
+                // rule that reads as "a person decides" should name the person.
+                Problem(where, "missing 'approvers': an approve rule names who may approve.");
+            }
+
             if (Problems.Count != before || id is null || clientId is null || effect is null
-                || repositories is null || permissions is null)
+                || repositories is null || permissions is null || (effect is RuleEffect.Approve && approvers is null))
             {
                 return null;
             }
 
-            return new BrokerRule(id, clientId, effect.Value, repositories, permissions, unless);
+            return new BrokerRule(id, clientId, effect.Value, repositories, permissions, unless, approvers);
         }
 
         private RuleCondition? Unless(JsonElement element, string where)
@@ -325,6 +359,47 @@ public static class RuleFileLoader
             }
 
             return valid ? repositories : null;
+        }
+
+        private List<string>? Approvers(JsonElement element, string where)
+        {
+            if (element.ValueKind is not JsonValueKind.Array)
+            {
+                Problem(where, "is not an array of subjects.");
+                return null;
+            }
+
+            var approvers = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var index = 0;
+            var valid = true;
+
+            foreach (var item in element.EnumerateArray())
+            {
+                var at = $"{where}[{index++}]";
+
+                if (Name(item, at, "a subject") is not { } subject)
+                {
+                    valid = false;
+                }
+                else if (!seen.Add(subject))
+                {
+                    Problem(at, "lists a subject twice.");
+                    valid = false;
+                }
+                else
+                {
+                    approvers.Add(subject);
+                }
+            }
+
+            if (index == 0)
+            {
+                Problem(where, "is empty. An approve rule names at least one person who may approve.");
+                return null;
+            }
+
+            return valid ? approvers : null;
         }
 
         private List<KeyValuePair<string, PermissionLevel>>? Permissions(JsonElement element, string where)

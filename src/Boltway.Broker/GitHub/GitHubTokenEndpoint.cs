@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Boltway.Broker.Approvals;
 using Boltway.Broker.Matching;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,8 +24,10 @@ namespace Boltway.Broker.GitHub;
 /// id only where a rule decided, with the status <see cref="BrokerRefusal.Status"/> carries:
 /// <c>400 invalid_request</c> for a body that is not that shape; <c>403</c> with the matcher's code
 /// (<c>no_rule_for_client</c>, <c>not_covered_by_one_rule</c>, <c>empty_request</c>,
-/// <c>denied_by_rule</c>, <c>denied_by_unless</c>); <c>403 approval_not_available</c> for a request a
-/// rule marks <c>approve</c>; <c>500</c> when the App's key could not be read or used; <c>502</c> when
+/// <c>denied_by_rule</c>, <c>denied_by_unless</c>); for a request a rule marks <c>approve</c>,
+/// <c>202 {"approval_id", "status": "pending", "approval_url", "expires_at", "rule_id"}</c>, collected
+/// at <c>POST /v1/approvals/{id}/token</c> once a person signed it (S-80), or <c>403
+/// approval_not_available</c> on a broker with approvals not configured; <c>500</c> when the App's key could not be read or used; <c>502</c> when
 /// GitHub failed or answered wider than asked; <c>503</c> when this instance's own outbound budget is
 /// spent. While the emergency lock is on, <c>423 broker_locked</c> answers instead of all of these,
 /// before this class runs (<c>BrokerLock.Gate</c>, S-82).
@@ -67,6 +70,16 @@ internal static class GitHubTokenEndpoint
         var outcome = await context.RequestServices.GetRequiredService<GitHubTokenIssuer>()
             .IssueAsync(clientId, request, context.RequestAborted);
 
+        await WriteAsync(context, outcome);
+    }
+
+    /// <summary>
+    /// Write an outcome: the token, the <c>202</c> of a request held for a person, or the refusal. The
+    /// collection route writes through here too, so a token collected after an approval has exactly
+    /// the shape of one minted at once.
+    /// </summary>
+    internal static async Task WriteAsync(HttpContext context, GitHubTokenOutcome outcome)
+    {
         if (outcome.Refusal is { } refused)
         {
             if (refused.RetryAfterSeconds is { } seconds)
@@ -75,6 +88,12 @@ internal static class GitHubTokenEndpoint
             }
 
             await RefuseAsync(context, refused);
+            return;
+        }
+
+        if (outcome.Held is { } held)
+        {
+            await ApprovalEndpoints.WriteHeldAsync(context, held);
             return;
         }
 

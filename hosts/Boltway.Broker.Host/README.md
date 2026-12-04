@@ -7,8 +7,9 @@ design is [`docs/decisions/credential-broker-2026-12.md`](../../docs/decisions/c
 the requirements are `spec/REQUIREMENTS.md` §13, `S-71` to `S-84`; what is built and what is not is
 [`docs/CAPABILITIES.md`](../../docs/CAPABILITIES.md).
 
-**Not built yet:** approvals (a request a rule marks `approve` is refused with
-`403 approval_not_available`, and there is no `approval_status` tool).
+A request a rule marks `approve` waits for a person to sign it with a passkey (*Approvals*, below).
+**Measured with software authenticators and fixed vectors only**: no real phone, security key or
+browser has been through the approval or enrolment pages.
 
 ## The image
 
@@ -65,6 +66,12 @@ than by the option it fills. `BrokerHost.cs` holds the same list for the code.
 | `GITHUB_API_URL` | no | `https://github.example.com/api/v3` | The REST API's base URL. `https://api.github.com` unless set; a GitHub Enterprise Server sets its own (GitHub documents `https://HOST/api/v3`; documentation, not measured). `https` only, no query |
 | `GITHUB_APP_JWT_LIFETIME_SECONDS` | no | `300` | How long the App's JWT lives. 300 unless set, at most 600, the ten minutes GitHub documents accepting (documentation, not measured) |
 | `EMERGENCY_LOCK` | no | `true` | The emergency lock, below. `true` refuses every call; `false`, empty or unset leaves the broker open. Any other value is a failed start rather than either answer, because an operator who wrote `yes` meant to lock |
+| `APPROVAL_ORIGIN` | for approvals | `https://broker.example.com` | The broker's origin as a browser writes it: lower-case, no path, no default port. Setting any `APPROVAL_*` turns approvals on, and then this and `APPROVAL_SIGN_IN_CLIENT_ID` are required. A rule file with an `approve` rule and approvals off is a failed start |
+| `APPROVAL_RP_ID` | no | `example.com` | The WebAuthn RP ID: the origin's host unless set, else that host or a parent of it. Every passkey is bound to it, so changing it strands them all |
+| `APPROVAL_SIGN_IN_CLIENT_ID` | for approvals | `broker-approvals` | The client an approver signs in through at `AUTHORIZATION_SERVER`. Register it there as a public client (PKCE, no secret) with the `openid` scope and the redirect URI `APPROVAL_ORIGIN` + `/sign-in/callback` |
+| `APPROVAL_AUTHORIZATION_ENDPOINT` | no | `https://auth.example.com/authorize` | The issuer followed by `/authorize` unless set |
+| `APPROVAL_TOKEN_ENDPOINT` | no | `https://auth.example.com/token` | The issuer followed by `/token` unless set |
+| `PASSKEY_FILE` | for approvals | `/var/lib/broker/passkeys.json` | Where enrolled passkeys and enrolment links are kept, read and written by the server and by the passkey commands. Its directory must exist; the file is created readable by its owner only. Unlike `SECRET_DIRECTORY`, it must be writable. Not read when a passkey store is registered before the host |
 
 The private key is the PEM file GitHub hands out for an App. Put it in `SECRET_DIRECTORY` readable by
 the broker's user only (`chmod 600`); Docker and Compose secrets mounted at `/run/secrets` fit as
@@ -98,7 +105,10 @@ Every refusal is `{"error", "error_description", "rule_id"}`, `rule_id` only whe
 | `400` | `invalid_request` | The body is not exactly `repositories` (strings) and `permissions` (`read`, `write` or `admin`) |
 | `403` | `no_client_id` | The token carries no `client_id` claim |
 | `403` | `no_rule_for_client`, `not_covered_by_one_rule`, `empty_request`, `denied_by_rule`, `denied_by_unless` | The rules refuse it |
-| `403` | `approval_not_available` | A rule requires a person's approval, and approval is not built |
+| `202` | (none) | A rule requires a person's approval: `{"approval_id", "status": "pending", "approval_url", "expires_at", "rule_id"}`. Not a refusal; *Approvals*, below |
+| `403` | `approval_not_available` | A rule requires a person's approval and approvals are not configured. Reached only from a rule source that skips the startup check, which the file source does not |
+| `403` | `approval_without_approvers` | An `approve` rule names nobody who may approve. Again only from a replaced rule source |
+| `429` | `too_many_pending_approvals` | The client already has ten requests waiting for a person; `Retry-After` says when to try again |
 | `413` | `request_too_large` | The body is over 64 KiB |
 | `500` | `secret_unavailable`, `signing_key_invalid` | The App's key could not be read or used; the log says which and why |
 | `502` | `upstream_refused`, `upstream_redirected`, `upstream_too_large`, `upstream_timeout`, `upstream_unreachable`, `upstream_malformed`, `upstream_wider_than_requested` | GitHub did not answer with a token covering exactly what was asked. The status GitHub sent is named; its body never is |
@@ -117,10 +127,8 @@ English descriptions a model reads:
 | Tool | Arguments | What it does |
 |---|---|---|
 | `github_token` | `repositories`, `permissions`, as in the route's body | The route's request through the same code: the same client (the token's `client_id`), the same decision, the same mint, the same log lines. The result is the route's `200` body. A refusal is a tool error whose text carries the route's code as `ToolError [code]` and its sentence, with `rule_id: <id>` where a rule decided; an argument other than the two is `invalid_request`, as a member other than the two is on the route |
-| `list_rules` | none | The rules that name the calling client, by id: effect, repositories, permissions and `unless`, as the rule file says them. Another client's rules are never listed. An empty list means every request from this client is refused |
-
-There is no `approval_status`: approvals are not built, so there is no approval id it could report
-on. It lands with them.
+| `list_rules` | none | The rules that name the calling client, by id: effect, repositories, permissions and `unless`, as the rule file says them; who may approve is not listed. Another client's rules are never listed. An empty list means every request from this client is refused |
+| `approval_status` | `approval_id` | Listed only with approvals on. For a request `github_token` was told needs approval (a tool error `ToolError [approval_required]` carrying `approval_id`, the page's address, the expiry and `rule_id`): `{"status": "pending", ...}` while nobody has signed it, then `{"status": "minted", "token": {...}}` once, minted then; after that `already_collected`. Another client's approval id is `approval_of_another_client` |
 
 At `Trace`, the MCP SDK logs every message it sends whole, and the message `github_token` sends is
 the token (measured 2026-12-04, ModelContextProtocol 2.2.0). The broker therefore keeps every
@@ -148,11 +156,66 @@ it already handed out: a token minted before the lock lives at GitHub until it e
 one client at the authorization server stops that client within one access-token lifetime without
 locking everyone else.
 
-**Approvals, when they land, are covered by where the lock sits.** It is a convention on the group
-of routes that answer clients and a filter on every MCP tool call, not a check inside the mint path,
-so a pending approval a client asks about or an approver answers is refused through the same two
-doors. `EmergencyLockTests` reads the routing table and the tool listing rather than a list of names,
-so a route mapped outside that group fails it.
+**Approvals are covered by where the lock sits.** It is a convention on the group of routes that
+answer clients and a filter on every MCP tool call, not a check inside the mint path, so the
+approval and passkey pages, the sign-in callback, the pickup route and `approval_status` are all
+refused through the same two doors; the browser pages answer `423` before any sign-in.
+`EmergencyLockTests` reads the routing table and the tool listing rather than a list of names, so a
+route mapped outside that group fails it. A request held before the lock cannot be collected while
+it is on, and expires on its own clock.
+
+## Approvals
+
+A rule with `"effect": "approve"` names who may approve what it covers, by their `sub` at
+`AUTHORIZATION_SERVER`:
+
+```json
+{"id": "client-a-admin-needs-a-person", "client_id": "client-a", "effect": "approve",
+ "repositories": ["service-a"], "permissions": {"administration": "write"},
+ "approvers": ["approver-1", "approver-2"]}
+```
+
+1. The client's request answers `202` with an `approval_id` and the page's address, and the request
+   is held, exactly as asked, for ten minutes. `IApprovalNotifier` is told who may approve it and
+   where; the default writes one `Information` line (event 305). Nothing it hears back counts.
+2. An approver opens `/approve/{id}`. With no sign-in at the broker the page sends them to the
+   authorization server, and back to `/sign-in/callback`. The page shows the client, the rule, every
+   repository and permission, and the expiry.
+3. They sign with a passkey. The challenge is single-use, at most three minutes old, and made of
+   random bytes and the request's SHA-256. The broker checks the type, the challenge, the origin,
+   the RP ID, user presence and verification, the signature (ES256 or RS256), a counter that must
+   advance where the passkey keeps one, that the passkey is enrolled to the signed-in person, and
+   that the rule names that person. Each failure is its own `error` code on the page.
+4. The client collects: `POST /v1/approvals/{id}/token` with its bearer, or `approval_status`. While
+   nobody has signed, that is the same `202`; once signed, the broker mints exactly the stored
+   request and answers the route's `200` body, once. Then `410 already_collected`; after the
+   lifetime, `410 approval_expired` with nothing minted; for any client but the one that asked,
+   `403 approval_of_another_client`.
+
+The browser's calls are refused `403 cross_origin_request` unless their `Origin` is
+`APPROVAL_ORIGIN`, and `401 not_signed_in` without a sign-in; the pages are `no-store` and refuse to
+be framed. A sign-in lasts ten minutes. Every decision logs one line (event 303) with the approval
+id, the client, the rule, the approver and the outcome code, and the mint line carries the approval
+id. ASP.NET Core's request lines are kept out of `Information` in this host, because the callback's
+address carries the authorization code and state.
+
+### Passkeys
+
+There is no page that enrols a person's first passkey: a page that did would let whoever holds
+their session enrol a passkey of its own and approve itself. The first one comes from the host:
+
+```sh
+docker exec <container> dotnet Boltway.Broker.Host.dll enrol-passkey approver-1
+# Enrolment link for approver-1, valid until 2026-12-04T13:15:00 UTC, usable once:
+# https://broker.example.com/passkeys/add?invitation=...
+```
+
+The person opens the link, signs in as `approver-1` (a link opened by anybody else enrols nothing),
+and creates a passkey. The file keeps only the code's SHA-256. A later passkey is added on
+`/passkeys/add` by signing with one they already have. `list-passkeys` prints every passkey's id,
+person and date; `remove-passkey <id>` removes one. The commands read `PASSKEY_FILE` and
+`APPROVAL_ORIGIN` and write the file the running server reads on every approval, so nothing needs a
+restart. Exit codes: 0 done, 1 refused, 2 a usage mistake.
 
 ## Outbound calls
 

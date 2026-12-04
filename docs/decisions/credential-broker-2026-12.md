@@ -1,9 +1,11 @@
 # Credential broker
 
-**Date:** 2026-12-04 · **Status:** decision record, **partly built**: the host, token validation,
+**Date:** 2026-12-04 · **Status:** decision record, **built**: the host, token validation,
 the rule file and the matcher (sections 4.2 and 4.3), the secret source seam with a file source
-the host registers (section 4.4), and minting a GitHub installation token (section 1), over HTTP and
-MCP (`S-84`), and the emergency lock (`S-82`); approvals are not · **Scope:** a third deployable beside the
+the host registers (section 4.4), minting a GitHub installation token (section 1), over HTTP and
+MCP (`S-84`), the emergency lock (`S-82`), and approvals with a passkey (sections 4.5 to 4.7,
+`S-80`, `S-81`), verified with software authenticators and fixed vectors, not a real device; a
+pending-approval store shared across replicas is not · **Scope:** a third deployable beside the
 authorization server and the admin BFF. Requirements: `spec/REQUIREMENTS.md` §13, `S-71` to `S-84`.
 
 A client that holds only a token from this authorization server asks the broker for a credential
@@ -38,9 +40,10 @@ an installation token restricted to the same repositories and permissions. GitHu
 token as living one hour (documentation, not measured here).
 
 A request a rule marks for approval answers `202 {"approval_id": ...}` instead, and nothing is
-minted until a person signs that exact request (section 4.5). Until approvals are built it answers
-`403 approval_not_available` with the rule's id, and nothing is minted: a `202` would promise an
-approval nothing could give (N-06).
+minted until a person signs that exact request (section 4.5). A broker whose rule file has such a
+rule and whose approvals are not configured does not start; one given such a rule by a source that
+bypasses that check answers `403 approval_not_available` with the rule's id, and nothing is minted:
+a `202` would promise an approval nothing could give (N-06).
 
 What the broker sends GitHub, what it expects back, the JWT's `iss` and the ten-minute ceiling on
 its lifetime are from GitHub's documentation as read on 2026-12-04, not measured against GitHub. So
@@ -236,6 +239,27 @@ the person already has, or through an out-of-band path the deployment runs on th
 web enrolment for a person with no credential. A second authenticator, or a synced passkey, is the
 recovery path; TOTP is not offered at all.
 
+**As built** (2026-12-04), the choices the text above left open:
+
+- **Who the approver is.** Two facts that must agree. A sign-in at this authorization server, the
+  issuer the broker already trusts, as a public client with PKCE (`APPROVAL_SIGN_IN_CLIENT_ID`),
+  whose ID token gives the person's `sub`; a rule's `approvers` member must name that `sub`. And a
+  passkey enrolled to that same `sub`. The sign-in alone is a session a process can hold; the
+  passkey alone would make the broker a second place that decides who a person is.
+- **The token is minted when the client collects it**, not when the person signs, so nothing
+  minted waits in the broker's memory for a client that never comes back, and a token's hour starts
+  when it is handed out. The pickup is `POST /v1/approvals/{id}/token` or the `approval_status`
+  tool, refused to any client but the one that asked.
+- **The out-of-band path is a host command**, `enrol-passkey <subject>`, which prints a one-time
+  link valid fifteen minutes; the file keeps only the code's SHA-256, and the link enrols a passkey
+  for its subject only. Running a command on the host is the privilege of whoever can already edit
+  the rule file, which is the point.
+- **A challenge is 16 random bytes followed by the request's SHA-256**, so the signed client data
+  itself names the request, not only the broker's memory of which challenge it issued for what.
+- **The sign-in callback's address carries an authorization code and state**, so the broker keeps
+  ASP.NET Core's request lines out of `Information` (`HostingRequestLogCap`), as it keeps the MCP
+  SDK's out of `Trace` (S-77, measured by the log sweep in `ApprovalTests`).
+
 ### 4.6 WebAuthn: a library, or a narrow verifier of our own
 
 **Chosen: our own, narrow.** The broker verifies assertions and registers credentials with
@@ -252,7 +276,9 @@ a judgement about breadth, not a finding about a package.
 
 Pending approvals and challenges are held behind a seam whose default is in memory, so a restart
 drops them and the client asks again. With two replicas, an approval signed on one is unknown to the
-other. That is a row of *Before the second replica* in the same change that builds it.
+other. That is a row of *Before the second replica* in the same change that builds it, and so are
+the approver sign-ins, which are in memory with no seam, and the passkey file the host uses, which
+one host reads and writes.
 
 ### 4.8 Packaging
 
