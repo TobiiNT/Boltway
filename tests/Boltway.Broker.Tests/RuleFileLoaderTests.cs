@@ -53,7 +53,8 @@ public sealed class RuleFileLoaderTests
                 "repositories": ["service-c"], "permissions": { "contents": "read" } },
               { "id": "client-a-approve", "client_id": "client-a", "effect": "approve",
                 "repositories": ["service-c"], "permissions": { "contents": "admin" },
-                "unless": { "repositories": ["service-c"], "permissions": { "contents": "admin" } } } ] }
+                "unless": { "repositories": ["service-c"], "permissions": { "contents": "admin" } },
+                "approvers": ["approver-2", "approver-1"] } ] }
             """);
 
         Assert.Empty(result.Problems);
@@ -75,6 +76,8 @@ public sealed class RuleFileLoaderTests
         Assert.Equal(RuleEffect.Approve, rules[2].Effect);
         Assert.Equal(PermissionLevel.Admin, rules[2].Permissions["contents"]);
         Assert.Equal(["service-c"], rules[2].Unless!.Repositories!);
+        Assert.Equal(["approver-1", "approver-2"], rules[2].Approvers);
+        Assert.Empty(first.Approvers);
     }
 
     [Fact]
@@ -319,5 +322,46 @@ public sealed class RuleFileLoaderTests
 
         AssertRefused(unparseable, "not valid JSON");
         Assert.DoesNotContain(Marker, Problems(unparseable), StringComparison.Ordinal);
+    }
+
+    // ---- S-80: who approves ----------------------------------------------------------------------
+
+    private static string ApproveRule(string approvers) => $$"""
+        { "rules": [ { "id": "client-a-admin", "client_id": "client-a", "effect": "approve",
+          "repositories": ["service-a"], "permissions": { "administration": "write" }{{approvers}} } ] }
+        """;
+
+    [Theory]
+    [InlineData("", "missing 'approvers'")]
+    [InlineData(""", "approvers": []""", "is empty")]
+    [InlineData(""", "approvers": ["approver-1", "approver-1"]""", "twice")]
+    [InlineData(""", "approvers": {"approver": 1}""", "not an array")]
+    [InlineData(""", "approvers": [""]""", "rules[0].approvers[0]")]
+    [InlineData(""", "approvers": [7]""", "rules[0].approvers[0]")]
+    public void S80_an_approve_rule_names_its_approvers_or_the_file_is_refused(string approvers, string mention)
+    {
+        AssertRefused(LoadText(ApproveRule(approvers)), mention);
+    }
+
+    [Fact]
+    public void S80_control_an_approve_rule_with_approvers_loads()
+    {
+        var result = LoadText(ApproveRule(""", "approvers": ["approver-1"]"""));
+
+        Assert.Empty(result.Problems);
+        Assert.Equal(["approver-1"], Assert.Single(result.Rules!.Rules).Approvers);
+    }
+
+    [Theory]
+    [InlineData("allow")]
+    [InlineData("deny")]
+    public void S80_approvers_on_a_rule_that_asks_nobody_is_refused(string effect)
+    {
+        var result = LoadText($$"""
+            { "rules": [ { "id": "client-a-x", "client_id": "client-a", "effect": "{{effect}}",
+              "repositories": ["service-a"], "permissions": { "contents": "read" }, "approvers": ["approver-1"] } ] }
+            """);
+
+        AssertRefused(result, "rules[0].approvers", "not approve");
     }
 }

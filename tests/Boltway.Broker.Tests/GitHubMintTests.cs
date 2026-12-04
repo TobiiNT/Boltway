@@ -26,7 +26,8 @@ public sealed class GitHubMintTests : IAsyncLifetime
           { "id": "client-a-not-c", "client_id": "client-a", "effect": "deny",
             "repositories": ["service-c"], "permissions": { "contents": "read" } },
           { "id": "client-a-admin-needs-a-person", "client_id": "client-a", "effect": "approve",
-            "repositories": ["service-a"], "permissions": { "administration": "read" } }
+            "repositories": ["service-a"], "permissions": { "administration": "read" },
+            "approvers": ["approver-1"] }
         ] }
         """;
 
@@ -38,7 +39,7 @@ public sealed class GitHubMintTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _gitHub = await FakeGitHub.StartAsync();
-        _broker = await BrokerHostFixture.StartAsync(Rules, gitHub: _gitHub);
+        _broker = await BrokerHostFixture.StartAsync(Rules, gitHub: _gitHub, approvals: true);
     }
 
     public async Task DisposeAsync()
@@ -194,20 +195,24 @@ public sealed class GitHubMintTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task N06_an_approve_rule_is_refused_as_approval_not_available_and_nothing_is_minted()
+    public async Task S80_an_approve_rule_holds_the_request_as_202_with_an_approval_id_and_nothing_is_minted()
     {
         using var response = await _broker.MintAsync("""{"repositories":["service-a"],"permissions":{"administration":"read"}}""");
 
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.False(response.Headers.Contains("Location"));
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
 
         var body = await Json(response);
-        Assert.Equal("approval_not_available", body["error"]!.GetValue<string>());
+        var id = body["approval_id"]!.GetValue<string>();
+        Assert.Equal(22, id.Length);
+        Assert.Equal("pending", body["status"]!.GetValue<string>());
+        Assert.Equal(BrokerHostFixture.Resource + "/approve/" + id, body["approval_url"]!.GetValue<string>());
         Assert.Equal("client-a-admin-needs-a-person", body["rule_id"]!.GetValue<string>());
-        Assert.Contains("approval is not built", body["error_description"]!.GetValue<string>(), StringComparison.Ordinal);
-        Assert.Null(body["approval_id"]);
+        Assert.NotNull(body["expires_at"]);
+        Assert.Null(body["token"]);
 
         Assert.Empty(_gitHub.Requests);
+        Assert.Empty(MintLines);
     }
 
     [Theory]
@@ -363,7 +368,8 @@ public sealed class GitHubMintTests : IAsyncLifetime
         await using var broker = await BrokerHostFixture.StartAsync(
             Rules,
             before: s => s.AddSingleton<ISecretSource>(new FixedSecretSource()),
-            gitHub: _gitHub);
+            gitHub: _gitHub,
+            approvals: true);
 
         using var response = await broker.MintAsync(AskOne);
 
@@ -384,7 +390,8 @@ public sealed class GitHubMintTests : IAsyncLifetime
         await using var broker = await BrokerHostFixture.StartAsync(
             Rules,
             before: s => s.AddSingleton<ISecretSource>(new FixedSecretSource((BrokerHostFixture.KeySecretId, NotAKey))),
-            gitHub: _gitHub);
+            gitHub: _gitHub,
+            approvals: true);
 
         using var response = await broker.MintAsync(AskOne);
 

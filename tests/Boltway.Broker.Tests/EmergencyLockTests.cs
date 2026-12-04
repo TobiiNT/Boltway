@@ -38,8 +38,12 @@ public sealed class EmergencyLockTests : IAsyncLifetime
 
     public async Task DisposeAsync() => await _gitHub.DisposeAsync();
 
+    /// <summary>
+    /// With approvals on, so the approval pages, the collection route and <c>approval_status</c>
+    /// (S-80, S-81) are mapped and listed, and the sweeps below reach them.
+    /// </summary>
     private Task<BrokerHostFixture> StartAsync(bool locked) =>
-        BrokerHostFixture.StartAsync(Rules, gitHub: _gitHub, settings: locked ? Locked : null);
+        BrokerHostFixture.StartAsync(Rules, gitHub: _gitHub, settings: locked ? Locked : null, approvals: true);
 
     private static async Task<JsonObject> Json(HttpResponseMessage response) =>
         JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsObject();
@@ -128,7 +132,7 @@ public sealed class EmergencyLockTests : IAsyncLifetime
         await using var broker = await StartAsync(locked: true);
 
         // Every route the host maps, read off the routing table rather than listed here, so a route
-        // added later (approvals, S-80) is in this test the day it is mapped and fails it unless the
+        // added later is in this test the day it is mapped and fails it unless the
         // lock covers it. /mcp is the next test's: its refusal is a tool error, not a status.
         var routes = broker.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .OfType<RouteEndpoint>()
@@ -143,6 +147,11 @@ public sealed class EmergencyLockTests : IAsyncLifetime
             .ToList();
 
         Assert.Contains(("POST", "/v1/github/token"), routes);
+        Assert.Contains(("POST", "/v1/approvals/x/token"), routes);
+        Assert.Contains(("GET", "/approve/x"), routes);
+        Assert.Contains(("POST", "/approve/x"), routes);
+        Assert.Contains(("GET", "/sign-in/callback"), routes);
+        Assert.Contains(("POST", "/passkeys/add"), routes);
 
         foreach (var (method, path) in routes)
         {
@@ -214,7 +223,7 @@ public sealed class EmergencyLockTests : IAsyncLifetime
 
         // The listing still answers, so a client learns why its calls fail rather than that the
         // server vanished. Every tool on it is refused, read off the listing so a tool added later
-        // (approval_status, S-80) is covered the day it is listed.
+        // is covered the day it is listed.
         using var response = await broker.McpAsync("tools/list", "{}", BrokerHostFixture.Token());
         var listing = BrokerHostFixture.ParseMcp(await response.Content.ReadAsStringAsync());
         var tools = listing.GetProperty("result").GetProperty("tools").EnumerateArray()
@@ -223,10 +232,16 @@ public sealed class EmergencyLockTests : IAsyncLifetime
 
         Assert.Contains("github_token", tools);
         Assert.Contains("list_rules", tools);
+        Assert.Contains("approval_status", tools);
 
         foreach (var tool in tools)
         {
-            var answer = await broker.CallToolAsync(tool, tool == "github_token" ? AskOne : "{}");
+            var answer = await broker.CallToolAsync(tool, tool switch
+            {
+                "github_token" => AskOne,
+                "approval_status" => """{"approval_id":"AAAAAAAAAAAAAAAAAAAAAA"}""",
+                _ => "{}",
+            });
 
             Assert.True(IsError(answer), $"{tool} answered with the lock on.");
             Assert.StartsWith("ToolError [broker_locked]: ", Text(answer), StringComparison.Ordinal);
