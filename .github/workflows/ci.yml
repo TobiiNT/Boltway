@@ -277,14 +277,19 @@ jobs:
   # signal the rest of CI structurally cannot produce, and "is the branch green" was never a
   # question `test` alone could answer for the thing that actually ships.
   #
-  # **Two images, one matrix.** The admin UI is a separate deployable because `N-17` makes it an
+  # **Three images, one matrix.** The admin UI is a separate deployable because `N-17` makes it an
   # OAuth client rather than a page on the authorization server - see hosts/Boltway.AdminBff.
   # It shipped without a Dockerfile and without a line here, so for its whole life it was a project
   # that built, passed its probes against `dotnet run`, and could not be deployed by anybody. That
   # is the same defect this repository has now found seven times, and the reason it survived here
   # is that nothing in CI asks "can this be deployed" except the job that builds an image.
   #
-  # A matrix rather than two copies of the job: the build, the push and the tagging are the parts
+  # The credential broker is the third, because the decision record makes it a deployable of its own
+  # (a resource server of this authorization server, never a part of it) - see
+  # hosts/Boltway.Broker.Host. Its row went in with its Dockerfile rather than after it, for the
+  # reason above.
+  #
+  # A matrix rather than three copies of the job: the build, the push and the tagging are the parts
   # worth keeping identical, and a second hand-written copy is where they stop being.
   image:
     runs-on: ubuntu-latest
@@ -307,6 +312,8 @@ jobs:
             dockerfile: hosts/Boltway.AuthorizationServer.Host/Dockerfile
           - name: boltway-adminbff
             dockerfile: hosts/Boltway.AdminBff/Dockerfile
+          - name: boltway-broker
+            dockerfile: hosts/Boltway.Broker.Host/Dockerfile
 
     permissions:
       contents: read
@@ -375,8 +382,8 @@ jobs:
           # The build number: commits behind this one on the first-parent chain. A function of
           # the commit rather than of CI state - the same commit rebuilt gets the same number,
           # renaming this file resets nothing, and anybody can recompute it from the repo.
-          # `github.run_number` is none of those things. Both matrix rows compute the same
-          # number from the same commit, which is the point: one commit, one number, two images.
+          # `github.run_number` is none of those things. Every matrix row computes the same
+          # number from the same commit, which is the point: one commit, one number, every image.
           BUILD_NUMBER="$(git rev-list --count --first-parent HEAD)"
 
           # 1 is what a shallow clone answers, silently; this repository is hundreds of commits
