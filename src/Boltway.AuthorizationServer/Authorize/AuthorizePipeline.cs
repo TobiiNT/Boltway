@@ -671,7 +671,13 @@ public sealed class AuthorizePipeline(
                     $"client_id={client.ClientId.Value}; resource={requested.Value}");
             }
 
-            resolved.Add(resource);
+            // Deduplicated again on what it resolved to, because two different values can name one
+            // registration - an alias and the resource itself (ResourceRegistration.Aliases) - and
+            // the grant set records each resource once.
+            if (!resolved.Exists(r => string.Equals(r.Canonical, resource.Canonical, StringComparison.Ordinal)))
+            {
+                resolved.Add(resource);
+            }
         }
 
         context.Resources = resolved;

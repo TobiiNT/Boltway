@@ -133,6 +133,13 @@ public static class CimdServiceCollectionExtensions
                 foreach (var registration in await registry.AllAsync(cancellationToken).ConfigureAwait(false))
                 {
                     reserved.Add(registration.Resource.Canonical);
+
+                    // An alias is the URL of the same resource server under a path - an MCP
+                    // endpoint, typically - so CIMD-03 §10.1 reaches it as much as the identifier.
+                    foreach (var alias in registration.Aliases ?? [])
+                    {
+                        reserved.Add(alias);
+                    }
                 }
             }
 

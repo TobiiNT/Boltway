@@ -212,6 +212,43 @@ public class CustomerSeamsCompileTests
     }
 
     [Fact]
+    public async Task A_deployment_can_give_a_resource_an_alias()
+    {
+        // X-23's alias, from outside: the registration's list is an init property a customer's
+        // registry sets, and the shipped registry takes its lists through an overload, so both
+        // compile with no InternalsVisibleTo grant - and the shipped one resolves what it was given.
+        if (!ScopeSet.TryParse("read", out var scopes, out var invalid))
+        {
+            throw new InvalidOperationException($"'{invalid}' is not a scope name.");
+        }
+
+        const string Origin = "https://mcp.customer.example";
+
+        var registry = ConfiguredResourceRegistry.Create(
+            new Dictionary<string, (string Name, ScopeSet Scopes)>(StringComparer.Ordinal)
+            {
+                [Origin] = ("Customer API", scopes),
+            },
+            requireResourceParameter: true,
+            oidcResource: null,
+            allowedRoles: null,
+            aliases: new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+            {
+                [Origin] = [Canonical],
+            });
+
+        var registration = (await registry.AllAsync(CancellationToken.None)).Single();
+        var customers = registration with { Aliases = [Canonical, Origin + "/v2"] };
+
+        Assert.True(RequestedResource.TryParse(Canonical, out var requested));
+        var resolved = await registry.ResolveAsync(requested, await NewClientAsync(), CancellationToken.None);
+
+        Assert.Equal(Origin, resolved?.Canonical);
+        Assert.Equal([Canonical], registration.Aliases!);
+        Assert.Equal([Canonical, Origin + "/v2"], customers.Aliases!);
+    }
+
+    [Fact]
     public void The_shipped_registry_refuses_the_same_identifier_twice()
     {
         Assert.Throws<ArgumentException>(() => new ConfiguredResourceRegistry(

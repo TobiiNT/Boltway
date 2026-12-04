@@ -34,6 +34,7 @@ public sealed class ConfiguredResourceRegistry : IResourceRegistry
 {
     private readonly IReadOnlyList<ResourceRegistration> _registrations;
     private readonly Dictionary<string, ResourceRegistration> _byCanonical;
+    private readonly Dictionary<string, ResourceRegistration> _byAlias;
     private readonly ResourceIdentifier? _oidcDefault;
 
     /// <summary>Build a registry from already-validated registrations.</summary>
@@ -76,6 +77,21 @@ public sealed class ConfiguredResourceRegistry : IResourceRegistry
                     nameof(registrations));
             }
         }
+
+        // Checked here as well as in Create, because this constructor is public and a registry
+        // built from registrations a deployment wrote itself must not resolve an alias Create would
+        // have refused. In Create's path this finds nothing: Create has already reported it.
+        var aliasProblems = AliasProblems(_registrations, out _byAlias);
+
+        if (aliasProblems.Count > 0)
+        {
+            throw new ArgumentException(
+                "One or more resource aliases are misconfigured:"
+                + Environment.NewLine
+                + string.Join(Environment.NewLine, aliasProblems.Select(e => "  - " + e)),
+                nameof(registrations));
+        }
+
         if (oidcResource is { Length: > 0 })
         {
             // Named rather than inferred, and it has to be one of the registered ones. A value that is
@@ -146,7 +162,33 @@ public sealed class ConfiguredResourceRegistry : IResourceRegistry
         IReadOnlyDictionary<string, (string Name, ScopeSet Scopes)> resources,
         bool requireResourceParameter,
         string? oidcResource,
-        IReadOnlyDictionary<string, IReadOnlyList<string>>? allowedRoles)
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? allowedRoles) =>
+        Create(resources, requireResourceParameter, oidcResource, allowedRoles, aliases: null);
+
+    /// <summary>
+    /// The same, with further identifiers a client may name for some of the resources.
+    /// </summary>
+    /// <param name="resources">As on the overloads above.</param>
+    /// <param name="requireResourceParameter">As on the overloads above.</param>
+    /// <param name="oidcResource">As on the overloads above.</param>
+    /// <param name="allowedRoles">As on the overload above.</param>
+    /// <param name="aliases">
+    /// Keyed by the same canonical identifiers as <paramref name="resources"/>; a resource absent from
+    /// it has none. See <see cref="ResourceRegistration.Aliases"/>. Each alias must be canonical, on
+    /// its resource's origin, with a path and no query, and must not be a registered resource or
+    /// another alias. A key that is not one of <paramref name="resources"/> is refused, and every
+    /// failure is named at once.
+    /// </param>
+    /// <remarks>
+    /// An overload rather than a fifth optional parameter, so the signature a compiled caller binds
+    /// to does not change.
+    /// </remarks>
+    public static ConfiguredResourceRegistry Create(
+        IReadOnlyDictionary<string, (string Name, ScopeSet Scopes)> resources,
+        bool requireResourceParameter,
+        string? oidcResource,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? allowedRoles,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? aliases)
     {
         ArgumentNullException.ThrowIfNull(resources);
 
@@ -190,8 +232,25 @@ public sealed class ConfiguredResourceRegistry : IResourceRegistry
                 registration = registration with { AllowedRoles = roles };
             }
 
+            if (aliases is not null && aliases.TryGetValue(canonical, out var named) && named.Count > 0)
+            {
+                registration = registration with { Aliases = named };
+            }
+
             registrations.Add(registration);
         }
+
+        foreach (var key in aliases?.Keys ?? [])
+        {
+            if (!resources.ContainsKey(key))
+            {
+                errors.Add($"aliases names '{key}', which is not a registered resource.");
+            }
+        }
+
+        // Over the registrations that validated, so an alias of a resource refused above is not
+        // reported a second time as though it were a separate mistake.
+        errors.AddRange(AliasProblems(registrations, out _));
 
         // A list keyed by a resource that is not registered would protect nothing, silently - most
         // likely a canonical identifier spelled differently in the two places.
@@ -241,8 +300,29 @@ public sealed class ConfiguredResourceRegistry : IResourceRegistry
         // customer's internal service topology for anyone who can reach /authorize. This registry
         // has no per-client permission model, so today only the first case can arise - the shape is
         // here so adding one later cannot introduce the oracle.
+        //
+        // An alias resolves to its registration's identifier, never to one of its own: the caller
+        // records what this returns on the grant and puts it in `aud`, so a token for an alias is a
+        // token for the registration, and a resource server validating the registration accepts it.
         return ValueTask.FromResult(
-            _byCanonical.TryGetValue(requested.Value, out var registration) ? registration.Resource : null);
+            _byCanonical.TryGetValue(requested.Value, out var registration)
+            || _byAlias.TryGetValue(requested.Value, out registration)
+                ? registration.Resource
+                : null);
+    }
+
+    /// <inheritdoc />
+    public ValueTask<ResourceIdentifier?> ResolveAliasAsync(
+        RequestedResource requested, ClientRecord client, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+
+        // Aliases only, not the registrations ResolveAsync answers. The token endpoint asks this
+        // only for a value outside the grant and then puts what comes back through ResolveAsync, so
+        // a registration's own identifier is already ResolveAsync's to answer; returning it here
+        // too would make this a second ResolveAsync rather than the alias lookup it is.
+        return ValueTask.FromResult(
+            _byAlias.TryGetValue(requested.Value, out var registration) ? registration.Resource : null);
     }
 
     /// <inheritdoc />
@@ -267,6 +347,174 @@ public sealed class ConfiguredResourceRegistry : IResourceRegistry
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// An alias appears under its registration (<see cref="ResourceRegistration.Aliases"/>) and
+    /// never as an entry of its own, so the service-account audience, the role gate and A-02's
+    /// count read exactly what they read without one.
+    /// </remarks>
     public ValueTask<IReadOnlyList<ResourceRegistration>> AllAsync(CancellationToken cancellationToken) =>
         ValueTask.FromResult(_registrations);
+
+    private const string HttpsPrefix = "https://";
+
+    /// <summary>
+    /// Every reason an alias in <paramref name="registrations"/> cannot be served, and the aliases
+    /// that can.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Canonical, through the same check a registration passes.</b> An alias is compared
+    /// ordinally with the <c>resource</c> a client sends, and a client sends RFC 8707 canonical
+    /// form, so an alias that is not in that form could never match and would fail in silence.
+    /// </para>
+    /// <para>
+    /// <b>Same origin, and a path below the registration's.</b> An alias exists for a resource
+    /// server that serves one resource and is named by a path below it as well. An alias on another host
+    /// would let a grant for one server be refreshed under a name that belongs to another, which is
+    /// the cross-resource confusion RFC 8707 exists to stop; one with no path is the origin itself.
+    /// "Below" is a byte prefix, so a <c>.</c> or <c>..</c> segment, which a resolver would read as
+    /// another path, is refused too.
+    /// </para>
+    /// <para>
+    /// <b>No query</b>, because RFC 9728 §1.2 says a resource identifier should not have one and
+    /// the resource server that publishes this URL in its metadata routes the document by path. <b>Not a
+    /// registration and not twice</b>, because one string naming two resources would make the
+    /// audience depend on which lookup ran first.
+    /// </para>
+    /// </remarks>
+    private static List<string> AliasProblems(
+        IReadOnlyList<ResourceRegistration> registrations,
+        out Dictionary<string, ResourceRegistration> byAlias)
+    {
+        List<string> problems = [];
+        byAlias = new Dictionary<string, ResourceRegistration>(StringComparer.Ordinal);
+
+        var registered = registrations
+            .Select(r => r.Resource.Canonical)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var registration in registrations)
+        {
+            if (registration.Aliases is not { Count: > 0 } aliases)
+            {
+                continue;
+            }
+
+            var owner = registration.Resource.Canonical;
+
+            foreach (var alias in aliases)
+            {
+                var problem = AliasProblem(owner, alias, registered);
+
+                if (problem is null && !seen.Add(alias))
+                {
+                    problem = $"'{owner}' lists '{alias}' as an alias, and that alias is listed more than "
+                        + "once. One string naming one resource is the whole point of an alias.";
+                }
+
+                if (problem is not null)
+                {
+                    problems.Add(problem);
+                    continue;
+                }
+
+                byAlias[alias] = registration;
+            }
+        }
+
+        return problems;
+    }
+
+    private static string? AliasProblem(string owner, string? alias, HashSet<string> registered)
+    {
+        var prefix = $"'{owner}' lists '{alias}' as an alias, ";
+
+        // TryRegister is the registration check, used here for its verdict only: the identifier it
+        // would mint is discarded, and an alias resolves to its owner's.
+        if (!ResourceIdentifier.TryRegister(alias, out _, out var error))
+        {
+            return prefix + "which is refused: " + error;
+        }
+
+        if (alias!.Contains('?', StringComparison.Ordinal))
+        {
+            return prefix + "which has a query component. A resource identifier should not have one "
+                + "(RFC 9728 §1.2), and the metadata naming it is routed by path.";
+        }
+
+        if (registered.Contains(alias))
+        {
+            return prefix + "which is itself a registered resource. One string would name two "
+                + "registrations, and which one a request reached would depend on lookup order.";
+        }
+
+        var origin = OriginOf(owner);
+
+        if (!string.Equals(OriginOf(alias), origin, StringComparison.Ordinal))
+        {
+            return prefix + $"which is not on its origin, '{origin}'. An alias names the same resource "
+                + "server under a path; one on another origin would let a grant for one server be used "
+                + "under a name that belongs to another.";
+        }
+
+        if (string.Equals(alias, origin, StringComparison.Ordinal))
+        {
+            return prefix + "which has no path. An alias is a path on the resource's origin; the origin "
+                + "itself is a resource to register, not an alias.";
+        }
+
+        // No `.` or `..` segment, encoded or not (RFC 3986 section 2.3 makes %2E a dot). The path
+        // check below compares bytes, and https://host/tenant-a/../tenant-b/mcp starts with
+        // tenant-a's path; a proxy, a framework or a client that resolves dot segments (RFC 3986
+        // section 5.2.4) reads it as tenant-b's. TryRegister leaves them alone, because a
+        // registration names itself and has no prefix rule to escape.
+        if (HasDotSegment(alias[origin.Length..]))
+        {
+            return prefix + "which has a dot segment ('.' or '..'). Resolved, it names a path other "
+                + "than the one it is written under, so it is refused rather than compared as written.";
+        }
+
+        // Below the owner's own path when it has one. The origin alone would let a resource at
+        // https://host/tenant-a take https://host/tenant-b/mcp, a URL that names somebody else's
+        // part of the host; a token for tenant-a would then be what a client asking for tenant-b
+        // received.
+        if (!string.Equals(owner, origin, StringComparison.Ordinal)
+            && !alias.StartsWith(owner + "/", StringComparison.Ordinal))
+        {
+            return prefix + $"which is not under its path. An alias of a resource with a path is a path "
+                + $"below it, '{owner}/...', so it cannot name another part of the same host.";
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether a path has a segment that is <c>.</c> or <c>..</c>, percent-encoded or not.</summary>
+    private static bool HasDotSegment(string path)
+    {
+        foreach (var segment in path.Split('/'))
+        {
+            var decoded = segment.Replace("%2E", ".", StringComparison.OrdinalIgnoreCase);
+
+            if (decoded is "." or "..")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The scheme and authority of a canonical <c>https</c> identifier.</summary>
+    /// <remarks>
+    /// Cut from the string rather than read off a <see cref="Uri"/>, whose accessors lowercase,
+    /// drop a default port and decode - the canonical string is already in the form a client sends,
+    /// and two origins are the same here only when those bytes are.
+    /// </remarks>
+    private static string OriginOf(string canonical)
+    {
+        var pathStart = canonical.IndexOf('/', HttpsPrefix.Length);
+        return pathStart < 0 ? canonical : canonical[..pathStart];
+    }
 }

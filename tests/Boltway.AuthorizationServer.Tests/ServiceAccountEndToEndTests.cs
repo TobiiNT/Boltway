@@ -12,6 +12,7 @@ using Boltway.AuthorizationServer.Administration;
 using Boltway.AuthorizationServer.Clients;
 using Boltway.AuthorizationServer.Configuration;
 using Boltway.AuthorizationServer.DependencyInjection;
+using Boltway.AuthorizationServer.Resources;
 using Boltway.AuthorizationServer.Endpoints;
 using Boltway.Identity.Passwords;
 using Boltway.Identity.Subjects;
@@ -70,7 +71,7 @@ public sealed class ServiceAccountEndToEndTests
     /// is the ambiguous case; a test about scopes choosing a resource supplies a pair that differ.
     /// </param>
     private static Task<FlowFixture> StartAsync(
-        TestResourceRegistry? registry = null,
+        IResourceRegistry? registry = null,
         IScopeEntitlementPolicy? policy = null,
         string ownerRole = "founder",
         bool subjectClaims = false)
@@ -625,6 +626,94 @@ public sealed class ServiceAccountEndToEndTests
 
         var body = await token.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("invalid_grant", body.GetProperty("error").GetString());
+    }
+
+    /// <summary>
+    /// A registry whose docs resource sits at an origin and is also named, by alias, by the MCP URL
+    /// under it, gated to <paramref name="role"/>. ResourceRegistration.Aliases, X-23.
+    /// </summary>
+    private static ConfiguredResourceRegistry AliasedRegistry(string role, bool alias = true)
+    {
+        _ = ScopeSet.TryParse("docs:read docs:write", out var docs, out _);
+        _ = ScopeSet.TryParse("users:read users:write", out var users, out _);
+
+        return ConfiguredResourceRegistry.Create(
+            new Dictionary<string, (string Name, ScopeSet Scopes)>(StringComparer.Ordinal)
+            {
+                [AliasOrigin] = ("Docs", docs),
+                [Build.OtherResource] = ("Users", users),
+            },
+            requireResourceParameter: true,
+            oidcResource: null,
+            allowedRoles: new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+            {
+                [AliasOrigin] = [role],
+            },
+            aliases: alias
+                ? new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) { [AliasOrigin] = [Build.Resource] }
+                : null);
+    }
+
+    private const string AliasOrigin = "https://mcp.example.com";
+
+    /// <summary>
+    /// A service account naming an alias at <c>/token</c> is issued a token for the registration,
+    /// through the role gate.
+    /// </summary>
+    [Fact]
+    public async Task A_service_account_naming_an_alias_gets_a_token_for_its_registration()
+    {
+        await using var server = await StartAsync(registry: AliasedRegistry("founder"));
+
+        await CreateAccountAsync(server);
+
+        var (clientId, secret) = await CreateServiceAccountAsync(server, "docs:read");
+
+        using var token = await TokenAsync(server, clientId, secret, ("resource", Build.Resource));
+
+        await ShouldBeAsync(token, HttpStatusCode.OK);
+
+        var body = await token.Content.ReadFromJsonAsync<JsonElement>();
+        var audience = new Microsoft.IdentityModel.JsonWebTokens.JsonWebToken(
+            body.GetProperty("access_token").GetString()!).Audiences;
+
+        Assert.Equal(AliasOrigin, Assert.Single(audience));
+    }
+
+    /// <summary>The control for the role gate: the alias reaches the registration's role list.</summary>
+    [Fact]
+    public async Task A_service_account_naming_an_alias_is_held_to_its_registrations_roles()
+    {
+        await using var server = await StartAsync(registry: AliasedRegistry("staff"));
+
+        await CreateAccountAsync(server);
+
+        var (clientId, secret) = await CreateServiceAccountAsync(server, "docs:read");
+
+        using var token = await TokenAsync(server, clientId, secret, ("resource", Build.Resource));
+
+        await ShouldBeAsync(token, HttpStatusCode.BadRequest);
+
+        var body = await token.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("invalid_grant", body.GetProperty("error").GetString());
+    }
+
+    /// <summary>The control for the alias: without it the same request is <c>invalid_target</c>.</summary>
+    [Fact]
+    public async Task A_service_account_naming_the_same_url_with_no_alias_is_refused()
+    {
+        await using var server = await StartAsync(registry: AliasedRegistry("founder", alias: false));
+
+        await CreateAccountAsync(server);
+
+        var (clientId, secret) = await CreateServiceAccountAsync(server, "docs:read");
+
+        using var token = await TokenAsync(server, clientId, secret, ("resource", Build.Resource));
+
+        await ShouldBeAsync(token, HttpStatusCode.BadRequest);
+
+        var body = await token.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("invalid_target", body.GetProperty("error").GetString());
     }
 
     /// <summary>The control: an owner holding the resource's role is issued the token.</summary>
