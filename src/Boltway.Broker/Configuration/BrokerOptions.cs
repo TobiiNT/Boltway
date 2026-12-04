@@ -1,3 +1,5 @@
+using Boltway.Broker.GitHub;
+
 namespace Boltway.Broker.Configuration;
 
 /// <summary>What a broker needs to start: whose tokens it accepts, what it is called, and its rules.</summary>
@@ -24,6 +26,13 @@ public sealed class BrokerOptions
     /// <c>AddBoltwayBroker</c>. See <c>RuleFileLoader</c> for its shape.
     /// </summary>
     public string? RuleFile { get; set; }
+
+    /// <summary>
+    /// The GitHub App the broker mints installation tokens as. Required: it is the one upstream this
+    /// version mints for, and a broker that started without it would answer every allowed request
+    /// with a failure. Its problems are reported as <c>GitHub.&lt;member&gt;</c>.
+    /// </summary>
+    public GitHubAppOptions GitHub { get; } = new();
 }
 
 /// <summary>One thing wrong with a broker's configuration.</summary>

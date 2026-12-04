@@ -1,3 +1,4 @@
+using Boltway.Broker.GitHub;
 using Boltway.Broker.Rules;
 using Boltway.Broker.Secrets;
 using Boltway.OAuth.Primitives.Ids;
@@ -32,12 +33,14 @@ internal static class BrokerConfigurationCheck
     /// <param name="readRuleFile">Whether the rule file is the rule source.</param>
     /// <param name="secretSourceRegistered">Whether an <see cref="ISecretSource"/> was registered before the call.</param>
     /// <param name="rules">The loaded rules, when <paramref name="readRuleFile"/> and nothing is wrong.</param>
+    /// <param name="gitHub">The checked GitHub App settings, when they have no problem.</param>
     /// <returns>Every problem. Empty when the configuration is usable.</returns>
     internal static List<BrokerConfigurationProblem> Run(
         BrokerOptions options,
         bool readRuleFile,
         bool secretSourceRegistered,
-        out RuleSet? rules)
+        out RuleSet? rules,
+        out GitHubAppSettings? gitHub)
     {
         rules = null;
         var problems = new List<BrokerConfigurationProblem>();
@@ -70,6 +73,9 @@ internal static class BrokerConfigurationCheck
                 nameof(BrokerOptions.Resource),
                 "has a query component, which the protected-resource metadata cannot be routed by."));
         }
+
+        problems.AddRange(options.GitHub.Check(out gitHub)
+            .Select(p => new BrokerConfigurationProblem(nameof(BrokerOptions.GitHub) + "." + p.Member, p.Problem)));
 
         if (!readRuleFile)
         {

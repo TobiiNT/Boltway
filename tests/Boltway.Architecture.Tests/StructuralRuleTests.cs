@@ -1154,6 +1154,10 @@ public sealed class StructuralRuleTests
     private static readonly HashSet<string> TestAssembliesAllowedToSeeInternals = new(StringComparer.Ordinal)
     {
         "Boltway.AuthorizationServer.Tests",
+
+        // From Boltway.OAuth.Net only, for SslOptionsForTests: the broker's mint tests reach a fake
+        // GitHub over real TLS through the shipped transport. Its .csproj comment has the argument.
+        "Boltway.Broker.Tests",
         "Boltway.OAuth.Net.Tests",
         "Boltway.OAuth.Primitives.Tests",
         "Boltway.OAuth.Tokens.Tests",

@@ -1,8 +1,9 @@
 # Credential broker
 
 **Date:** 2026-12-04 · **Status:** decision record, **partly built**: the host, token validation,
-the rule file and the matcher (sections 4.2 and 4.3), and the secret source seam with a file source
-the host registers (section 4.4); minting and approvals are not · **Scope:** a third deployable
+the rule file and the matcher (sections 4.2 and 4.3), the secret source seam with a file source
+the host registers (section 4.4), and minting a GitHub installation token (section 1); approvals
+and the emergency lock are not · **Scope:** a third deployable
 beside the authorization server and the admin BFF. Requirements: `spec/REQUIREMENTS.md` §13, `S-71`
 to `S-83`.
 
@@ -38,7 +39,15 @@ an installation token restricted to the same repositories and permissions. GitHu
 token as living one hour (documentation, not measured here).
 
 A request a rule marks for approval answers `202 {"approval_id": ...}` instead, and nothing is
-minted until a person signs that exact request (section 4.5).
+minted until a person signs that exact request (section 4.5). Until approvals are built it answers
+`403 approval_not_available` with the rule's id, and nothing is minted: a `202` would promise an
+approval nothing could give (N-06).
+
+What the broker sends GitHub, what it expects back, the JWT's `iss` and the ten-minute ceiling on
+its lifetime are from GitHub's documentation as read on 2026-12-04, not measured against GitHub. So
+the broker checks the answer rather than trusting it: a token GitHub describes as covering anything
+that was not asked for, or whose coverage it cannot read, is refused with `502` and not handed out.
+Such a token is not revoked; it lives at GitHub until it expires.
 
 ## 2. Why it lives in this repository
 

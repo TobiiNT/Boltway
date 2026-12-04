@@ -58,6 +58,15 @@
       property is internal and not settable from configuration, so no deployment can reach it.
     -->
     <InternalsVisibleTo Include="Boltway.AuthorizationServer.Tests" />
+
+    <!--
+      The same seam for the same reason: the credential broker's suite stands up a fake GitHub on
+      loopback over real TLS and mints through the real UpstreamEndpointClient, so the body, the
+      headers and the signed JWT it asserts on are the bytes the transport put on the wire rather
+      than what a test double was handed. A double could not show the JWT at all: the bearer is an
+      UpstreamClientSecret, readable only here. Nothing else of this assembly is used by that suite.
+    -->
+    <InternalsVisibleTo Include="Boltway.Broker.Tests" />
   </ItemGroup>
 
 </Project>
