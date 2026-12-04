@@ -411,7 +411,9 @@ RESOURCES='{"https://api.example.com":{"name":"API","scopes":"read write","allow
   `CLIENTS` entry to carry a list.
 - **An account must hold any one listed role**, compared exactly, on every list that applies: the
   client's, and each resource's the request or the grant covers. Somebody who needs two applications
-  with different lists holds a role from each (`set-roles`).
+  with different lists holds a role from each (`set-roles`). A service account's grant covers the
+  resources that define at least one of its scopes, so a resource none of its scopes are for neither
+  issues to it nor gates it; only scopes no resource defines at all reach every resource.
 - **Refused with `access_denied`** at `/authorize`, after sign-in and before the consent page, and at
   the consent POST; a grant the account already holds ends at its next refresh with `invalid_grant`,
   so removing a role takes effect within one `ACCESS_TOKEN_LIFETIME`. The client is told only that

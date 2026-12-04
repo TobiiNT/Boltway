@@ -16,6 +16,16 @@ Three conventions, because a changelog nobody can rely on is worse than none:
   method announces itself at the consumer's next build; a renamed class in the rendered markup and
   a changed default in the container never do, so they carry the same marker.
 
+## [0.8.0]
+
+0.8.0 rather than 0.7.2: a service account that obtained a token for a resource none of its scopes
+define is refused now, and a deployment could have depended on that, which `VERSIONING.md` puts on
+the minor number. No public signature changed.
+
+### Fixed
+
+- **Breaking, for a service account that was issued a token for a resource none of its scopes define: a `client_credentials` token reaches only the resources its client's scopes are for.** When no single registered resource defines every scope pinned on the client, `ClientCredentialsGrant` used to treat the whole registry as in reach, so a service account whose scopes span two resources could name a third - one defining none of its scopes, such as a remote shell or an administrative API - and be issued a token audienced at it. Whether that resource then refuses a token carrying none of its scopes is outside this server. The set is now the resources that define at least one of the client's scopes: naming any other is `invalid_target`, and the grant row records the narrower set. The role gate (X-43) reads the same set, so an owner no longer has to hold a role on resources its service account has no scope for; a deployment that added roles to an unrelated resource's `allowedRoles` for that reason can take them out. Unchanged: one resource defining every scope is still the audience without a `resource` parameter, and scopes no resource defines at all (`openid` alone) still reach every resource, because narrowing to nothing there would refuse a request that works today. A grant row written before the upgrade keeps the wider set it was stored with; nothing reads it back for issuance, but the owner's sessions page lists it until the row is revoked.
+
 ## [0.7.1] - 2026-12-04
 
 ### Changed
