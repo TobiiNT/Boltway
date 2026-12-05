@@ -103,6 +103,33 @@ public sealed class PasskeyEnrolmentTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task S81_an_invitation_that_expires_while_its_passkey_is_being_made_enrols_nothing()
+    {
+        var time = new ManualTime();
+        await using var broker = await BrokerHostFixture.StartAsync(
+            ApprovalTests.Rules, before: services => services.AddSingleton<TimeProvider>(time), approvals: true);
+
+        var code = await InviteAsync("approver-1", broker);
+
+        // Started a minute before the link expires, which is allowed...
+        time.Advance(PasskeyCommands.InvitationLifetime - TimeSpan.FromMinutes(1));
+        var browser = await broker.SignInAsync("approver-1", "/passkeys/add?invitation=" + code);
+        var options = await browser.PostAsync("/passkeys/add/options", JsonSerializer.Serialize(new { invitation = code }));
+        Assert.True(options.Status == HttpStatusCode.OK, options.Body.GetRawText());
+
+        // ...and finished after it, inside the ceremony's own three minutes. The link is what expired.
+        time.Advance(TimeSpan.FromSeconds(90));
+
+        using var authenticator = SoftwareAuthenticator.Es256();
+        var (status, body) = await browser.PostAsync(
+            "/passkeys/add", authenticator.Register(options.Body.GetProperty("options").GetProperty("challenge").GetString()!));
+
+        Assert.Equal(HttpStatusCode.Forbidden, status);
+        Assert.Equal("invitation_expired", body.GetProperty("error").GetString());
+        Assert.Empty(await broker.Services.GetRequiredService<IPasskeyStore>().AllAsync(CancellationToken.None));
+    }
+
+    [Fact]
     public async Task S81_a_later_passkey_is_added_with_one_the_person_already_has()
     {
         using var first = SoftwareAuthenticator.Es256();

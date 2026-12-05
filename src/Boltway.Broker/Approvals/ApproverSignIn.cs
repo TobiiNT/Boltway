@@ -241,11 +241,11 @@ internal sealed partial class ApproverSignIn
             return Refuse("sign_in_exchange_failed", "The authorization server did not complete the sign-in. The broker's log names the cause.");
         }
 
-        var subject = await SubjectAsync(ok.Body, pending.Nonce).ConfigureAwait(false);
+        var (subject, tokenRefusal) = await SubjectAsync(ok.Body, pending.Nonce).ConfigureAwait(false);
 
         if (subject is null)
         {
-            return Refuse("sign_in_token_invalid", "The authorization server's answer did not prove who signed in.");
+            return Refuse(tokenRefusal!.Value.Code, tokenRefusal.Value.Description);
         }
 
         var now = _time.GetUtcNow();
@@ -264,8 +264,19 @@ internal sealed partial class ApproverSignIn
         }
     }
 
-    /// <summary>The ID token's <c>sub</c>, when it is genuine, for this client, and carries this sign-in's nonce.</summary>
-    private async Task<string?> SubjectAsync(byte[] body, string nonce)
+    /// <summary>
+    /// The ID token's <c>sub</c>, when it is genuine, for this client, and carries this sign-in's nonce;
+    /// otherwise the check it failed, as a code of its own (S-83).
+    /// </summary>
+    /// <remarks>
+    /// One code per check, rather than one for "the token is bad", because each names a different
+    /// thing for an operator to look at: a nonce that differs is a replayed or crossed sign-in, an
+    /// audience or issuer that differs is a misconfigured client or server, a signature that fails is
+    /// a key the broker does not hold, an expired token is a clock, and a wrong <c>typ</c> is a token
+    /// of another kind offered as an ID token. <c>ApprovalTests</c> scripts an ID token wrong in each
+    /// of those ways and checks each is refused under its own code.
+    /// </remarks>
+    private async Task<(string? Subject, (string Code, string Description)? Refusal)> SubjectAsync(byte[] body, string nonce)
     {
         string? idToken;
 
@@ -285,7 +296,7 @@ internal sealed partial class ApproverSignIn
         if (idToken is null)
         {
             Log.SignIn(_logger, "token_invalid", "-", "no id_token in the token response");
-            return null;
+            return (null, Invalid);
         }
 
         var keys = _resourceOptions.SigningKeySource is { } source ? source() : (IReadOnlyList<SecurityKey>)[.. _resourceOptions.SigningKeys];
@@ -299,7 +310,7 @@ internal sealed partial class ApproverSignIn
             // The exception's type: its message can name claims, and the token is never logged.
             var cause = result.Exception?.GetType().Name ?? "invalid";
             Log.SignIn(_logger, "token_invalid", "-", cause);
-            return null;
+            return (null, Refusal(result.Exception));
         }
 
         var claims = result.ClaimsIdentity;
@@ -307,11 +318,30 @@ internal sealed partial class ApproverSignIn
         if (!string.Equals(claims.FindFirst("nonce")?.Value, nonce, StringComparison.Ordinal))
         {
             Log.SignIn(_logger, "token_invalid", "-", "nonce mismatch");
-            return null;
+            return (null, ("sign_in_nonce_mismatch", "The ID token was not issued for this sign-in: its nonce is another one's."));
         }
 
-        return claims.FindFirst("sub")?.Value is { Length: > 0 } subject ? subject : null;
+        return claims.FindFirst("sub")?.Value is { Length: > 0 } subject ? (subject, null) : (null, Invalid);
     }
+
+    private static readonly (string Code, string Description) Invalid =
+        ("sign_in_token_invalid", "The authorization server's answer did not prove who signed in.");
+
+    /// <summary>The check an ID token failed, from the validator's exception type. Most specific first.</summary>
+    private static (string Code, string Description) Refusal(Exception? failure) => failure switch
+    {
+        SecurityTokenInvalidTypeException =>
+            ("sign_in_token_type_invalid", "The authorization server answered a token of another kind where an ID token belongs."),
+        SecurityTokenInvalidAudienceException =>
+            ("sign_in_audience_mismatch", "The ID token was issued for another client than this broker's sign-in."),
+        SecurityTokenInvalidIssuerException =>
+            ("sign_in_issuer_mismatch", "The ID token was issued by another authorization server than the one this broker trusts."),
+        SecurityTokenInvalidSignatureException =>
+            ("sign_in_signature_invalid", "The ID token's signature does not verify with the authorization server's keys."),
+        SecurityTokenExpiredException =>
+            ("sign_in_token_expired", "The ID token had expired when it reached the broker. Open the approval page again."),
+        _ => Invalid,
+    };
 
     private void Sweep(DateTimeOffset now)
     {

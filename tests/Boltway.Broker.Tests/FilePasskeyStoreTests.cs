@@ -55,8 +55,32 @@ public sealed class FilePasskeyStoreTests : IDisposable
 
         Assert.DoesNotContain(code, await File.ReadAllTextAsync(Path), StringComparison.Ordinal);
         Assert.Equal("approver-1", (await store.FindInvitationAsync(EnrolmentInvitation.HashOf(code), CancellationToken.None))!.Subject);
-        Assert.True(await store.TakeInvitationAsync(EnrolmentInvitation.HashOf(code), CancellationToken.None));
-        Assert.False(await store.TakeInvitationAsync(EnrolmentInvitation.HashOf(code), CancellationToken.None));
+        Assert.Equal(invitation, await store.TakeInvitationAsync(EnrolmentInvitation.HashOf(code), CancellationToken.None));
+        Assert.Null(await store.TakeInvitationAsync(EnrolmentInvitation.HashOf(code), CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("file")]
+    [InlineData("memory")]
+    public async Task S81_an_invitation_is_pruned_as_expired_by_the_stores_clock_not_the_machines(string kind)
+    {
+        // A clock a day ahead of the machine's: by it, the first invitation expired long ago.
+        var time = new ManualTime();
+        time.Advance(TimeSpan.FromDays(1));
+
+        using var file = new FilePasskeyStore(Path, time);
+        IPasskeyStore store = kind == "file" ? file : new InMemoryPasskeyStore(time);
+
+        var (expired, expiredCode) = EnrolmentInvitation.Create("approver-1", DateTimeOffset.UtcNow.AddMinutes(15));
+        var (current, currentCode) = EnrolmentInvitation.Create("approver-2", time.GetUtcNow().AddMinutes(15));
+
+        await store.AddInvitationAsync(expired, CancellationToken.None);
+        await store.AddInvitationAsync(current, CancellationToken.None);
+
+        Assert.Null(await store.FindInvitationAsync(EnrolmentInvitation.HashOf(expiredCode), CancellationToken.None));
+
+        // Control: the one unexpired by that clock stays.
+        Assert.NotNull(await store.FindInvitationAsync(EnrolmentInvitation.HashOf(currentCode), CancellationToken.None));
     }
 
     [UnixOnlyFact]

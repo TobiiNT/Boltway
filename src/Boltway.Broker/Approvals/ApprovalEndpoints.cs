@@ -517,7 +517,8 @@ internal static class ApprovalEndpoints
 /// <remarks>
 /// A marker rather than <see cref="ApprovalText"/> itself, which is static and so cannot be a type
 /// argument. Register <c>IStringLocalizer&lt;ApprovalTextResources&gt;</c> before <c>AddBoltwayBroker</c>;
-/// its keys are the constants on <see cref="ApprovalText"/>.
+/// its keys are the constants on <see cref="ApprovalText"/>, and <c>MapBoltwayBroker</c> refuses a
+/// translation whose placeholders differ from the English.
 /// </remarks>
 public sealed class ApprovalTextResources
 {

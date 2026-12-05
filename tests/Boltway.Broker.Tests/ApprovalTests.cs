@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Boltway.Broker.Approvals;
+using Boltway.Broker.Secrets;
 using Boltway.Broker.WebAuthn;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -138,6 +139,88 @@ public sealed class ApprovalTests : IAsyncLifetime
         Assert.Equal("pending", body.GetProperty("status").GetString());
         Assert.Equal(id, body.GetProperty("approval_id").GetString());
         Assert.Empty(_gitHub.Requests);
+    }
+
+    // ---- A pickup that does not finish ------------------------------------------------------------
+
+    [Fact]
+    public async Task S80_a_pickup_the_client_abandons_mid_mint_leaves_the_request_approved_and_a_retry_mints_it()
+    {
+        var secrets = new StallingSecretSource(StallingSecretSource.First.WaitsForCancellation);
+        var store = new WatchedApprovalStore();
+        await using var broker = await StartWithAsync(secrets, store);
+
+        using var passkey = await EnrolAsync("approver-1", SoftwareAuthenticator.Es256(), broker);
+        var id = await ApproveAsync(broker, "approver-1", passkey);
+
+        // The client hangs up while the broker reads its App key for the mint.
+        using (var hangUp = new CancellationTokenSource())
+        {
+            var pickup = CollectAsync(id, broker: broker, cancellationToken: hangUp.Token);
+            await secrets.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await hangUp.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pickup);
+        }
+
+        // The collection ends, back to approved, on the broker's side of the hang-up.
+        Assert.Equal(ApprovalState.Approved, await store.Released.Task.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.Empty(_gitHub.Requests);
+
+        using var retry = await CollectAsync(id, broker: broker);
+        Assert.True(retry.StatusCode == HttpStatusCode.OK, await retry.Content.ReadAsStringAsync());
+        Assert.Single(_gitHub.Requests);
+    }
+
+    [Fact]
+    public async Task S80_a_secret_source_that_throws_through_the_mint_leaves_the_request_approved_and_a_retry_mints_it()
+    {
+        // A cancellation the client did not ask for: a secret source's own timeout, as an HTTP client
+        // raises it. The signer passes cancellations through rather than calling them unavailable.
+        var secrets = new StallingSecretSource(StallingSecretSource.First.ThrowsItsOwnTimeout);
+        var store = new WatchedApprovalStore();
+        await using var broker = await StartWithAsync(secrets, store);
+
+        using var passkey = await EnrolAsync("approver-1", SoftwareAuthenticator.Es256(), broker);
+        var id = await ApproveAsync(broker, "approver-1", passkey);
+
+        var failed = await Record.ExceptionAsync(async () =>
+        {
+            using var first = await CollectAsync(id, broker: broker);
+            Assert.NotEqual(HttpStatusCode.OK, first.StatusCode);
+        });
+
+        Assert.True(failed is null or OperationCanceledException, failed?.ToString());
+        Assert.Equal(ApprovalState.Approved, await store.Released.Task.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.Empty(_gitHub.Requests);
+
+        using var retry = await CollectAsync(id, broker: broker);
+        Assert.True(retry.StatusCode == HttpStatusCode.OK, await retry.Content.ReadAsStringAsync());
+        Assert.Single(_gitHub.Requests);
+
+        using var again = await CollectAsync(id, broker: broker);
+        Assert.Equal("already_collected", await ErrorAsync(again));
+    }
+
+    // ---- The challenge the verifier checks -------------------------------------------------------
+
+    [Fact]
+    public async Task S80_an_assertion_over_a_challenge_the_broker_did_not_issue_approves_nothing()
+    {
+        using var passkey = await EnrolAsync("approver-1", SoftwareAuthenticator.Es256());
+        var id = await HoldAsync(AskAdmin);
+        var browser = await _broker.SignInAsync("approver-1", "/approve/" + id);
+
+        // This request's hash, behind random bytes the broker never issued: the shape of a real
+        // challenge for this request, and not the one outstanding.
+        Assert.True(WebAuthnEncoding.TryDecode(await ChallengeAsync(browser, id), out var issued));
+        var forged = (byte[])issued.Clone();
+        System.Security.Cryptography.RandomNumberGenerator.Fill(forged.AsSpan(0, 16));
+
+        var (status, body) = await browser.PostAsync("/approve/" + id, passkey.Assert(WebAuthnEncoding.Encode(forged)));
+
+        Assert.Equal(HttpStatusCode.Forbidden, status);
+        Assert.Contains(body.GetProperty("error").GetString(), (string[])["challenge_missing", "challenge_mismatch"]);
+        await AssertStillPendingAsync(id);
     }
 
     // ---- Refusals: no signature ------------------------------------------------------------------
@@ -521,6 +604,84 @@ public sealed class ApprovalTests : IAsyncLifetime
         Assert.Empty(_broker.TokenRequests);
     }
 
+    [Theory]
+    [InlineData(nameof(IdTokenFault.Nonce), "sign_in_nonce_mismatch")]
+    [InlineData(nameof(IdTokenFault.Audience), "sign_in_audience_mismatch")]
+    [InlineData(nameof(IdTokenFault.Issuer), "sign_in_issuer_mismatch")]
+    [InlineData(nameof(IdTokenFault.Signature), "sign_in_signature_invalid")]
+    [InlineData(nameof(IdTokenFault.Expired), "sign_in_token_expired")]
+    [InlineData(nameof(IdTokenFault.Type), "sign_in_token_type_invalid")]
+    public async Task S80_an_ID_token_that_fails_one_check_signs_nobody_in_and_names_that_check(string fault, string code)
+    {
+        var id = await HoldAsync(AskAdmin);
+
+        var (browser, callback) = await _broker.TrySignInAsync("approver-1", "/approve/" + id, Enum.Parse<IdTokenFault>(fault));
+
+        using (callback)
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, callback.StatusCode);
+            Assert.Contains($"<code>{code}</code>", await callback.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain(ApproverSignInCookie, browser.Cookies.Keys);
+        Assert.Contains(_broker.Logs.Events, e => e.EventId.Id == 306 && e.Property("SignInOutcome") == code);
+
+        // Not signed in: the page sends the browser to the authorization server again.
+        using var page = await browser.SendAsync(HttpMethod.Get, "/approve/" + id);
+        Assert.Equal(HttpStatusCode.Redirect, page.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(nameof(IdTokenFault.None))]
+    [InlineData(nameof(IdTokenFault.Unchanged))]
+    public async Task S80_control_an_ID_token_right_in_every_field_signs_the_person_in(string fault)
+    {
+        var id = await HoldAsync(AskAdmin);
+
+        var (browser, callback) = await _broker.TrySignInAsync("approver-1", "/approve/" + id, Enum.Parse<IdTokenFault>(fault));
+
+        using (callback)
+        {
+            Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
+            Assert.Equal("/approve/" + id, callback.Headers.Location!.ToString());
+        }
+
+        Assert.Contains(ApproverSignInCookie, browser.Cookies.Keys);
+
+        using var page = await browser.SendAsync(HttpMethod.Get, "/approve/" + id);
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+    }
+
+    [Fact]
+    public async Task S80_a_sign_in_state_answers_once()
+    {
+        var id = await HoldAsync(AskAdmin);
+        var browser = new BrokerHostFixture.Browser(_broker);
+
+        using var start = await browser.SendAsync(HttpMethod.Get, "/approve/" + id);
+        var location = start.Headers.Location!.ToString();
+        var state = Uri.EscapeDataString(BrokerHostFixture.AuthorizeQuery(location)["state"].ToString());
+        var binding = browser.Cookies[SignInBindingCookie];
+
+        // Control: the first answer with this state signs the person in.
+        using (var first = await browser.SendAsync(HttpMethod.Get, $"/sign-in/callback?state={state}&code={_broker.Authorize(location, "approver-1")}"))
+        {
+            Assert.Equal(HttpStatusCode.Redirect, first.StatusCode);
+        }
+
+        // The same state again, from the same browser with its binding cookie put back and a code the
+        // authorization server would redeem: only the state is spent, and that alone refuses it.
+        browser.Cookies.Remove(ApproverSignInCookie);
+        browser.Cookies[SignInBindingCookie] = binding;
+
+        using var second = await browser.SendAsync(HttpMethod.Get, $"/sign-in/callback?state={state}&code={_broker.Authorize(location, "approver-2")}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, second.StatusCode);
+        Assert.Contains("<code>sign_in_state_unknown</code>", await second.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain(ApproverSignInCookie, browser.Cookies.Keys);
+        Assert.Single(_broker.TokenRequests);
+    }
+
     // ---- The MCP door ----------------------------------------------------------------------------
 
     [Fact]
@@ -655,9 +816,35 @@ public sealed class ApprovalTests : IAsyncLifetime
 
     private const string ApproverSignInCookie = "__Host-broker-approver";
 
-    private async Task<SoftwareAuthenticator> EnrolAsync(string subject, SoftwareAuthenticator authenticator)
+    private const string SignInBindingCookie = "__Host-broker-sign-in";
+
+    private Task<BrokerHostFixture> StartWithAsync(ISecretSource secrets, IApprovalStore store) =>
+        BrokerHostFixture.StartAsync(
+            Rules,
+            before: services =>
+            {
+                services.AddSingleton(secrets);
+                services.AddSingleton(store);
+            },
+            gitHub: _gitHub,
+            approvals: true);
+
+    /// <summary>Hold <see cref="AskAdmin"/> on <paramref name="broker"/>, and have <paramref name="approver"/> sign it.</summary>
+    private static async Task<string> ApproveAsync(BrokerHostFixture broker, string approver, SoftwareAuthenticator passkey)
     {
-        var added = await _broker.Services.GetRequiredService<IPasskeyStore>().AddAsync(
+        using var held = await broker.MintAsync(AskAdmin);
+        Assert.Equal(HttpStatusCode.Accepted, held.StatusCode);
+        var id = JsonDocument.Parse(await held.Content.ReadAsStringAsync()).RootElement.GetProperty("approval_id").GetString()!;
+
+        var browser = await broker.SignInAsync(approver, "/approve/" + id);
+        var (status, body) = await browser.PostAsync("/approve/" + id, passkey.Assert(await ChallengeAsync(browser, id)));
+        Assert.True(status == HttpStatusCode.OK, body.GetRawText());
+        return id;
+    }
+
+    private async Task<SoftwareAuthenticator> EnrolAsync(string subject, SoftwareAuthenticator authenticator, BrokerHostFixture? broker = null)
+    {
+        var added = await (broker ?? _broker).Services.GetRequiredService<IPasskeyStore>().AddAsync(
             new PasskeyCredential(authenticator.Id, subject, WebAuthnEncoding.Encode(authenticator.Cose()), authenticator.Counter, DateTimeOffset.UtcNow),
             CancellationToken.None);
 
@@ -680,11 +867,12 @@ public sealed class ApprovalTests : IAsyncLifetime
         return body.GetProperty("challenge").GetString()!;
     }
 
-    private async Task<HttpResponseMessage> CollectAsync(string id, string clientId = "client-a")
+    private async Task<HttpResponseMessage> CollectAsync(
+        string id, string clientId = "client-a", BrokerHostFixture? broker = null, CancellationToken cancellationToken = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, $"/v1/approvals/{id}/token");
         request.Headers.Authorization = new("Bearer", BrokerHostFixture.Token(clientId));
-        return await _broker.Client.SendAsync(request);
+        return await (broker ?? _broker).Client.SendAsync(request, cancellationToken);
     }
 
     private async Task AssertStillPendingAsync(string id)
@@ -703,6 +891,67 @@ public sealed class ApprovalTests : IAsyncLifetime
     private static string Text(JsonElement message) =>
         string.Concat(message.GetProperty("result").GetProperty("content").EnumerateArray()
             .Select(c => c.GetProperty("text").GetString()));
+
+    /// <summary>
+    /// The App's key, except that the first read does not answer: it waits for the request to be
+    /// cancelled, or throws a timeout of its own. Every later read answers the key.
+    /// </summary>
+    private sealed class StallingSecretSource(StallingSecretSource.First first) : ISecretSource
+    {
+        private int _reads;
+
+        internal enum First
+        {
+            WaitsForCancellation,
+            ThrowsItsOwnTimeout,
+        }
+
+        internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<SecretValue> GetAsync(string secretId, CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref _reads) == 1)
+            {
+                Entered.TrySetResult();
+
+                if (first is First.ThrowsItsOwnTimeout)
+                {
+                    throw new TaskCanceledException("The secret store did not answer in time.");
+                }
+
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+
+            return new SecretValue(BrokerHostFixture.AppKeyPem);
+        }
+    }
+
+    /// <summary>The default store, telling the test the state a collection ended in.</summary>
+    private sealed class WatchedApprovalStore : IApprovalStore
+    {
+        private readonly InMemoryApprovalStore _inner = new();
+
+        internal TaskCompletionSource<ApprovalState> Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task AddAsync(PendingApproval approval, CancellationToken cancellationToken) => _inner.AddAsync(approval, cancellationToken);
+
+        public Task<PendingApproval?> FindAsync(string approvalId, CancellationToken cancellationToken) => _inner.FindAsync(approvalId, cancellationToken);
+
+        public async Task<bool> ReplaceAsync(PendingApproval current, PendingApproval replacement, CancellationToken cancellationToken)
+        {
+            var replaced = await _inner.ReplaceAsync(current, replacement, cancellationToken);
+
+            if (replaced && current.State is ApprovalState.Collecting)
+            {
+                Released.TrySetResult(replacement.State);
+            }
+
+            return replaced;
+        }
+
+        public Task<int> CountOpenAsync(string clientId, DateTimeOffset now, CancellationToken cancellationToken) =>
+            _inner.CountOpenAsync(clientId, now, cancellationToken);
+    }
 
     private sealed class RecordingNotifier(bool throws) : IApprovalNotifier
     {

@@ -88,14 +88,21 @@ public interface IPasskeyStore
     /// <summary>Remove a passkey. <see langword="false"/> when there was none.</summary>
     Task<bool> RemoveAsync(string credentialId, CancellationToken cancellationToken);
 
-    /// <summary>Keep an invitation.</summary>
+    /// <summary>Keep an invitation. A store may drop the ones that have expired by its clock as it does.</summary>
     Task AddInvitationAsync(EnrolmentInvitation invitation, CancellationToken cancellationToken);
 
     /// <summary>The invitation with this code hash, or <see langword="null"/>.</summary>
     Task<EnrolmentInvitation?> FindInvitationAsync(string codeHash, CancellationToken cancellationToken);
 
-    /// <summary>Remove an invitation. <see langword="true"/> for the one caller that removed it.</summary>
-    Task<bool> TakeInvitationAsync(string codeHash, CancellationToken cancellationToken);
+    /// <summary>
+    /// Remove an invitation and answer it, to the one caller that removed it; <see langword="null"/>
+    /// to every other caller and for a hash that names none.
+    /// </summary>
+    /// <remarks>
+    /// Answered rather than a yes or no, so the caller checks the expiry of the invitation it actually
+    /// spent, at the moment it spent it: the one read when the enrolment began may have expired since.
+    /// </remarks>
+    Task<EnrolmentInvitation?> TakeInvitationAsync(string codeHash, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -110,6 +117,14 @@ public sealed class InMemoryPasskeyStore : IPasskeyStore
 {
     private readonly Lock _lock = new();
     private readonly PasskeyFile _state = new();
+    private readonly TimeProvider _time;
+
+    /// <summary>A store in memory, reading the time from <paramref name="time"/>.</summary>
+    /// <param name="time">The clock an invitation's expiry is read against; the system's when <see langword="null"/>.</param>
+    public InMemoryPasskeyStore(TimeProvider? time = null)
+    {
+        _time = time ?? TimeProvider.System;
+    }
 
     /// <inheritdoc />
     public Task<PasskeyCredential?> FindAsync(string credentialId, CancellationToken cancellationToken) =>
@@ -138,7 +153,7 @@ public sealed class InMemoryPasskeyStore : IPasskeyStore
     /// <inheritdoc />
     public Task AddInvitationAsync(EnrolmentInvitation invitation, CancellationToken cancellationToken)
     {
-        Read(s => s.AddInvitation(invitation));
+        Read(s => s.AddInvitation(invitation, _time.GetUtcNow()));
         return Task.CompletedTask;
     }
 
@@ -147,7 +162,7 @@ public sealed class InMemoryPasskeyStore : IPasskeyStore
         Task.FromResult(Read(s => s.FindInvitation(codeHash)));
 
     /// <inheritdoc />
-    public Task<bool> TakeInvitationAsync(string codeHash, CancellationToken cancellationToken) =>
+    public Task<EnrolmentInvitation?> TakeInvitationAsync(string codeHash, CancellationToken cancellationToken) =>
         Task.FromResult(Read(s => s.TakeInvitation(codeHash)));
 
     private T Read<T>(Func<PasskeyFile, T> operation)
@@ -186,14 +201,17 @@ public sealed class FilePasskeyStore : IPasskeyStore, IDisposable
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     private readonly string _path;
+    private readonly TimeProvider _time;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     /// <summary>A store over <paramref name="path"/>. Its directory must exist.</summary>
     /// <param name="path">The file.</param>
-    public FilePasskeyStore(string path)
+    /// <param name="time">The clock an invitation's expiry is read against; the system's when <see langword="null"/>.</param>
+    public FilePasskeyStore(string path, TimeProvider? time = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         _path = Path.GetFullPath(path);
+        _time = time ?? TimeProvider.System;
     }
 
     /// <summary>What is wrong with a path for this store, or nothing.</summary>
@@ -239,15 +257,15 @@ public sealed class FilePasskeyStore : IPasskeyStore, IDisposable
 
     /// <inheritdoc />
     public Task AddInvitationAsync(EnrolmentInvitation invitation, CancellationToken cancellationToken) =>
-        WithFileAsync(s => (s.AddInvitation(invitation), true), cancellationToken);
+        WithFileAsync(s => (s.AddInvitation(invitation, _time.GetUtcNow()), true), cancellationToken);
 
     /// <inheritdoc />
     public Task<EnrolmentInvitation?> FindInvitationAsync(string codeHash, CancellationToken cancellationToken) =>
         WithFileAsync(s => (s.FindInvitation(codeHash), false), cancellationToken);
 
     /// <inheritdoc />
-    public Task<bool> TakeInvitationAsync(string codeHash, CancellationToken cancellationToken) =>
-        WithFileAsync(s => Changed(s.TakeInvitation(codeHash)), cancellationToken);
+    public Task<EnrolmentInvitation?> TakeInvitationAsync(string codeHash, CancellationToken cancellationToken) =>
+        WithFileAsync(s => s.TakeInvitation(codeHash) is { } taken ? (taken, true) : ((EnrolmentInvitation?)null, false), cancellationToken);
 
     /// <inheritdoc />
     public void Dispose() => _gate.Dispose();
@@ -356,12 +374,13 @@ internal sealed class PasskeyFile
     internal bool Remove(string id) =>
         Credentials.RemoveAll(c => string.Equals(c.CredentialId, id, StringComparison.Ordinal)) > 0;
 
-    internal bool AddInvitation(EnrolmentInvitation invitation)
+    internal bool AddInvitation(EnrolmentInvitation invitation, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(invitation);
 
-        // Expired ones go when a new one comes, so the file does not grow with every command run.
-        Invitations.RemoveAll(i => i.ExpiresAt < DateTimeOffset.UtcNow);
+        // Expired ones go when a new one comes, so the file does not grow with every command run. By
+        // the store's clock, the one every expiry here is read against, not the machine's.
+        Invitations.RemoveAll(i => i.ExpiresAt < now);
         Invitations.Add(invitation);
         return true;
     }
@@ -369,6 +388,15 @@ internal sealed class PasskeyFile
     internal EnrolmentInvitation? FindInvitation(string hash) =>
         Invitations.Find(i => string.Equals(i.CodeHash, hash, StringComparison.Ordinal));
 
-    internal bool TakeInvitation(string hash) =>
-        Invitations.RemoveAll(i => string.Equals(i.CodeHash, hash, StringComparison.Ordinal)) > 0;
+    internal EnrolmentInvitation? TakeInvitation(string hash)
+    {
+        var taken = FindInvitation(hash);
+
+        if (taken is not null)
+        {
+            Invitations.RemoveAll(i => string.Equals(i.CodeHash, hash, StringComparison.Ordinal));
+        }
+
+        return taken;
+    }
 }

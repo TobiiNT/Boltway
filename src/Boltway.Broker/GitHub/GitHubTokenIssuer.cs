@@ -217,9 +217,24 @@ internal sealed partial class GitHubTokenIssuer
     /// <param name="cancellationToken">The request's cancellation.</param>
     /// <returns>The token, the request still waiting, or the refusal.</returns>
     /// <remarks>
+    /// <para>
     /// Minted here rather than when the person signed, so a request nobody collects is never minted at
     /// all, and the token exists only in the one response that carries it (S-77). A mint that fails
     /// leaves the request approved, and the client may try again until it expires.
+    /// </para>
+    /// <para>
+    /// <b>"Fails" includes a mint that never returns.</b> The claim is released in a <c>finally</c>, so a
+    /// client that hangs up mid-mint, or a secret source or signer that throws something other than a
+    /// mint failure, leaves the request approved too. Released only after a mint, the claim outlived
+    /// any of those: every retry was <c>409 collection_in_progress</c> until the request expired, and
+    /// the person had to approve again. Only a token in hand makes the request collected.
+    /// </para>
+    /// <para>
+    /// <b>What is minted is the request as it was held</b>: its rule and approvers were read when it was
+    /// held, and the rule source is not asked again here, so a rule changed after that, or a replaced
+    /// <see cref="IBrokerRuleSource"/> answering differently, does not reach a held request. It expires
+    /// within its lifetime.
+    /// </para>
     /// </remarks>
     internal async Task<GitHubTokenOutcome> CollectAsync(string clientId, string approvalId, CancellationToken cancellationToken)
     {
@@ -244,9 +259,19 @@ internal sealed partial class GitHubTokenIssuer
             return GitHubTokenOutcome.Of(refusal!);
         }
 
-        var outcome = await MintAsync(clientId, claimed.RuleId, claimed.Request, claimed.Id, cancellationToken).ConfigureAwait(false);
-        await _approvals.FinishAsync(claimed, outcome.Minted is not null, cancellationToken).ConfigureAwait(false);
-        return outcome;
+        var minted = false;
+
+        try
+        {
+            var outcome = await MintAsync(clientId, claimed.RuleId, claimed.Request, claimed.Id, cancellationToken).ConfigureAwait(false);
+            minted = outcome.Minted is not null;
+            return outcome;
+        }
+        finally
+        {
+            // Without the request's token, which is already cancelled when a hang-up is why this runs.
+            await _approvals.FinishAsync(claimed, minted).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Mint exactly <paramref name="request"/>, and write the mint line.</summary>

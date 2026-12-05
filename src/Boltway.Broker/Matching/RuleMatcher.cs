@@ -50,8 +50,12 @@ public interface IBrokerRuleMatcher
 /// </description></item>
 /// </list>
 /// <para>
-/// A request still has to be covered by one rule that is not a <c>deny</c> before an
-/// <c>approve</c> can hold it, so approval is never sought for something no rule allows.
+/// <b>Only an <c>allow</c> covers a request by itself.</b> An <c>approve</c> rule counts toward
+/// covering only a request it also touches, which it then holds for a person; a request inside it but
+/// below its levels is not its to give, and is refused unless an <c>allow</c> covers it (the owner's
+/// decision of 2026-12-05). So before any <c>approve</c> rule holds a request, one <c>allow</c> must
+/// cover it or one <c>approve</c> rule must both cover and touch it, and approval is never sought for
+/// something no rule allows.
 /// </para>
 /// <para>
 /// <b>Order independence (S-74)</b> comes from deciding over sets and breaking ties by the ordinal

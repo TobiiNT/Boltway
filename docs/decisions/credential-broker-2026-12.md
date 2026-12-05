@@ -128,8 +128,10 @@ Three things the list above left open were settled when the matcher was built (`
   they *touch* it: the request names one of their repositories and asks one of their permissions at
   or above the given level. Testing those three by "covers" would let a client step around one by
   asking for more - a deny on `service-a` does not cover a request for `service-a` and `service-b`,
-  and an allow naming both would then hand over `service-a`. A request must still be covered by one
-  rule that is not a deny before an `approve` can hold it.
+  and an allow naming both would then hand over `service-a`. Only an `allow` covers a request by
+  itself: an `approve` rule counts only for a request it also touches, which it then holds for a
+  person. So before any `approve` rule holds a request, one `allow` must cover it or one `approve`
+  rule must both cover and touch it (the owner's decision, 2026-12-05).
 - **Levels.** `admin` covers `write` covers `read`. In a deny or an `unless` the level is the lowest
   one refused, so a deny on `contents: write` leaves reads alone.
 - **An `unless` without `repositories`** is about its own rule's repositories, and one without
@@ -252,7 +254,14 @@ recovery path; TOTP is not offered at all.
 - **The token is minted when the client collects it**, not when the person signs, so nothing
   minted waits in the broker's memory for a client that never comes back, and a token's hour starts
   when it is handed out. The pickup is `POST /v1/approvals/{id}/token` or the `approval_status`
-  tool, refused to any client but the one that asked.
+  tool, refused to any client but the one that asked. A pickup that mints nothing, the client having
+  hung up included, leaves the request approved for another try until it expires.
+- **The pickup mints the request as it was held.** The rule and its `approvers` are read when the
+  request is held and stored with it; the approval page checks the signer against that stored list,
+  and the pickup does not ask the rule source again. A rule changed after the hold, or a replaced
+  `IBrokerRuleSource` that would now answer differently, reaches the next request; a held one keeps
+  what it was held under for at most its ten minutes. Re-deciding at pickup was not chosen: it would
+  make what a person signed and what is minted two decisions that can disagree.
 - **The out-of-band path is a host command**, `enrol-passkey <subject>`, which prints a one-time
   link valid fifteen minutes; the file keeps only the code's SHA-256, and the link enrols a passkey
   for its subject only. Running a command on the host is the privilege of whoever can already edit

@@ -18,6 +18,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Boltway.Broker.Tests;
@@ -48,6 +49,9 @@ internal sealed class BrokerHostFixture : IAsyncDisposable
     internal const string OtherResource = "https://service.example.com";
 
     private static readonly SigningKeyHandle Key = new("broker-test-key", SigningAlgorithm.RS256, new RsaSecurityKey(RSA.Create(2048)));
+
+    /// <summary>A key the authorization server's key set does not publish.</summary>
+    private static readonly RSA OtherKey = RSA.Create(2048);
 
     /// <summary>The public client an approver signs in through, when approvals are on.</summary>
     internal const string SignInClient = "broker-approvals";
@@ -161,6 +165,33 @@ internal sealed class BrokerHostFixture : IAsyncDisposable
 
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
 
+        try
+        {
+            return await StartHostAsync(configuration, file, sink, upstream, passkeyDirectory, gitHub, before);
+        }
+        catch
+        {
+            // A test that expects the start to be refused leaves nothing behind either.
+            file.Dispose();
+
+            if (passkeyDirectory is not null)
+            {
+                Directory.Delete(passkeyDirectory, recursive: true);
+            }
+
+            throw;
+        }
+    }
+
+    private static async Task<BrokerHostFixture> StartHostAsync(
+        IConfiguration configuration,
+        TempRuleFile file,
+        LogSink sink,
+        ScriptedUpstream upstream,
+        string? passkeyDirectory,
+        FakeGitHub? gitHub,
+        Action<IServiceCollection>? before)
+    {
         var host = await new HostBuilder()
             .ConfigureWebHost(web => web
                 .UseTestServer()
@@ -197,24 +228,52 @@ internal sealed class BrokerHostFixture : IAsyncDisposable
     /// <returns>The browser: its cookies, and the page the callback returned it to.</returns>
     internal async Task<Browser> SignInAsync(string subject, string path)
     {
+        var (browser, back) = await TrySignInAsync(subject, path, IdTokenFault.None);
+
+        using (back)
+        {
+            Assert.Equal(HttpStatusCode.Redirect, back.StatusCode);
+            Assert.Equal(path, back.Headers.Location!.ToString());
+        }
+
+        return browser;
+    }
+
+    /// <summary>
+    /// The same sign-in, with the scripted authorization server answering an ID token that is wrong in
+    /// one way, <paramref name="fault"/>. The caller reads the callback's answer.
+    /// </summary>
+    internal async Task<(Browser Browser, HttpResponseMessage Callback)> TrySignInAsync(string subject, string path, IdTokenFault fault)
+    {
         var browser = new Browser(this);
 
         using var start = await browser.SendAsync(HttpMethod.Get, path);
         Assert.Equal(HttpStatusCode.Redirect, start.StatusCode);
 
         var location = start.Headers.Location!.ToString();
+        var code = Authorize(location, subject, fault);
+        var state = Uri.EscapeDataString(AuthorizeQuery(location)["state"].ToString());
+
+        return (browser, await browser.SendAsync(HttpMethod.Get, $"/sign-in/callback?state={state}&code={code}"));
+    }
+
+    /// <summary>
+    /// What the scripted authorization server does with the browser it was sent: sign in
+    /// <paramref name="subject"/> for the request at <paramref name="location"/>, and hand back the
+    /// code the callback will carry.
+    /// </summary>
+    internal string Authorize(string location, string subject, IdTokenFault fault = IdTokenFault.None)
+    {
         Assert.StartsWith(Issuer + "/authorize?", location, StringComparison.Ordinal);
 
-        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(location[location.IndexOf('?', StringComparison.Ordinal)..]);
+        var query = AuthorizeQuery(location);
         var code = "code-" + Guid.NewGuid().ToString("N");
-        _upstream.Codes[code] = (subject, query["nonce"].ToString(), query["code_challenge"].ToString());
-
-        using var back = await browser.SendAsync(HttpMethod.Get, $"/sign-in/callback?state={Uri.EscapeDataString(query["state"].ToString())}&code={code}");
-        Assert.Equal(HttpStatusCode.Redirect, back.StatusCode);
-        Assert.Equal(path, back.Headers.Location!.ToString());
-
-        return browser;
+        _upstream.Codes[code] = (subject, query["nonce"].ToString(), query["code_challenge"].ToString(), fault);
+        return code;
     }
+
+    internal static Dictionary<string, Microsoft.Extensions.Primitives.StringValues> AuthorizeQuery(string location) =>
+        Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(location[location.IndexOf('?', StringComparison.Ordinal)..]);
 
     /// <summary>A browser at the broker: cookies kept by hand, and the broker's own origin on every POST.</summary>
     internal sealed class Browser(BrokerHostFixture broker)
@@ -402,10 +461,11 @@ internal sealed class BrokerHostFixture : IAsyncDisposable
     /// Answers the authorization server's discovery document and its key set, and its token endpoint
     /// for the codes a test signed somebody in with: an ID token for that subject and nonce, signed
     /// with the key the key set publishes, after checking the PKCE verifier the way a server would.
+    /// A code scripted with an <see cref="IdTokenFault"/> gets an ID token wrong in that one way.
     /// </summary>
     private sealed class ScriptedUpstream : IUpstreamEndpointClient
     {
-        internal ConcurrentDictionary<string, (string Subject, string Nonce, string Challenge)> Codes { get; } = new(StringComparer.Ordinal);
+        internal ConcurrentDictionary<string, (string Subject, string Nonce, string Challenge, IdTokenFault Fault)> Codes { get; } = new(StringComparer.Ordinal);
 
         internal ConcurrentQueue<UpstreamFormRequest> Posts { get; } = new();
 
@@ -431,17 +491,52 @@ internal sealed class BrokerHostFixture : IAsyncDisposable
             _ = IssuerString.TryCreate(Issuer, out var issuer, out _);
             var now = DateTimeOffset.UtcNow;
 
-            var idToken = new JwtTokenMinter().MintIdToken(
-                new IdTokenDescriptor(
-                    issuer!,
-                    ClientIdentifier.ForPreRegistered(request.ClientId),
-                    SubjectId.FromStorage(signedIn.Subject),
-                    now,
-                    now.AddMinutes(5),
-                    Nonce: signedIn.Nonce),
-                Key).Wire;
+            var idToken = signedIn.Fault is IdTokenFault.None
+                ? new JwtTokenMinter().MintIdToken(
+                    new IdTokenDescriptor(
+                        issuer!,
+                        ClientIdentifier.ForPreRegistered(request.ClientId),
+                        SubjectId.FromStorage(signedIn.Subject),
+                        now,
+                        now.AddMinutes(5),
+                        Nonce: signedIn.Nonce),
+                    Key).Wire
+                : HandBuilt(request.ClientId!, signedIn.Subject, signedIn.Nonce, signedIn.Fault, now);
 
             return Task.FromResult<FetchOutcome>(Json(JsonSerializer.Serialize(new { id_token = idToken, token_type = "Bearer", access_token = "unused" })));
+        }
+
+        /// <summary>
+        /// An ID token built field by field, so one field can be wrong and every other right. With
+        /// <see cref="IdTokenFault.Unchanged"/> nothing is wrong, which is the control that the
+        /// builder itself is not what a refusal is refusing.
+        /// </summary>
+        private static string HandBuilt(string clientId, string subject, string nonce, IdTokenFault fault, DateTimeOffset now)
+        {
+            var issuedAt = fault is IdTokenFault.Expired ? now.AddMinutes(-10) : now;
+
+            var descriptor = new SecurityTokenDescriptor
+            {
+                TokenType = fault is IdTokenFault.Type ? TokenTypes.AccessToken : TokenTypes.IdToken,
+                Issuer = fault is IdTokenFault.Issuer ? "https://other-issuer.example.com" : Issuer,
+                Audience = fault is IdTokenFault.Audience ? "another-client" : clientId,
+                IssuedAt = issuedAt.UtcDateTime,
+                NotBefore = issuedAt.UtcDateTime,
+                Expires = issuedAt.AddMinutes(5).UtcDateTime,
+                Claims = new Dictionary<string, object>(StringComparer.Ordinal)
+                {
+                    ["sub"] = subject,
+                    ["nonce"] = fault is IdTokenFault.Nonce ? "another-nonce" : nonce,
+                },
+
+                // The same kid either way, so a wrong key is found and its signature checked, rather
+                // than refused for naming a key the set does not have.
+                SigningCredentials = new SigningCredentials(
+                    new RsaSecurityKey(fault is IdTokenFault.Signature ? OtherKey : ((RsaSecurityKey)Key.Key).Rsa) { KeyId = Key.Kid },
+                    SecurityAlgorithms.RsaSha256),
+            };
+
+            return new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false }.CreateToken(descriptor);
         }
 
         private static string Jwks()
@@ -462,4 +557,32 @@ internal sealed class BrokerHostFixture : IAsyncDisposable
             return new FetchOutcome.Ok(Encoding.UTF8.GetBytes(body), contentType, ETag: null, MaxAge: null);
         }
     }
+}
+
+/// <summary>What the scripted authorization server gets wrong in the ID token it answers, one thing each.</summary>
+internal enum IdTokenFault
+{
+    /// <summary>Nothing: minted by the product's own <see cref="JwtTokenMinter"/>.</summary>
+    None,
+
+    /// <summary>Nothing either, but built by the fixture field by field, as every fault below is.</summary>
+    Unchanged,
+
+    /// <summary>A <c>nonce</c> other than the one the broker sent.</summary>
+    Nonce,
+
+    /// <summary>An <c>aud</c> naming another client.</summary>
+    Audience,
+
+    /// <summary>An <c>iss</c> other than the trusted issuer.</summary>
+    Issuer,
+
+    /// <summary>Signed with a key the issuer's key set does not hold, under the kid of one it does.</summary>
+    Signature,
+
+    /// <summary>Expired five minutes ago.</summary>
+    Expired,
+
+    /// <summary>A <c>typ</c> of <c>at+jwt</c>: an access token's shape, not an ID token's.</summary>
+    Type,
 }

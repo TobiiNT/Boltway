@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Boltway.Broker.Approvals;
@@ -18,6 +19,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol;
@@ -276,6 +278,7 @@ public static class BrokerServiceCollectionExtensions
         // broker without them has no page that could never approve anything.
         if (endpoints.ServiceProvider.GetService<ApprovalSettings>() is not null)
         {
+            RefuseBrokenTranslations(endpoints.ServiceProvider);
             ApprovalEndpoints.Map(calls);
         }
 
@@ -287,5 +290,33 @@ public static class BrokerServiceCollectionExtensions
         endpoints.MapFallback("{*path}", () => Results.NotFound());
 
         return endpoints;
+    }
+
+    /// <summary>
+    /// Refuse a translation of the approval pages whose placeholders differ from the English, with
+    /// every problem at once, before the pages are mapped.
+    /// </summary>
+    /// <remarks>
+    /// Here rather than in <see cref="AddBoltwayBroker"/>, because the localizer is registered before
+    /// that call and may be a factory, so only a built container can answer it. The pages would render
+    /// such a key in English anyway (<see cref="ApprovalText"/>); refusing to start is how the
+    /// deployment learns its translation is not the one being shown, rather than finding English on
+    /// the page an approver reads, as the authorization server's pages refuse theirs.
+    /// </remarks>
+    private static void RefuseBrokenTranslations(IServiceProvider services)
+    {
+        if (services.GetService<IStringLocalizer<ApprovalTextResources>>() is not { } localizer)
+        {
+            return;
+        }
+
+        IEnumerable<CultureInfo> cultures = services.GetService<IOptions<RequestLocalizationOptions>>()?.Value.SupportedUICultures ?? [];
+        var problems = ApprovalText.Problems(ApprovalText.Read(localizer, cultures.Append(CultureInfo.CurrentUICulture)));
+
+        if (problems.Count > 0)
+        {
+            throw new BrokerConfigurationException(
+                [.. problems.Select(p => new BrokerConfigurationProblem("IStringLocalizer<ApprovalTextResources>", p))]);
+        }
     }
 }

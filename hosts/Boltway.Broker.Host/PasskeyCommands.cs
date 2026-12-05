@@ -70,7 +70,7 @@ public static class PasskeyCommands
             return 1;
         }
 
-        using var store = new FilePasskeyStore(path!);
+        using var store = new FilePasskeyStore(path!, time);
 
         switch (args)
         {

@@ -283,7 +283,17 @@ internal sealed partial class ApprovalService
                 $"The challenge was issued more than {_settings.ChallengeLifetime.TotalMinutes.ToString(CultureInfo.InvariantCulture)} minutes ago. Ask the page for a new one."));
         }
 
-        var (passkey, failure) = await VerifyPasskeyAsync(session, input, clientDataJson, clientData.Challenge, cancellationToken).ConfigureAwait(false);
+        // The challenge the broker issued, from its own record, not the one the client data carries:
+        // equal after the check above, and passed this way so the verifier's own comparison is a
+        // second check rather than the client's value compared with itself.
+        if (!WebAuthnEncoding.TryDecode(approval.Challenge, out var issued))
+        {
+            return Refused(approval, session, Refusal(
+                "challenge_missing",
+                "The broker has no outstanding challenge matching this answer. Ask the page for a new challenge."));
+        }
+
+        var (passkey, failure) = await VerifyPasskeyAsync(session, input, clientDataJson, issued, cancellationToken).ConfigureAwait(false);
 
         if (failure is not null)
         {
@@ -375,15 +385,17 @@ internal sealed partial class ApprovalService
     }
 
     /// <summary>
-    /// End a collection: collected after a mint, or back to approved after a mint that failed, so the
-    /// client can try again until the request expires.
+    /// End a collection: collected after a mint, or back to approved after a mint that failed or did
+    /// not finish, so the client can try again until the request expires. The caller runs it in a
+    /// <c>finally</c>, whatever the mint did.
     /// </summary>
-    internal async Task FinishAsync(PendingApproval claimed, bool minted, CancellationToken cancellationToken)
+    internal async Task FinishAsync(PendingApproval claimed, bool minted)
     {
         var next = claimed.Next() with { State = minted ? ApprovalState.Collected : ApprovalState.Approved };
 
-        // CancellationToken.None: a client that hung up after the mint must not leave the request
-        // claimed, or a token was minted that the request still says nobody collected.
+        // CancellationToken.None: this runs after a client hung up as well, and a release that obeyed
+        // the hang-up would leave the request claimed, or a token minted that the request still says
+        // nobody collected.
         await _approvals.ReplaceAsync(claimed, next, CancellationToken.None).ConfigureAwait(false);
 
         if (minted)
@@ -511,9 +523,19 @@ internal sealed partial class ApprovalService
             return (null, WebAuthnRefusal(failure));
         }
 
-        if (ceremony.InvitationHash is { } hash && !await _passkeys.TakeInvitationAsync(hash, cancellationToken).ConfigureAwait(false))
+        if (ceremony.InvitationHash is { } hash)
         {
-            return (null, Refusal("invitation_unknown", "This enrolment link was used while this passkey was being made. Ask the operator for a new one."));
+            if (await _passkeys.TakeInvitationAsync(hash, cancellationToken).ConfigureAwait(false) is not { } taken)
+            {
+                return (null, Refusal("invitation_unknown", "This enrolment link was used while this passkey was being made. Ask the operator for a new one."));
+            }
+
+            // Again here, on the invitation just spent: the check when the enrolment began was up to
+            // three minutes ago, and a link must not enrol anybody after the moment it says it stops.
+            if (now >= taken.ExpiresAt)
+            {
+                return (null, Refusal("invitation_expired", "This enrolment link expired while the passkey was being made. Ask the operator for a new one."));
+            }
         }
 
         var credential = new PasskeyCredential(

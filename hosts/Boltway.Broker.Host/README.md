@@ -181,8 +181,13 @@ have without asking is an `allow` rule of its own.
    is held, exactly as asked, for ten minutes. `IApprovalNotifier` is told who may approve it and
    where; the default writes one `Information` line (event 305). Nothing it hears back counts.
 2. An approver opens `/approve/{id}`. With no sign-in at the broker the page sends them to the
-   authorization server, and back to `/sign-in/callback`. The page shows the client, the rule, every
-   repository and permission, and the expiry.
+   authorization server, and back to `/sign-in/callback`, which takes the `state` once and refuses an
+   ID token by the check it fails, each its own code: `sign_in_nonce_mismatch`,
+   `sign_in_audience_mismatch` (issued for another client), `sign_in_issuer_mismatch`,
+   `sign_in_signature_invalid`, `sign_in_token_expired`, `sign_in_token_type_invalid` (a token of
+   another kind), and `sign_in_state_unknown` for a `state` already used, never issued or over ten
+   minutes old. The page shows the client, the rule, every repository and permission, and the
+   expiry.
 3. They sign with a passkey. The challenge is single-use, at most three minutes old, and made of
    random bytes and the request's SHA-256. The broker checks the type, the challenge, the origin,
    the RP ID, user presence and verification, the signature (ES256 or RS256), a counter that must
@@ -192,7 +197,15 @@ have without asking is an `allow` rule of its own.
    nobody has signed, that is the same `202`; once signed, the broker mints exactly the stored
    request and answers the route's `200` body, once. Then `410 already_collected`; after the
    lifetime, `410 approval_expired` with nothing minted; for any client but the one that asked,
-   `403 approval_of_another_client`.
+   `403 approval_of_another_client`. A pickup that mints nothing, because GitHub refused, the client
+   hung up or something on the way threw, leaves the request approved, and the client may collect
+   again until it expires; while one pickup is under way another is `409 collection_in_progress`.
+
+What is minted is the request as it was held. Its rule and that rule's `approvers` are read once,
+when the request is held, and kept with it: the approval page checks the signer against that list,
+and the pickup mints the stored request without asking the rule source again. A rule file edited
+after that, or an `IBrokerRuleSource` a library host replaces at run time, reaches the next request
+and not one already held, which expires within its ten minutes.
 
 The browser's calls are refused `403 cross_origin_request` unless their `Origin` is
 `APPROVAL_ORIGIN`, and `401 not_signed_in` without a sign-in; the pages are `no-store` and refuse to
@@ -213,7 +226,8 @@ docker exec <container> dotnet Boltway.Broker.Host.dll enrol-passkey approver-1
 ```
 
 The person opens the link, signs in as `approver-1` (a link opened by anybody else enrols nothing),
-and creates a passkey. The file keeps only the code's SHA-256. A later passkey is added on
+and creates a passkey. The link's expiry is checked again when the passkey is stored, so a link that
+expires while the passkey is being made enrols nothing (`invitation_expired`). The file keeps only the code's SHA-256. A later passkey is added on
 `/passkeys/add` by signing with one they already have. `list-passkeys` prints every passkey's id,
 person and date; `remove-passkey <id>` removes one. The commands read `PASSKEY_FILE` and
 `APPROVAL_ORIGIN` and write the file the running server reads on every approval, so nothing needs a

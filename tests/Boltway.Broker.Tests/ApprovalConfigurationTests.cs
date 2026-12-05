@@ -7,6 +7,7 @@ using Boltway.Broker.Rules;
 using Boltway.Broker.Secrets;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
 
 namespace Boltway.Broker.Tests;
 
@@ -153,5 +154,59 @@ public sealed class ApprovalConfigurationTests : IDisposable
 
         Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Contains("\"approval_not_available\"", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    // ---- The approval pages' translations ---------------------------------------------------------
+
+    [Fact]
+    public async Task S83_a_translation_of_the_approval_pages_that_drops_a_placeholder_is_a_failed_start()
+    {
+        var translation = new FixedLocalizer(new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            // The client is gone from the sentence, and the rule is still there.
+            [ApprovalText.ApproveAsking] = "Một ứng dụng xin token GitHub mà quy tắc {1} cần người duyệt.",
+            [ApprovalText.ApproveExpires] = "Yêu cầu hết hạn lúc {0} UTC, sau {1}.",
+            [ApprovalText.ApproveTitle] = "Duyệt yêu cầu",
+        });
+
+        var thrown = await Assert.ThrowsAsync<BrokerConfigurationException>(() => BrokerHostFixture.StartAsync(
+            ApprovalTests.Rules, before: services => services.AddSingleton<IStringLocalizer<ApprovalTextResources>>(translation), approvals: true));
+
+        // Both, at once, and nothing about the key that is fine.
+        Assert.Equal(2, thrown.Problems.Count);
+        Assert.Contains(thrown.Problems, p => p.Problem.Contains(ApprovalText.ApproveAsking, StringComparison.Ordinal));
+        Assert.Contains(thrown.Problems, p => p.Problem.Contains(ApprovalText.ApproveExpires, StringComparison.Ordinal));
+        Assert.DoesNotContain(thrown.Problems, p => p.Problem.Contains(ApprovalText.ApproveTitle, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task S83_control_a_translation_that_keeps_every_placeholder_starts_and_is_shown()
+    {
+        var translation = new FixedLocalizer(new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [ApprovalText.ApproveAsking] = "Client {0} xin token GitHub mà quy tắc {1} cần người duyệt.",
+            [ApprovalText.ProblemTitle] = "Không thể tiếp tục",
+        });
+
+        await using var broker = await BrokerHostFixture.StartAsync(
+            ApprovalTests.Rules, before: services => services.AddSingleton<IStringLocalizer<ApprovalTextResources>>(translation), approvals: true);
+
+        var browser = await broker.SignInAsync("approver-1", "/approve/AAAAAAAAAAAAAAAAAAAAAA");
+        using var page = await browser.SendAsync(HttpMethod.Get, "/approve/AAAAAAAAAAAAAAAAAAAAAA");
+
+        // Encoded as the page encodes every translation, diacritics included.
+        Assert.Contains(System.Net.WebUtility.HtmlEncode("Không thể tiếp tục"), await page.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>A translation that answers the same table whatever the culture.</summary>
+    private sealed class FixedLocalizer(Dictionary<string, string> table) : IStringLocalizer<ApprovalTextResources>
+    {
+        public LocalizedString this[string name] =>
+            table.TryGetValue(name, out var text) ? new(name, text, resourceNotFound: false) : new(name, name, resourceNotFound: true);
+
+        public LocalizedString this[string name, params object[] arguments] => this[name];
+
+        public IEnumerable<LocalizedString> GetAllStrings(bool includeParentCultures) =>
+            table.Select(p => new LocalizedString(p.Key, p.Value, resourceNotFound: false));
     }
 }

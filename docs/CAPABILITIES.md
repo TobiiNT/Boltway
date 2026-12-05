@@ -156,21 +156,27 @@ that nothing in it is committed to. What is here is narrower and closer to the c
 
   Approvals (S-80, S-81), on when the `APPROVAL_*` settings are (`BrokerOptions.Approval`); a rule
   file with an `approve` rule and approvals off is a failed start. A request an `approve` rule
-  covers is stored with the SHA-256 of its canonical form for ten minutes and answered `202
+  covers and touches (at or above its levels; below them only an `allow` gives anything) is stored with the SHA-256 of its canonical form for ten minutes and answered `202
   {approval_id, approval_url, expires_at, rule_id}`, or over MCP a tool error `approval_required`
   carrying the same; `IApprovalNotifier` is told, and has no way to answer. The approver opens
-  `/approve/{id}`, signs in at this authorization server as a public client with PKCE, and signs a
+  `/approve/{id}`, signs in at this authorization server as a public client with PKCE (the ID
+  token's nonce, audience, issuer, signature, expiry and type each refused under its own code, the
+  `state` taken once), and signs a
   WebAuthn challenge made of random bytes and the request's hash, single-use and at most three
   minutes old. The broker checks the type, challenge, origin, RP ID hash, user presence and
   verification, the signature (ES256 or RS256), a counter that must advance where the passkey keeps
   one, that the passkey is enrolled to the signed-in subject, and that the rule's `approvers` name
   that subject; each failure is its own code. The token is minted when the client that asked
   collects it, at `POST /v1/approvals/{id}/token` or with the `approval_status` tool, exactly as
-  stored and once. A first passkey is enrolled only through a one-time link the host command
-  `enrol-passkey <subject>` prints, fifteen minutes, for that subject; a later one needs an
+  stored and once, under the rule and approvers it was held with; a pickup that mints nothing, an
+  abandoned one included, leaves it approved for another try. A first passkey is enrolled only through a one-time link the host command
+  `enrol-passkey <subject>` prints, fifteen minutes (checked again when the passkey is stored), for
+  that subject; a later one needs an
   assertion from one the person already has. The seams are `IApprovalStore`, `IPasskeyStore` and
   `IApprovalNotifier`, with in-memory stores and a notifier that logs; the host registers a file
-  passkey store from `PASSKEY_FILE`, which its commands share. **Measured with software
+  passkey store from `PASSKEY_FILE`, which its commands share. A translation of the approval pages
+  (`IStringLocalizer<ApprovalTextResources>`) whose placeholders differ from the English is a failed
+  start. **Measured with software
   authenticators and fixed vectors only**: no real phone, security key or browser has been through
   it.
 

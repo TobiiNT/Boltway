@@ -14,16 +14,22 @@ namespace Boltway.Broker.Approvals;
 /// <b>The same three rules as the authorization server's <c>InteractionText</c></b>, which the broker
 /// cannot reference (S-71): English lives here and a missing translation falls back to it
 /// explicitly, because a localizer with no entry answers the key itself; a translation is
-/// HTML-encoded before values are spliced into its placeholders, so it can never add markup; and
-/// <see cref="Problems"/> refuses a translation whose placeholders differ from the English, because a
-/// sentence that silently lost the client's name or the request's expiry is a page that tells the
-/// approver less than they are signing.
+/// HTML-encoded before values are spliced into its placeholders, so it can never add markup; and a
+/// translation whose placeholders differ from the English is refused, because a sentence that
+/// silently lost the client's name or the request's expiry is a page that tells the approver less
+/// than they are signing.
 /// </para>
 /// <para>
-/// <b>Enforced where it is rendered, too.</b> The broker cannot list a localizer's cultures at
-/// startup the way the authorization server's loader lists its files, so a translation whose
-/// placeholders differ from the English is not used: that key renders in English, every value in
-/// place, and the page is never one that dropped a fact.
+/// <b>Refused at startup, for the cultures the broker can name.</b> <c>MapBoltwayBroker</c> reads every
+/// key through the registered localizer in each culture <c>RequestLocalizationOptions</c> supports
+/// and the current UI culture, and refuses to map the approval pages, with every problem at once,
+/// when <see cref="Problems"/> finds any. A localizer cannot list the cultures it holds, so one it
+/// answers only for a culture outside that set is not seen there.
+/// </para>
+/// <para>
+/// <b>And where it is rendered,</b> for exactly that case: a translation whose placeholders differ
+/// from the English is not used, that key renders in English with every value in place, and the
+/// page is never one that dropped a fact.
 /// </para>
 /// <para>
 /// Refusals keep their English sentence and code on the page: they are the broker's wire, and the
@@ -139,6 +145,50 @@ public static class ApprovalText
         }
 
         return problems;
+    }
+
+    /// <summary>
+    /// What <paramref name="localizer"/> answers for every key, in each of <paramref name="cultures"/>:
+    /// the input <see cref="Problems"/> reads. A key the localizer has no entry for is left out.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Read(IStringLocalizer localizer, IEnumerable<CultureInfo> cultures)
+    {
+        var read = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
+        var previous = CultureInfo.CurrentUICulture;
+
+        try
+        {
+            foreach (var culture in cultures)
+            {
+                var name = culture.Name.Length == 0 ? "(invariant)" : culture.Name;
+
+                if (read.ContainsKey(name))
+                {
+                    continue;
+                }
+
+                // A localizer answers for the current UI culture; there is no other way to ask it.
+                CultureInfo.CurrentUICulture = culture;
+
+                var table = new Dictionary<string, string>(StringComparer.Ordinal);
+
+                foreach (var key in English.Keys)
+                {
+                    if (localizer[key] is { ResourceNotFound: false } text)
+                    {
+                        table[key] = text.Value;
+                    }
+                }
+
+                read[name] = table;
+            }
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previous;
+        }
+
+        return read;
     }
 
     /// <summary>The text as encoded HTML, with already-safe values spliced into its placeholders.</summary>
