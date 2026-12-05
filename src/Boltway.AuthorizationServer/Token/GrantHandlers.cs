@@ -476,7 +476,7 @@ public sealed class RefreshTokenGrant(
 
         // The role gate, against the whole grant's resources rather than the narrower audience this
         // exchange asks for: the refresh token is bound to the full grant (RFC 8707 §2.2), so an
-        // account that lost a role one of them requires has lost the grant. X-43.
+        // account that lost a role one of them requires has lost the grant. X-45.
         if (await Authorize.RoleGate
                 .RefusalAsync(_services, grant.Subject, client, grant.Resources, cancellationToken)
                 .ConfigureAwait(false) is { } roleRefusal)

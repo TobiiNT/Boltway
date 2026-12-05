@@ -283,7 +283,7 @@ public sealed record ClientRecord
 
     /// <summary>
     /// The roles whose accounts may sign in to this client at all; <see langword="null"/> for any
-    /// account. X-43.
+    /// account. X-45.
     /// </summary>
     /// <remarks>
     /// <para>

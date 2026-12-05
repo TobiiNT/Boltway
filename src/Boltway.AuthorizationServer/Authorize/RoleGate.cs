@@ -8,7 +8,7 @@ namespace Boltway.AuthorizationServer.Authorize;
 
 /// <summary>
 /// Applies <see cref="ClientRecord.AllowedRoles"/> and <see cref="ResourceRegistration.AllowedRoles"/>,
-/// in the one place every caller reaches. X-43.
+/// in the one place every caller reaches. X-45.
 /// </summary>
 /// <remarks>
 /// <para>

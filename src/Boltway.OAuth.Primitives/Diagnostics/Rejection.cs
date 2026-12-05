@@ -685,7 +685,7 @@ public enum ReasonCode
 
     /// <summary>
     /// The account holds none of the roles the client, or a resource the request or grant covers,
-    /// allows. X-43.
+    /// allows. X-45.
     /// </summary>
     /// <remarks>
     /// <c>access_denied</c> at <c>/authorize</c>, <c>invalid_grant</c> on a refresh, and

@@ -1516,6 +1516,72 @@ public sealed class StructuralRuleTests
         return versions;
     }
 
+    /// <summary>
+    /// A registration method a shipped string names is one a consumer can call.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A message that says "call this to fix it" is followed literally, so a name that does not
+    /// exist sends the reader to a compile error with nothing else to go on. Found 2026-12-05: two
+    /// <c>UserAdministration</c> failures and one <c>AdminProposals</c> failure named
+    /// <c>AddBoltwayInMemoryStorage</c> and <c>AddBoltwayEntityFrameworkStorage</c>, while the methods
+    /// have always been called <c>...Stores</c>; the third message beside them had it right, which is
+    /// how three copies of one sentence drift when nothing compiles them.
+    /// </para>
+    /// <para>
+    /// The scan reads string constants in IL rather than source, so a concatenation the compiler
+    /// folded is one string here, and a message assembled at run time from <c>nameof</c> is not a
+    /// candidate at all, which is the form that cannot go stale.
+    /// </para>
+    /// </remarks>
+    [Fact]
+    public void A_registration_method_a_message_names_exists()
+    {
+        var pattern = new System.Text.RegularExpressions.Regex(
+            @"\bAddBoltway[A-Za-z]+\b",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        var defined = Il.AllMethods()
+            .Where(m => m.Method.IsPublic && m.Method.IsStatic && m.Type.IsPublic)
+            .Select(m => m.Method.Name)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var named = new List<(string Name, Il.MethodRef Site)>();
+
+        foreach (var (assembly, type, method) in Il.AllMethods())
+        {
+            if (!method.HasBody)
+            {
+                continue;
+            }
+
+            foreach (var instruction in method.Body.Instructions)
+            {
+                if (instruction.OpCode != Mono.Cecil.Cil.OpCodes.Ldstr || instruction.Operand is not string text)
+                {
+                    continue;
+                }
+
+                foreach (System.Text.RegularExpressions.Match match in pattern.Matches(text))
+                {
+                    named.Add((match.Value, new Il.MethodRef(assembly.Name.Name, Il.OutermostType(type), method.Name)));
+                }
+            }
+        }
+
+        var missing = named.Where(n => !defined.Contains(n.Name)).ToList();
+
+        Assert.True(
+            missing.Count == 0,
+            "A string tells its reader to call a method that does not exist:" + Environment.NewLine
+            + string.Join(Environment.NewLine, missing.Select(m => $"  {m.Name} in {m.Site}")));
+
+        // The controls. No string naming a method would make the rule pass over nothing, and a
+        // definition set missing the real registration methods would make it fail for the wrong reason.
+        Assert.NotEmpty(named);
+        Assert.Contains("AddBoltwayInMemoryStores", defined);
+    }
+
     private static bool IsInternalsVisibleTo(CustomAttribute attribute) =>
         string.Equals(
             attribute.AttributeType.FullName,

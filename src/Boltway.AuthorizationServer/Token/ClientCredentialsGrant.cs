@@ -226,7 +226,7 @@ public sealed class ClientCredentialsGrant(
         // entitlement check above gives: a service account whose owner may not use a resource it is
         // scoped for is a configuration mistake, and this is the first place in a position to say
         // so. Without it a gated resource would be reachable by minting a service account for an
-        // account the gate refuses in a browser. X-43.
+        // account the gate refuses in a browser. X-45.
         if (await Authorize.RoleGate
                 .RefusalAsync(_services, owner, client, permitted, cancellationToken)
                 .ConfigureAwait(false) is { } roleRefusal)
@@ -336,7 +336,7 @@ public sealed class ClientCredentialsGrant(
     /// defined by a second, and from that moment could also be issued a token audienced at a third
     /// that defined none of its scopes - a remote-shell resource. Whether that resource refuses a
     /// token carrying none of its scopes is outside this server, so the token should never have
-    /// existed. The role gate (X-43) read the same set, so the fallback also made an owner hold a
+    /// existed. The role gate (X-45) read the same set, so the fallback also made an owner hold a
     /// role on resources its service account had no scope for, and the only way to satisfy it was
     /// to widen those resources' lists.
     /// </para>

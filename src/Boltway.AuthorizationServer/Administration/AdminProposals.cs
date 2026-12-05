@@ -502,7 +502,7 @@ public sealed class AdminProposals(
         store ?? throw new AdminProposalException(
             "no_proposal_store",
             "This deployment registered no IAdminProposalStore, so nothing can be proposed or approved. "
-            + "AddBoltwayInMemoryStores and AddBoltwayEntityFrameworkStorage both register one.");
+            + "AddBoltwayInMemoryStores and AddBoltwayEntityFrameworkStores both register one.");
 
     /// <summary>
     /// One audit line about a proposal, filed against the account it is about when that account exists, so

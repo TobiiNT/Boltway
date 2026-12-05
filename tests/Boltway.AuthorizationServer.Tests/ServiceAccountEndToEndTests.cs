@@ -601,7 +601,7 @@ public sealed class ServiceAccountEndToEndTests
 
     /// <summary>
     /// A resource's role list binds a service account: an owner holding none of its roles is refused.
-    /// X-43.
+    /// X-45.
     /// </summary>
     /// <remarks>
     /// Otherwise a resource gated to some roles would be reachable by minting a service account for an
@@ -824,7 +824,7 @@ public sealed class ServiceAccountEndToEndTests
     }
 
     /// <summary>
-    /// The role gate reads the resources the scopes are for, not every registered one. X-43.
+    /// The role gate reads the resources the scopes are for, not every registered one. X-45.
     /// </summary>
     /// <remarks>
     /// Red before the fix: the gate ran over every registered resource in the ambiguous case, so an

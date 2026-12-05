@@ -314,7 +314,7 @@ public static class AuthorizeEndpoint
         context.Subject = user!.Value.Subject;
         context.AuthTime = user.Value.AuthenticatedAt;
 
-        // Who may use this client, and these resources, at all - X-43. Ahead of the entitlement
+        // Who may use this client, and these resources, at all - X-45. Ahead of the entitlement
         // filter because it is the larger question: an account the client does not admit has no
         // narrower grant to be given, and the consent page should not be shown to it either.
         if (await RoleGate.RefusalAsync(
