@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Boltway.Broker.Approvals;
 using Boltway.Broker.Configuration;
 using Boltway.Broker.GitHub;
 using Boltway.Broker.Locking;
@@ -8,6 +10,7 @@ using Boltway.Broker.Mcp;
 using Boltway.Broker.Rules;
 using Boltway.Broker.Secrets;
 using Boltway.OAuth.Net;
+using Boltway.OAuth.Primitives.Ids;
 using Boltway.ResourceServer.Authorization;
 using Boltway.ResourceServer.DependencyInjection;
 using Boltway.ResourceServer.Endpoints;
@@ -16,6 +19,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol;
@@ -36,7 +40,10 @@ public static class BrokerServiceCollectionExtensions
     /// <para>
     /// <b>Seams are <c>TryAdd</c>, so a replacement goes BEFORE this call.</b> Register an
     /// <see cref="IBrokerRuleSource"/>, an <see cref="IBrokerRuleMatcher"/> or an
-    /// <see cref="IUpstreamJsonClient"/> first and the default is never added. Only a rule source registered first spares the rule file: the check runs inside
+    /// <see cref="IUpstreamJsonClient"/> first and the default is never added. With approvals on, the
+    /// same holds for <see cref="IApprovalStore"/>, <see cref="IApprovalNotifier"/>,
+    /// <see cref="IPasskeyStore"/> and <see cref="IUpstreamEndpointClient"/>, whose defaults are
+    /// in memory, a log line, in memory, and the guarded transport. Only a rule source registered first spares the rule file: the check runs inside
     /// this call and cannot see a registration made after it, so a source added later still needs a
     /// valid <see cref="BrokerOptions.RuleFile"/> and the file is still read. A <c>TryAdd</c> made
     /// after this call does nothing at all.
@@ -77,7 +84,8 @@ public static class BrokerServiceCollectionExtensions
             readRuleFile: !ruleSourceReplaced,
             secretSourceRegistered,
             out var rules,
-            out var gitHub);
+            out var gitHub,
+            out var approval);
 
         if (problems.Count > 0)
         {
@@ -122,6 +130,32 @@ public static class BrokerServiceCollectionExtensions
         // The one path both doors take, the route and the MCP tool (S-84).
         services.AddSingleton<GitHubTokenIssuer>();
 
+        // Approvals (S-80, S-81), when configured. Seams, so a deployment with more than one replica
+        // registers a shared store first; the defaults are per process, and the authorization
+        // server host's "Before the second replica" table says which of them that breaks.
+        if (approval is { } approvalSettings && IssuerString.TryCreate(options.AuthorizationServer, out var issuer, out _))
+        {
+            services.AddSingleton(approvalSettings);
+            services.AddSingleton(new BrokerIdentity(issuer, options.Resource!));
+            services.TryAddSingleton<IApprovalStore, InMemoryApprovalStore>();
+            services.TryAddSingleton<IApprovalNotifier, LoggingApprovalNotifier>();
+            services.TryAddSingleton<IPasskeyStore, InMemoryPasskeyStore>();
+
+            // The sign-in's code exchange goes through the guarded transport like every other
+            // outbound call (S-78). AddJwksSigningKeys registers the same default with TryAdd.
+            services.TryAddSingleton<IUpstreamEndpointClient>(sp => new UpstreamEndpointClient(
+                sp.GetService<UpstreamEndpointClientOptions>(),
+                resolver: null,
+                sp.GetRequiredService<TimeProvider>()));
+            services.AddSingleton<ApprovalService>();
+            services.AddSingleton<ApproverSignIn>();
+
+            // The sign-in returns with its code in the query string, which the framework's request
+            // lines would log (S-77). HostingRequestLogCap has the measurement.
+            services.AddLogging();
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<LoggerFilterOptions>, HostingRequestLogCap>());
+        }
+
         // The emergency lock (S-82). Not a seam: a replacement that answered differently would be a
         // way to unlock the broker that the option does not show.
         services.AddSingleton(sp => new BrokerLock(options.EmergencyLock, sp.GetRequiredService<ILogger<BrokerLock>>()));
@@ -138,10 +172,16 @@ public static class BrokerServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<LoggerFilterOptions>, McpSdkLogCap>());
 
         // The lock's filter covers every tool call, those listed now and any added later (S-82).
-        services.AddMcpServer(o => o.ServerInfo = new() { Name = "boltway-broker", Version = ThisVersion })
+        var mcp = services.AddMcpServer(o => o.ServerInfo = new() { Name = "boltway-broker", Version = ThisVersion })
             .WithHttpTransport()
             .WithTools<BrokerTools>(Wire)
             .WithRequestFilters(filters => filters.AddCallToolFilter(BrokerLock.Filter));
+
+        // Listed only where there is an approval for it to report on (N-06).
+        if (approval is not null)
+        {
+            mcp.WithTools<ApprovalTools>(Wire);
+        }
 
         return services;
     }
@@ -183,7 +223,9 @@ public static class BrokerServiceCollectionExtensions
     /// <remarks>
     /// <para>
     /// <b>One credential route, <c>POST /v1/github/token</c>, and one MCP endpoint</b>, behind a valid
-    /// token like every path but the two above; <c>GitHubTokenEndpoint</c> and <c>BrokerTools</c>
+    /// token like every path but the two above; with approvals on, the collection route
+    /// <c>POST /v1/approvals/{id}/token</c> beside it, and the approver's pages, which a browser reaches
+    /// without a token and which check the approver's sign-in instead (<c>ApprovalEndpoints</c>); <c>GitHubTokenEndpoint</c> and <c>BrokerTools</c>
     /// document them, and both reach GitHub through <c>GitHubTokenIssuer</c> (S-84). A caller with a
     /// valid token gets <c>404</c> on any other path; a caller without one gets <c>401</c> on every
     /// path but the two anonymous ones.
@@ -225,12 +267,20 @@ public static class BrokerServiceCollectionExtensions
         endpoints.MapProtectedResourceMetadata();
 
         // Every route that answers a client goes in this group, and the group answers the emergency
-        // lock before any of them reads a request (S-82). The approval routes (S-80) belong here too;
+        // lock before any of them reads a request (S-82), the approval routes (S-80) included;
         // EmergencyLockTests reads the routing table, so one mapped outside it fails that test.
         var calls = endpoints.MapGroup(string.Empty);
         ((IEndpointConventionBuilder)calls).Add(BrokerLock.Gate);
 
         calls.MapPost(GitHubTokenEndpoint.Path, GitHubTokenEndpoint.HandleAsync);
+
+        // The approval pages and the collection route (S-80, S-81), only where approvals are on, so a
+        // broker without them has no page that could never approve anything.
+        if (endpoints.ServiceProvider.GetService<ApprovalSettings>() is not null)
+        {
+            RefuseBrokenTranslations(endpoints.ServiceProvider);
+            ApprovalEndpoints.Map(calls);
+        }
 
         // RequireBearer, as the host's default already demands, stated on the endpoint so it holds if
         // that default ever changes. Not RequireScope: one endpoint carries every tool, and a scope
@@ -240,5 +290,33 @@ public static class BrokerServiceCollectionExtensions
         endpoints.MapFallback("{*path}", () => Results.NotFound());
 
         return endpoints;
+    }
+
+    /// <summary>
+    /// Refuse a translation of the approval pages whose placeholders differ from the English, with
+    /// every problem at once, before the pages are mapped.
+    /// </summary>
+    /// <remarks>
+    /// Here rather than in <see cref="AddBoltwayBroker"/>, because the localizer is registered before
+    /// that call and may be a factory, so only a built container can answer it. The pages would render
+    /// such a key in English anyway (<see cref="ApprovalText"/>); refusing to start is how the
+    /// deployment learns its translation is not the one being shown, rather than finding English on
+    /// the page an approver reads, as the authorization server's pages refuse theirs.
+    /// </remarks>
+    private static void RefuseBrokenTranslations(IServiceProvider services)
+    {
+        if (services.GetService<IStringLocalizer<ApprovalTextResources>>() is not { } localizer)
+        {
+            return;
+        }
+
+        IEnumerable<CultureInfo> cultures = services.GetService<IOptions<RequestLocalizationOptions>>()?.Value.SupportedUICultures ?? [];
+        var problems = ApprovalText.Problems(ApprovalText.Read(localizer, cultures.Append(CultureInfo.CurrentUICulture)));
+
+        if (problems.Count > 0)
+        {
+            throw new BrokerConfigurationException(
+                [.. problems.Select(p => new BrokerConfigurationProblem("IStringLocalizer<ApprovalTextResources>", p))]);
+        }
     }
 }

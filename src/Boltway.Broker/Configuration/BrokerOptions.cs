@@ -1,3 +1,4 @@
+using Boltway.Broker.Approvals;
 using Boltway.Broker.GitHub;
 
 namespace Boltway.Broker.Configuration;
@@ -48,10 +49,10 @@ public sealed class BrokerOptions
     /// <para>
     /// <b>Where it is checked, and why there.</b> At the two doors, before either reads a request:
     /// every route <c>MapBoltwayBroker</c> maps behind a token is in one group whose convention
-    /// answers the lock, and every MCP tool call passes one filter that does. Approvals (S-80) are not
-    /// built; when they are, a pending approval is something a client asks about and an approver
-    /// answers through one of those doors, so the lock covers it with no code of its own, provided
-    /// its routes are mapped in that group. <c>EmergencyLockTests</c> reads the routing table and the
+    /// answers the lock, and every MCP tool call passes one filter that does. A pending approval
+    /// (S-80) is something a client asks about and an approver answers through one of those doors, so
+    /// the lock covers the approval pages, the collection route and <c>approval_status</c> with no code
+    /// of its own: their routes are mapped in that group. <c>EmergencyLockTests</c> reads the routing table and the
     /// tool listing rather than a list of names, so a route or a tool the lock does not cover fails
     /// it the day it is added.
     /// </para>
@@ -64,6 +65,12 @@ public sealed class BrokerOptions
     /// with a failure. Its problems are reported as <c>GitHub.&lt;member&gt;</c>.
     /// </summary>
     public GitHubAppOptions GitHub { get; } = new();
+
+    /// <summary>
+    /// Approvals (S-80, S-81): off unless a member is set. Required when the rule file has an
+    /// <c>approve</c> rule. Its problems are reported as <c>Approval.&lt;member&gt;</c>.
+    /// </summary>
+    public ApprovalOptions Approval { get; } = new();
 }
 
 /// <summary>One thing wrong with a broker's configuration.</summary>

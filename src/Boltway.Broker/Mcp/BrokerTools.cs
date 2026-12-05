@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Text.Json.Serialization;
+using Boltway.Broker.Approvals;
 using Boltway.Broker.GitHub;
 using Boltway.Broker.Matching;
 using Boltway.Broker.Rules;
@@ -26,10 +27,12 @@ namespace Boltway.Broker.Mcp;
 /// route reads it too.
 /// </para>
 /// <para>
-/// <b>No <c>approval_status</c> tool, on purpose (N-06).</b> Approval (S-80) is not built: there is no
-/// approval id a client could hold and nothing a status could report. A tool that answered "pending"
-/// or "unknown" for every id would advertise a capability with nothing behind it, and a model reading
-/// the listing would wait on it. It lands with approvals.
+/// <b><c>approval_status</c> is listed only where approvals are configured (N-06)</b>, from
+/// <see cref="ApprovalTools"/>: on a broker that cannot hold a request there is no approval id a client
+/// could hold, and a tool that answered "unknown" for every id would advertise a capability with
+/// nothing behind it. A request an <c>approve</c> rule holds is a tool error from <c>github_token</c>
+/// with the code <c>approval_required</c> and the approval id in its text: the result's shape stays the
+/// route's <c>200</c>, and the model is told plainly that it has no token yet.
 /// </para>
 /// <para>
 /// <b>A refusal is a tool error carrying the route's code and sentence</b>, through
@@ -61,8 +64,10 @@ internal sealed class BrokerTools(IServiceProvider services)
         + "Returns the token, when it expires, and the repositories and permissions it covers. Use the token "
         + "as a bearer for GitHub's API or as the password for git over HTTPS, and do not write it anywhere. "
         + "A refusal names its reason code and, where a rule decided, the rule's id: no_rule_for_client, "
-        + "not_covered_by_one_rule, empty_request, denied_by_rule, denied_by_unless, approval_not_available "
-        + "(the rule needs a person's approval, which this broker cannot ask for yet), invalid_request, or a "
+        + "not_covered_by_one_rule, empty_request, denied_by_rule, denied_by_unless, approval_required (the rule "
+        + "needs a person's approval: the error carries an approval_id; a named person signs it with a passkey "
+        + "on the broker's page, and approval_status then returns the token, once), approval_not_available "
+        + "(the rule needs a person's approval and this broker has approvals off), invalid_request, or a "
         + "failure reaching GitHub, or broker_locked (the operator has locked the broker; nothing is answered "
         + "until they unlock it, so retrying does not help). Call list_rules to see what this client may ask for.")]
     public async Task<GitHubTokenView> GitHubTokenAsync(
@@ -98,22 +103,29 @@ internal sealed class BrokerTools(IServiceProvider services)
             throw Refuse(refusal);
         }
 
-        var minted = outcome.Minted!;
+        if (outcome.Held is { } held)
+        {
+            throw ApprovalTools.Required(services, held);
+        }
 
-        return new GitHubTokenView(
+        return View(outcome.Minted!);
+    }
+
+    /// <summary>A minted token as the tools return it: the route's <c>200</c> body.</summary>
+    internal static GitHubTokenView View(MintedInstallationToken minted) =>
+        new(
             minted.Token,
             minted.ExpiresAt.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
             [.. minted.Repositories],
             minted.Permissions.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal));
-    }
 
     /// <summary>The rules that name the calling client.</summary>
     /// <returns>The client and its rules, by id.</returns>
     [McpServerTool(Name = ListRules, ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true)]
     [Description("List the broker's rules that name the calling client, which is the client_id in this "
         + "connection's access token. Each rule has an id, an effect (allow: github_token answers; approve: "
-        + "a person must approve, which this broker cannot ask for yet, so github_token refuses; deny: "
-        + "refused), the repositories and the highest level per permission it names, and an optional "
+        + "a person the rule names must approve each request with a passkey before approval_status returns its "
+        + "token; deny: refused), the repositories and the highest level per permission it names, and an optional "
         + "'unless' that refuses part of it. A github_token request is answered only when one allow rule "
         + "covers all of it and no deny, unless or approve rule touches it. An empty list means no rule "
         + "names this client and every request from it is refused. Holds no secret and no token.")]

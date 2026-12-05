@@ -13,9 +13,8 @@ public enum RuleEffect
     Allow = 1,
 
     /// <summary>
-    /// <c>approve</c>: nothing is minted until a person signs the exact request (S-80). The signing is
-    /// not built yet; the matcher already decides it, so a rule file written today means the same
-    /// thing when it is.
+    /// <c>approve</c>: nothing is minted until a person the rule's <c>approvers</c> names signs the
+    /// exact request with a passkey, and the client that asked collects it (S-80).
     /// </summary>
     Approve = 2,
 

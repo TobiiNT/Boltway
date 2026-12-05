@@ -1,3 +1,4 @@
+using Boltway.Broker.Approvals;
 using Boltway.Broker.Configuration;
 using Boltway.Broker.DependencyInjection;
 using Boltway.Broker.GitHub;
@@ -48,6 +49,23 @@ namespace Boltway.Broker.Host;
 /// <item><term><c>GITHUB_APP_JWT_LIFETIME_SECONDS</c></term><description>
 /// Optional. How long the App's JWT lives, 300 unless set, at most 600.
 /// </description></item>
+/// <item><term><c>APPROVAL_ORIGIN</c></term><description>
+/// Optional; turns approvals on (S-80). The broker's origin as a browser writes it,
+/// <c>https://broker.example.com</c>: the approval page's address and the origin a passkey must sign.
+/// Required when the rule file has an <c>approve</c> rule.
+/// </description></item>
+/// <item><term><c>APPROVAL_SIGN_IN_CLIENT_ID</c></term><description>
+/// With approvals: the public client at the authorization server an approver signs in through, with
+/// the redirect URI <c>APPROVAL_ORIGIN/sign-in/callback</c> and the <c>openid</c> scope.
+/// </description></item>
+/// <item><term><c>APPROVAL_RP_ID</c>, <c>APPROVAL_AUTHORIZATION_ENDPOINT</c>, <c>APPROVAL_TOKEN_ENDPOINT</c></term><description>
+/// Optional. The WebAuthn RP ID, the origin's host unless set; the authorization server's endpoints,
+/// the issuer followed by <c>/authorize</c> and <c>/token</c> unless set.
+/// </description></item>
+/// <item><term><c>PASSKEY_FILE</c></term><description>
+/// With approvals: the file passkeys and enrolment invitations are kept in, which the host's
+/// <c>enrol-passkey</c> command writes too (<see cref="PasskeyCommands"/>). Its directory must exist.
+/// </description></item>
 /// <item><term><c>EMERGENCY_LOCK</c></term><description>
 /// Optional. <c>true</c> refuses every call with <c>423 broker_locked</c> (S-82,
 /// <see cref="BrokerOptions.EmergencyLock"/>); <c>false</c>, empty or unset leaves the broker open.
@@ -87,7 +105,21 @@ public static class BrokerHost
         [GitHubSetting(nameof(GitHubAppOptions.PrivateKeySecretId))] = "GITHUB_APP_PRIVATE_KEY_SECRET",
         [GitHubSetting(nameof(GitHubAppOptions.ApiBaseUrl))] = "GITHUB_API_URL",
         [GitHubSetting(nameof(GitHubAppOptions.JwtLifetime))] = "GITHUB_APP_JWT_LIFETIME_SECONDS",
+        [ApprovalSetting(nameof(ApprovalOptions.PublicOrigin))] = ApprovalOrigin,
+        [ApprovalSetting(nameof(ApprovalOptions.RelyingPartyId))] = "APPROVAL_RP_ID",
+        [ApprovalSetting(nameof(ApprovalOptions.SignInClientId))] = "APPROVAL_SIGN_IN_CLIENT_ID",
+        [ApprovalSetting(nameof(ApprovalOptions.AuthorizationEndpoint))] = "APPROVAL_AUTHORIZATION_ENDPOINT",
+        [ApprovalSetting(nameof(ApprovalOptions.TokenEndpoint))] = "APPROVAL_TOKEN_ENDPOINT",
     };
+
+    /// <summary>The variable naming the broker's public origin, which turns approvals on.</summary>
+    public const string ApprovalOrigin = "APPROVAL_ORIGIN";
+
+    /// <summary>
+    /// The variable naming the passkey file, shared by the server and the host's passkey commands.
+    /// Required with approvals on, unless an <see cref="IPasskeyStore"/> was registered first.
+    /// </summary>
+    public const string PasskeyFile = "PASSKEY_FILE";
 
     /// <summary>The variable that turns the emergency lock on.</summary>
     private const string EmergencyLock = "EMERGENCY_LOCK";
@@ -126,6 +158,25 @@ public static class BrokerHost
             }
         }
 
+        var approvalsOn = ApprovalVariables().Any(v => !string.IsNullOrEmpty(configuration[v]));
+
+        // Before the broker, for the same reason as the secret source. The file rather than the
+        // library's in-memory default, because the host's enrol-passkey command is a second process
+        // and has to write where the server reads (S-81).
+        if (approvalsOn && !services.Any(d => d.ServiceType == typeof(IPasskeyStore)))
+        {
+            var passkeyFile = configuration[PasskeyFile];
+
+            if (FilePasskeyStore.Check(passkeyFile) is { Count: > 0 } passkeyProblems)
+            {
+                problems.AddRange(passkeyProblems.Select(p => new BrokerConfigurationProblem(PasskeyFile, p)));
+            }
+            else
+            {
+                services.AddSingleton<IPasskeyStore>(new FilePasskeyStore(passkeyFile!));
+            }
+        }
+
         try
         {
             services.AddBoltwayBroker(options =>
@@ -135,6 +186,11 @@ public static class BrokerHost
                 options.RuleFile = configuration[Settings[nameof(BrokerOptions.RuleFile)]];
                 options.EmergencyLock = ReadLock(configuration, problems);
                 ConfigureGitHub(options.GitHub, configuration, problems);
+                options.Approval.PublicOrigin = configuration[ApprovalOrigin];
+                options.Approval.RelyingPartyId = configuration["APPROVAL_RP_ID"];
+                options.Approval.SignInClientId = configuration["APPROVAL_SIGN_IN_CLIENT_ID"];
+                options.Approval.AuthorizationEndpoint = configuration["APPROVAL_AUTHORIZATION_ENDPOINT"];
+                options.Approval.TokenEndpoint = configuration["APPROVAL_TOKEN_ENDPOINT"];
             });
         }
         catch (BrokerConfigurationException e)
@@ -198,6 +254,11 @@ public static class BrokerHost
     }
 
     private static string GitHubSetting(string member) => nameof(BrokerOptions.GitHub) + "." + member;
+
+    private static string ApprovalSetting(string member) => nameof(BrokerOptions.Approval) + "." + member;
+
+    private static IEnumerable<string> ApprovalVariables() =>
+        Settings.Where(s => s.Key.StartsWith(nameof(BrokerOptions.Approval) + ".", StringComparison.Ordinal)).Select(s => s.Value);
 
     /// <summary>Copy the GitHub settings in. An unset optional one keeps the library's default.</summary>
     private static void ConfigureGitHub(GitHubAppOptions gitHub, IConfiguration configuration, List<BrokerConfigurationProblem> problems)

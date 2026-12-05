@@ -29,8 +29,8 @@ namespace Boltway.Broker.Locking;
 /// </para>
 /// <para>
 /// <b>At the doors rather than in <see cref="GitHubTokenIssuer"/></b>, although that is the one path
-/// that mints. <c>list_rules</c> does not go through it, and neither will the approval routes and
-/// <c>approval_status</c> (S-80); a lock in the issuer alone would leave them answering. A gate on
+/// that mints. <c>list_rules</c> does not go through it, and neither do the approval pages and
+/// <c>approval_status</c> (S-80, S-81); a lock in the issuer alone would leave them answering. A gate on
 /// the group and a filter on every tool cover what is added later without anyone remembering to.
 /// </para>
 /// </remarks>

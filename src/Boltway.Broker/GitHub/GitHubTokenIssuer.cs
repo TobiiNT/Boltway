@@ -1,4 +1,5 @@
 using System.Globalization;
+using Boltway.Broker.Approvals;
 using Boltway.Broker.Matching;
 using Boltway.Broker.Rules;
 using Boltway.ResourceServer.Bearer;
@@ -29,24 +30,30 @@ internal sealed record BrokerRefusal(int Status, string Code, string Description
         new(StatusCodes.Status400BadRequest, "invalid_request", problem);
 }
 
-/// <summary>What one request came to: a token, or a refusal. Exactly one is set.</summary>
+/// <summary>What one request came to: a token, a request held for a person, or a refusal. Exactly one is set.</summary>
 internal sealed class GitHubTokenOutcome
 {
-    private GitHubTokenOutcome(MintedInstallationToken? minted, BrokerRefusal? refusal)
+    private GitHubTokenOutcome(MintedInstallationToken? minted, PendingApproval? held, BrokerRefusal? refusal)
     {
         Minted = minted;
+        Held = held;
         Refusal = refusal;
     }
 
     /// <summary>The token, when one was minted.</summary>
     internal MintedInstallationToken? Minted { get; }
 
+    /// <summary>The request a rule held for a person, when it waits (S-80).</summary>
+    internal PendingApproval? Held { get; }
+
     /// <summary>The refusal, when nothing was minted.</summary>
     internal BrokerRefusal? Refusal { get; }
 
-    internal static GitHubTokenOutcome Of(MintedInstallationToken minted) => new(minted, null);
+    internal static GitHubTokenOutcome Of(MintedInstallationToken minted) => new(minted, null, null);
 
-    internal static GitHubTokenOutcome Of(BrokerRefusal refusal) => new(null, refusal);
+    internal static GitHubTokenOutcome Of(PendingApproval held) => new(null, held, null);
+
+    internal static GitHubTokenOutcome Of(BrokerRefusal refusal) => new(null, null, refusal);
 }
 
 /// <summary>
@@ -62,10 +69,12 @@ internal sealed class GitHubTokenOutcome
 /// outcome in its own shape.
 /// </para>
 /// <para>
-/// <b>An <c>approve</c> rule is refused, not answered with an approval id.</b> Approval (S-80) is not
-/// built, so an approval id would name something nobody can act on: a promise with nothing behind it
-/// (N-06). The refusal has its own code, so a client can tell "a person must sign this, and this broker
-/// cannot ask one" from "no rule allows this".
+/// <b>An <c>approve</c> rule holds the request</b> (S-80): with approvals configured it is stored and
+/// answered with an approval id, and minted here, exactly as stored, when the client that asked
+/// collects it after a person signed it (<see cref="CollectAsync"/>). Without approvals configured it
+/// is refused as <c>approval_not_available</c>: an approval id would name something nobody can act on
+/// (N-06). A rule file with an <c>approve</c> rule does not start without approvals, so that refusal
+/// is reached only through a replaced rule source.
 /// </para>
 /// <para>
 /// <b>The token leaves in the outcome and nowhere else (S-77).</b> The mint line names the client, the
@@ -77,21 +86,24 @@ internal sealed partial class GitHubTokenIssuer
     /// <summary>The claim the client is read from. See <see cref="ClientIdOf"/>.</summary>
     internal const string ClientIdClaim = "client_id";
 
-    /// <summary>The wire code for an <c>approve</c> decision while approval is not built.</summary>
+    /// <summary>The wire code for an <c>approve</c> decision on a broker with approvals not configured.</summary>
     internal const string ApprovalNotAvailable = "approval_not_available";
 
     private readonly CredentialRequestAuthorizer _authorizer;
     private readonly GitHubInstallationTokenMinter _minter;
     private readonly ILogger<GitHubTokenIssuer> _logger;
+    private readonly ApprovalService? _approvals;
 
     public GitHubTokenIssuer(
         CredentialRequestAuthorizer authorizer,
         GitHubInstallationTokenMinter minter,
-        ILogger<GitHubTokenIssuer> logger)
+        ILogger<GitHubTokenIssuer> logger,
+        ApprovalService? approvals = null)
     {
         _authorizer = authorizer ?? throw new ArgumentNullException(nameof(authorizer));
         _minter = minter ?? throw new ArgumentNullException(nameof(minter));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _approvals = approvals;
     }
 
     /// <summary>
@@ -180,15 +192,92 @@ internal sealed partial class GitHubTokenIssuer
                 return GitHubTokenOutcome.Of(new BrokerRefusal(
                     StatusCodes.Status403Forbidden, decision.ReasonCode, decision.Description, decision.RuleId));
 
-            case DecisionOutcome.Approve:
+            case DecisionOutcome.Approve when _approvals is null:
                 return GitHubTokenOutcome.Of(new BrokerRefusal(
                     StatusCodes.Status403Forbidden,
                     ApprovalNotAvailable,
-                    $"Rule '{decision.RuleId}' requires a person to approve this request, and approval is not built in "
-                    + "this version of the broker, so nothing was minted.",
+                    $"Rule '{decision.RuleId}' requires a person to approve this request, and approvals are not configured "
+                    + "on this broker, so nothing was minted.",
                     decision.RuleId));
+
+            case DecisionOutcome.Approve:
+                var (held, refusal) = await _approvals.HoldAsync(decision, cancellationToken).ConfigureAwait(false);
+                return held is not null ? GitHubTokenOutcome.Of(held) : GitHubTokenOutcome.Of(refusal!);
         }
 
+        return await MintAsync(clientId, decision.RuleId, request, approvalId: null, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Collect an approved request: mint exactly what was stored, once, for the client that asked
+    /// (S-80). A request still waiting answers its approval; anything else is a refusal naming why.
+    /// </summary>
+    /// <param name="clientId">The validated token's <c>client_id</c>.</param>
+    /// <param name="approvalId">The approval id the client was given.</param>
+    /// <param name="cancellationToken">The request's cancellation.</param>
+    /// <returns>The token, the request still waiting, or the refusal.</returns>
+    /// <remarks>
+    /// <para>
+    /// Minted here rather than when the person signed, so a request nobody collects is never minted at
+    /// all, and the token exists only in the one response that carries it (S-77). A mint that fails
+    /// leaves the request approved, and the client may try again until it expires.
+    /// </para>
+    /// <para>
+    /// <b>"Fails" includes a mint that never returns.</b> The claim is released in a <c>finally</c>, so a
+    /// client that hangs up mid-mint, or a secret source or signer that throws something other than a
+    /// mint failure, leaves the request approved too. Released only after a mint, the claim outlived
+    /// any of those: every retry was <c>409 collection_in_progress</c> until the request expired, and
+    /// the person had to approve again. Only a token in hand makes the request collected.
+    /// </para>
+    /// <para>
+    /// <b>What is minted is the request as it was held</b>: its rule and approvers were read when it was
+    /// held, and the rule source is not asked again here, so a rule changed after that, or a replaced
+    /// <see cref="IBrokerRuleSource"/> answering differently, does not reach a held request. It expires
+    /// within its lifetime.
+    /// </para>
+    /// </remarks>
+    internal async Task<GitHubTokenOutcome> CollectAsync(string clientId, string approvalId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(clientId);
+        ArgumentNullException.ThrowIfNull(approvalId);
+
+        if (_approvals is null)
+        {
+            return GitHubTokenOutcome.Of(new BrokerRefusal(
+                StatusCodes.Status404NotFound, "approval_unknown", "Approvals are not configured on this broker, so no approval has this id."));
+        }
+
+        var (claimed, waiting, refusal) = await _approvals.ClaimAsync(clientId, approvalId, cancellationToken).ConfigureAwait(false);
+
+        if (waiting is not null)
+        {
+            return GitHubTokenOutcome.Of(waiting);
+        }
+
+        if (claimed is null)
+        {
+            return GitHubTokenOutcome.Of(refusal!);
+        }
+
+        var minted = false;
+
+        try
+        {
+            var outcome = await MintAsync(clientId, claimed.RuleId, claimed.Request, claimed.Id, cancellationToken).ConfigureAwait(false);
+            minted = outcome.Minted is not null;
+            return outcome;
+        }
+        finally
+        {
+            // Without the request's token, which is already cancelled when a hang-up is why this runs.
+            await _approvals.FinishAsync(claimed, minted).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Mint exactly <paramref name="request"/>, and write the mint line.</summary>
+    private async Task<GitHubTokenOutcome> MintAsync(
+        string clientId, string? ruleId, CredentialRequest request, string? approvalId, CancellationToken cancellationToken)
+    {
         MintedInstallationToken minted;
 
         try
@@ -197,7 +286,7 @@ internal sealed partial class GitHubTokenIssuer
         }
         catch (MintFailedException e)
         {
-            LogMint(LogLevel.Error, Code(e.Failure), clientId, decision.RuleId, request, e.Message);
+            LogMint(LogLevel.Error, Code(e.Failure), clientId, ruleId, approvalId, request, e.Message);
 
             var (status, description) = Reply(e);
 
@@ -205,11 +294,11 @@ internal sealed partial class GitHubTokenIssuer
                 status,
                 Code(e.Failure),
                 description,
-                decision.RuleId,
+                ruleId,
                 e.Failure is MintFailure.UpstreamRateLimited ? 30 : null));
         }
 
-        LogMint(LogLevel.Information, "minted", clientId, decision.RuleId, request, null, minted.ExpiresAt);
+        LogMint(LogLevel.Information, "minted", clientId, ruleId, approvalId, request, null, minted.ExpiresAt);
 
         return GitHubTokenOutcome.Of(minted);
     }
@@ -251,6 +340,7 @@ internal sealed partial class GitHubTokenIssuer
         string outcome,
         string clientId,
         string? ruleId,
+        string? approvalId,
         CredentialRequest request,
         string? detail,
         DateTimeOffset? expiresAt = null)
@@ -261,7 +351,7 @@ internal sealed partial class GitHubTokenIssuer
             var permissions = request.PermissionsForLog();
             var text = detail ?? "Expires " + expiresAt?.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture) + ".";
 
-            Log.Mint(_logger, level, outcome, clientId, ruleId ?? "-", repositories, permissions, text);
+            Log.Mint(_logger, level, outcome, clientId, ruleId ?? "-", approvalId ?? "-", repositories, permissions, text);
         }
     }
 
@@ -271,14 +361,15 @@ internal sealed partial class GitHubTokenIssuer
         [LoggerMessage(
             EventId = 301,
             EventName = "BrokerMint",
-            Message = "Broker mint {MintOutcome} for client {ClientId} by rule {RuleId}; requested repositories "
-                + "{Repositories}, permissions {Permissions}. {Detail}")]
+            Message = "Broker mint {MintOutcome} for client {ClientId} by rule {RuleId}, approval {ApprovalId}; requested "
+                + "repositories {Repositories}, permissions {Permissions}. {Detail}")]
         internal static partial void Mint(
             ILogger logger,
             LogLevel level,
             string mintOutcome,
             string clientId,
             string ruleId,
+            string approvalId,
             string repositories,
             string permissions,
             string detail);

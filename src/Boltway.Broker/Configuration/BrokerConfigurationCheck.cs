@@ -1,3 +1,4 @@
+using Boltway.Broker.Approvals;
 using Boltway.Broker.GitHub;
 using Boltway.Broker.Rules;
 using Boltway.Broker.Secrets;
@@ -34,15 +35,18 @@ internal static class BrokerConfigurationCheck
     /// <param name="secretSourceRegistered">Whether an <see cref="ISecretSource"/> was registered before the call.</param>
     /// <param name="rules">The loaded rules, when <paramref name="readRuleFile"/> and nothing is wrong.</param>
     /// <param name="gitHub">The checked GitHub App settings, when they have no problem.</param>
+    /// <param name="approval">The checked approval settings, when approvals are configured and have no problem.</param>
     /// <returns>Every problem. Empty when the configuration is usable.</returns>
     internal static List<BrokerConfigurationProblem> Run(
         BrokerOptions options,
         bool readRuleFile,
         bool secretSourceRegistered,
         out RuleSet? rules,
-        out GitHubAppSettings? gitHub)
+        out GitHubAppSettings? gitHub,
+        out ApprovalSettings? approval)
     {
         rules = null;
+        approval = null;
         var problems = new List<BrokerConfigurationProblem>();
 
         if (!secretSourceRegistered)
@@ -77,6 +81,12 @@ internal static class BrokerConfigurationCheck
         problems.AddRange(options.GitHub.Check(out gitHub)
             .Select(p => new BrokerConfigurationProblem(nameof(BrokerOptions.GitHub) + "." + p.Member, p.Problem)));
 
+        if (options.Approval.IsConfigured)
+        {
+            problems.AddRange(options.Approval.Check(options.AuthorizationServer, out approval)
+                .Select(p => new BrokerConfigurationProblem(nameof(BrokerOptions.Approval) + "." + p.Member, p.Problem)));
+        }
+
         if (!readRuleFile)
         {
             return problems;
@@ -93,6 +103,16 @@ internal static class BrokerConfigurationCheck
 
         var loaded = RuleFileLoader.Load(options.RuleFile);
         problems.AddRange(loaded.Problems.Select(p => new BrokerConfigurationProblem(nameof(BrokerOptions.RuleFile), p)));
+
+        // An approve rule on a broker that cannot ask anybody would hold requests nobody can approve,
+        // and answer every one of them as though somebody could (S-83).
+        if (!options.Approval.IsConfigured && loaded.Rules?.Rules.FirstOrDefault(r => r.Effect is RuleEffect.Approve) is { } held)
+        {
+            problems.Add(new(
+                nameof(BrokerOptions.RuleFile),
+                $"rule '{held.Id}' is an approve rule, and approvals are not configured (Approval.PublicOrigin and "
+                + "Approval.SignInClientId), so nobody could approve what it holds."));
+        }
 
         if (problems.Count == 0)
         {

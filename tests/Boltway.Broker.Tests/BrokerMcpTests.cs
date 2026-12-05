@@ -27,7 +27,8 @@ public sealed class BrokerMcpTests : IAsyncLifetime
           { "id": "client-a-not-c", "client_id": "client-a", "effect": "deny",
             "repositories": ["service-c"], "permissions": { "contents": "read" } },
           { "id": "client-a-admin-needs-a-person", "client_id": "client-a", "effect": "approve",
-            "repositories": ["service-a"], "permissions": { "administration": "read" } },
+            "repositories": ["service-a"], "permissions": { "administration": "read" },
+            "approvers": ["approver-1"] },
           { "id": "client-b-reads-d", "client_id": "client-b", "effect": "allow",
             "repositories": ["service-d"], "permissions": { "contents": "read" } }
         ] }
@@ -41,7 +42,7 @@ public sealed class BrokerMcpTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _gitHub = await FakeGitHub.StartAsync();
-        _broker = await BrokerHostFixture.StartAsync(Rules, gitHub: _gitHub);
+        _broker = await BrokerHostFixture.StartAsync(Rules, gitHub: _gitHub, approvals: true);
     }
 
     public async Task DisposeAsync()
@@ -103,18 +104,37 @@ public sealed class BrokerMcpTests : IAsyncLifetime
     // ---- N-06: the listing is what is built -----------------------------------------------------
 
     [Fact]
-    public async Task N06_the_listing_is_github_token_and_list_rules_and_no_approval_tool()
+    public async Task N06_control_with_approvals_off_there_is_no_approval_status()
+    {
+        // A broker that cannot hold a request has no approval id a client could hold, and a tool that
+        // answered for one would be a capability with nothing behind it.
+        await using var broker = await BrokerHostFixture.StartAsync();
+
+        using var response = await broker.McpAsync("tools/list", "{}", BrokerHostFixture.Token());
+        var listing = BrokerHostFixture.ParseMcp(await response.Content.ReadAsStringAsync());
+
+        Assert.Equal(
+            ["github_token", "list_rules"],
+            listing.GetProperty("result").GetProperty("tools").EnumerateArray()
+                .Select(t => t.GetProperty("name").GetString()).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task N06_with_approvals_on_the_listing_is_github_token_list_rules_and_approval_status()
     {
         using var response = await _broker.McpAsync("tools/list", "{}", BrokerHostFixture.Token());
         var listing = BrokerHostFixture.ParseMcp(await response.Content.ReadAsStringAsync());
 
         var tools = listing.GetProperty("result").GetProperty("tools").EnumerateArray().ToList();
 
-        // Exactly these two. approval_status lands with approvals (S-80); a tool that answered for an
-        // approval id nothing can issue would be a capability with nothing behind it.
         Assert.Equal(
-            ["github_token", "list_rules"],
+            ["approval_status", "github_token", "list_rules"],
             tools.Select(t => t.GetProperty("name").GetString()).Order(StringComparer.Ordinal));
+
+        var status = tools.Single(t => t.GetProperty("name").GetString() == "approval_status");
+        Assert.Equal(
+            ["approval_id"],
+            status.GetProperty("inputSchema").GetProperty("properties").EnumerateObject().Select(p => p.Name));
 
         var mint = tools.Single(t => t.GetProperty("name").GetString() == "github_token");
         var schema = mint.GetProperty("inputSchema");
@@ -179,7 +199,7 @@ public sealed class BrokerMcpTests : IAsyncLifetime
     [Theory]
     [InlineData("""{"repositories":["service-c"],"permissions":{"contents":"read"}}""", "denied_by_rule", "client-a-not-c")]
     [InlineData("""{"repositories":["service-b"],"permissions":{"contents":"write"}}""", "denied_by_unless", "client-a-works")]
-    [InlineData("""{"repositories":["service-a"],"permissions":{"administration":"read"}}""", "approval_not_available", "client-a-admin-needs-a-person")]
+    [InlineData("""{"repositories":["service-a"],"permissions":{"administration":"read"}}""", "approval_required", "client-a-admin-needs-a-person")]
     [InlineData("""{"repositories":["service-z"],"permissions":{"contents":"read"}}""", "not_covered_by_one_rule", null)]
     [InlineData("""{"repositories":[],"permissions":{"contents":"read"}}""", "empty_request", null)]
     public async Task S83_a_refusal_through_the_tool_names_its_code_and_rule_and_asks_GitHub_nothing(
@@ -351,7 +371,8 @@ public sealed class BrokerMcpTests : IAsyncLifetime
             before: services => services.AddLogging(logging => logging
                 .AddFilter<LogSink>(category: null, LogLevel.Trace)
                 .AddFilter("ModelContextProtocol.Server.McpServer", LogLevel.Trace)),
-            gitHub: gitHub);
+            gitHub: gitHub,
+            approvals: true);
 
         using var response = await broker.McpAsync(
             "tools/call", $$"""{"name":"github_token","arguments":{{AskOne}}}""", BrokerHostFixture.Token());
@@ -385,7 +406,8 @@ public sealed class BrokerMcpTests : IAsyncLifetime
                     logging.SetMinimumLevel(LogLevel.Warning);
                 }
             }),
-            gitHub: gitHub);
+            gitHub: gitHub,
+            approvals: true);
 
         using var response = await broker.McpAsync(
             "tools/call", $$"""{"name":"github_token","arguments":{{AskOne}}}""", BrokerHostFixture.Token());

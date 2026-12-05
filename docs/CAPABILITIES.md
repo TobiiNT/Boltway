@@ -98,7 +98,7 @@ Not decisions. Gaps. [`ROADMAP.md`](../ROADMAP.md) is the wider version of this 
 authorization server gets judged on, measured against Keycloak on a named commit - and says plainly
 that nothing in it is committed to. What is here is narrower and closer to the code.
 
-- **A credential broker: mints GitHub installation tokens over HTTP and MCP, and approvals are not built.** A third
+- **A credential broker: mints GitHub installation tokens over HTTP and MCP, with approvals signed by a passkey; revoking a wider token is not built.** A third
   deployable that gives a client holding only this server's token a short-lived, narrowed
   credential to a third-party service (a GitHub App installation token first), from rules the
   deployment owns, with a WebAuthn-signed approval for what a rule marks. Design:
@@ -150,17 +150,43 @@ that nothing in it is committed to. What is here is narrower and closer to the c
   `initialize` and `tools/list` still answer, and mint nothing); each refused call logs one line naming the client and the call. The token check
   still answers first, and `/health` still answers `200`, as `{"status":"locked"}`. It is read at
   startup, so turning it on or off is a restart. It is checked at the two doors rather than in the
-  mint path, so the approval routes and `approval_status` are covered when they land, provided the
-  routes are mapped in the group the lock guards; a test reads the routing table and the tool
-  listing to hold that. A token minted before the lock is not revoked.
+  mint path, so the approval routes and `approval_status` are covered because they are mapped in
+  the group the lock guards; a test reads the routing table and the tool listing to hold that. A
+  token minted before the lock is not revoked.
+
+  Approvals (S-80, S-81), on when the `APPROVAL_*` settings are (`BrokerOptions.Approval`); a rule
+  file with an `approve` rule and approvals off is a failed start. A request an `approve` rule
+  covers and touches (at or above its levels; below them only an `allow` gives anything) is stored with the SHA-256 of its canonical form for ten minutes and answered `202
+  {approval_id, approval_url, expires_at, rule_id}`, or over MCP a tool error `approval_required`
+  carrying the same; `IApprovalNotifier` is told, and has no way to answer. The approver opens
+  `/approve/{id}`, signs in at this authorization server as a public client with PKCE (the ID
+  token's nonce, audience, issuer, signature, expiry and type each refused under its own code, the
+  `state` taken once), and signs a
+  WebAuthn challenge made of random bytes and the request's hash, single-use and at most three
+  minutes old. The broker checks the type, challenge, origin, RP ID hash, user presence and
+  verification, the signature (ES256 or RS256), a counter that must advance where the passkey keeps
+  one, that the passkey is enrolled to the signed-in subject, and that the rule's `approvers` name
+  that subject; each failure is its own code. The token is minted when the client that asked
+  collects it, at `POST /v1/approvals/{id}/token` or with the `approval_status` tool, exactly as
+  stored and once, under the rule and approvers it was held with; a pickup that mints nothing, an
+  abandoned one included, leaves it approved for another try. A first passkey is enrolled only through a one-time link the host command
+  `enrol-passkey <subject>` prints, fifteen minutes (checked again when the passkey is stored), for
+  that subject; a later one needs an
+  assertion from one the person already has. The seams are `IApprovalStore`, `IPasskeyStore` and
+  `IApprovalNotifier`, with in-memory stores and a notifier that logs; the host registers a file
+  passkey store from `PASSKEY_FILE`, which its commands share. A translation of the approval pages
+  (`IStringLocalizer<ApprovalTextResources>`) whose placeholders differ from the English is a failed
+  start. **Measured with software
+  authenticators and fixed vectors only**: no real phone, security key or browser has been through
+  it.
 
   The host ships as an image, `ghcr.io/<owner>/boltway-broker`, built and tagged by the same CI
   matrix as the other two hosts; it runs as uid 1654, the owner a secret file must have
   (`hosts/Boltway.Broker.Host/README.md`).
 
-  **What does not:** approvals and WebAuthn (S-80, S-81): a request a rule marks `approve` is
-  refused with `403 approval_not_available` (a tool error with that code over MCP) and nothing is
-  minted, and there is no `approval_status` tool, which lands with approvals. A token GitHub minted wider than the request is refused but not revoked, so it lives at
+  **What does not:** pending approvals and approver sign-ins are per process, so a second replica
+  needs a shared `IApprovalStore` and sticky sign-ins (the host README's *Before the second
+  replica*); no shared store is built. A token GitHub minted wider than the request is refused but not revoked, so it lives at
   GitHub until it expires; revoking it is not built. The Bitwarden adapter the design first named
   was measured and not built: its native library does not load on the Alpine image the other hosts
   use, and its licence is not open-source (`spec/bitwarden-sdk-native-2026-12-04.md`). The owner

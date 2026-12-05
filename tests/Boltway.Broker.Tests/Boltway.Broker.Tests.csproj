@@ -31,6 +31,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Fixed WebAuthn vectors from a second implementation; WebAuthnVectorTests says what they prove. -->
+    <None Include="WebAuthnVectors\vectors.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Boltway.Broker\Boltway.Broker.csproj" />
     <ProjectReference Include="..\..\hosts\Boltway.Broker.Host\Boltway.Broker.Host.csproj" />
   </ItemGroup>
