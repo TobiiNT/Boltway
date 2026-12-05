@@ -6,7 +6,7 @@ namespace Boltway.AuthorizationServer.Tests;
 /// <summary>
 /// <see cref="ConfiguredResourceRegistry.Create(IReadOnlyDictionary{string, ValueTuple{string, ScopeSet}}, bool, string?, IReadOnlyDictionary{string, IReadOnlyList{string}}?)"/>
 /// carrying a resource's role list into its registration, and refusing the lists that would protect
-/// nothing or admit nobody. X-43.
+/// nothing or admit nobody. X-45.
 /// </summary>
 public sealed class ResourceAllowedRolesTests
 {

@@ -296,7 +296,7 @@ public class CustomerSeamsCompileTests
     [Fact]
     public async Task A_deployment_can_say_which_roles_may_use_a_client_or_a_resource()
     {
-        // X-43, from outside: the client's list is an init property a customer's resolver sets, the
+        // X-45, from outside: the client's list is an init property a customer's resolver sets, the
         // resource's is one a customer's registry sets with `with`, and the shipped registry takes
         // its lists through an overload, so all three compile with no InternalsVisibleTo grant.
         var client = await NewClientAsync() with { AllowedRoles = ["editor"] };

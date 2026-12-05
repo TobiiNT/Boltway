@@ -1880,14 +1880,14 @@ public sealed class UserAdministration(
     private IClientStore Clients =>
         clients ?? throw new InvalidOperationException(
             "No IClientStore is registered, so this deployment cannot hold service accounts. "
-            + "AddBoltwayInMemoryStorage and AddBoltwayEntityFrameworkStorage both register "
+            + "AddBoltwayInMemoryStores and AddBoltwayEntityFrameworkStores both register "
             + "one; a custom storage package has to as well.");
 
     /// <summary>The role store, or a failure naming what was not registered.</summary>
     private IRoleStore Roles =>
         roles ?? throw new InvalidOperationException(
             "No IRoleStore is registered, so this deployment cannot define or assign roles. "
-            + "AddBoltwayInMemoryStorage and AddBoltwayEntityFrameworkStorage both register "
+            + "AddBoltwayInMemoryStores and AddBoltwayEntityFrameworkStores both register "
             + "one; a custom storage package has to as well.");
 
     /// <summary>The group store, or a failure naming what was not registered.</summary>

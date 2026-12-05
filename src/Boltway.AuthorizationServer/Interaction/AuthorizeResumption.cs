@@ -119,7 +119,7 @@ public static class AuthorizeResumption
         context.AuthTime = user.Value.AuthenticatedAt;
 
         // The role gate, again, for the reason the entitlement filter below is repeated: a check that
-        // ran only at /authorize is reachable by posting the consent form. X-43.
+        // ran only at /authorize is reachable by posting the consent form. X-45.
         if (await RoleGate.RefusalAsync(
                 services, context.Subject.Value, context.Client!,
                 context.Resources.Select(r => r.Canonical), cancellationToken) is { } roleRefusal)

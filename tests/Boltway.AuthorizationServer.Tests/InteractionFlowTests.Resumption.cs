@@ -69,7 +69,7 @@ public sealed partial class InteractionFlowTests
     }
 
     /// <summary>
-    /// A client's role list cannot be bypassed by posting to the consent page. X-43.
+    /// A client's role list cannot be bypassed by posting to the consent page. X-45.
     /// </summary>
     /// <remarks>
     /// The same attack as the denied policy above, against the role gate: the account holds none of

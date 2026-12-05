@@ -23,7 +23,7 @@ public sealed record ResourceRegistration(
 {
     /// <summary>
     /// The roles whose accounts may obtain a token for this resource at all; <see langword="null"/>
-    /// for any account. X-43.
+    /// for any account. X-45.
     /// </summary>
     /// <remarks>
     /// <para>

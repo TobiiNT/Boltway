@@ -382,7 +382,7 @@ public sealed class ConfiguredClientTests
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // allowedRoles - X-43
+    // allowedRoles - X-45
     // ─────────────────────────────────────────────────────────────────────────
 
     /// <summary>A configured list reaches the resolved client, where the role gate reads it.</summary>

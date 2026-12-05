@@ -10,7 +10,7 @@ namespace Boltway.AuthorizationServer.Tests;
 /// <para>
 /// <b>Ignored is the dangerous reading.</b> A misspelled member of <c>CLIENTS</c> or
 /// <c>RESOURCES</c> was dropped without a word, and one of them, <c>allowedRoles</c>, is the list that
-/// decides who may use a client or a resource at all (X-43): misspelled, the entry admitted every
+/// decides who may use a client or a resource at all (X-45): misspelled, the entry admitted every
 /// account and looked as though it did not. <c>SEED_ROLES</c> is the same shape one step earlier - a
 /// misspelled <c>permissions</c> defines a role that stands for nothing. <c>FEDERATED_CLIENTS</c> was
 /// already strict, for the reason its own comment gives.
