@@ -110,7 +110,10 @@ failure, not an empty rule set.
 - **Strictest wins, whatever the order.** Each rule's effect is `deny`, `approve` or `allow`. When
   several match, `deny` beats `approve` beats `allow`; the order rules appear in the file changes
   nothing. `unless` narrows a rule (an `allow` for a set of repositories unless the permission is
-  `administration`, say) and is evaluated as a separate `deny`.
+  `administration`, say) and is evaluated as a separate `deny`. An `approve` rule gives nothing on
+  its own: it holds for a person the requests it covers and touches (at or above its levels), and a
+  request below its level needs an `allow` rule of its own (as built, 2026-12-05: read as cover, it
+  had handed over the lower level with no approval).
 - **Exact strings.** Repository names, permission names and levels compare ordinally. No prefix,
   wildcard or pattern; a value containing `*` is refused at startup rather than compared literally.
   This is `S-68`'s reasoning applied again: a pattern is the place a boundary leaks.

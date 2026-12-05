@@ -99,7 +99,18 @@ public sealed class RuleMatcher : IBrokerRuleMatcher
             return BrokerDecision.Denied(clientId, request, narrowed, byUnless: true);
         }
 
-        var covering = mine.Where(r => r.Effect is not RuleEffect.Deny && Covers(r, request)).ToList();
+        // Only an allow covers on its own. An approve rule counts only for a request it also touches,
+        // which it then holds for a person below; a request under its level is not its to give. Read
+        // as cover, it handed over contents: read on the repositories of an approve rule on
+        // contents: write with no approval, credited to the approve rule (found while building
+        // approvals; the owner's decision, 2026-12-05). A level below the approve rule's needs an
+        // allow rule of its own.
+        var covering = mine.Where(r => Covers(r, request) && r.Effect switch
+        {
+            RuleEffect.Allow => true,
+            RuleEffect.Approve => Touches(r.Repositories, r.Permissions, request),
+            _ => false,
+        }).ToList();
 
         if (covering.Count == 0)
         {
@@ -111,7 +122,8 @@ public sealed class RuleMatcher : IBrokerRuleMatcher
             return BrokerDecision.ApprovalRequired(clientId, request, approve);
         }
 
-        // Every covering rule is an allow here: an approve that covers also touches, and returned above.
+        // Every covering rule is an allow here: an approve is in `covering` only when it touches, and
+        // one that touches returned above.
         return BrokerDecision.Allowed(clientId, request, covering[0]);
     }
 

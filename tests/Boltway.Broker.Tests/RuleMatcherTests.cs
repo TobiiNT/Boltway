@@ -225,6 +225,37 @@ public sealed class RuleMatcherTests
     }
 
     [Fact]
+    public void S74_an_approve_rule_allows_nothing_below_its_level_by_itself()
+    {
+        // The owner's decision, 2026-12-05: only an allow rule covers. An approve on contents: write
+        // used to count as covering contents: read on the same repository while not touching it, so
+        // the read was minted with no approval and credited to the approve rule.
+        var rules = Rule.Set(
+            Rule.Approve("a-needs-a-person", "client-a", ["service-a"], ("contents", Write)));
+
+        var decision = Decide(rules, "client-a", Rule.Ask(["service-a"], ("contents", Read)));
+
+        Assert.Equal(DecisionReason.NotCoveredByOneRule, decision.Reason);
+        Assert.Null(decision.RuleId);
+    }
+
+    [Fact]
+    public void S74_control_an_allow_beside_the_approve_rule_covers_the_lower_level()
+    {
+        var rules = Rule.Set(
+            Rule.Allow("a-read", "client-a", ["service-a"], ("contents", Read)),
+            Rule.Approve("a-needs-a-person", "client-a", ["service-a"], ("contents", Write)));
+
+        var read = Decide(rules, "client-a", Rule.Ask(["service-a"], ("contents", Read)));
+        var write = Decide(rules, "client-a", Rule.Ask(["service-a"], ("contents", Write)));
+
+        Assert.Equal(DecisionOutcome.Allow, read.Outcome);
+        Assert.Equal("a-read", read.RuleId);
+        Assert.Equal(DecisionReason.ApprovalRequired, write.Reason);
+        Assert.Equal("a-needs-a-person", write.RuleId);
+    }
+
+    [Fact]
     public void S74_deny_beats_approve()
     {
         var rules = Rule.Set(

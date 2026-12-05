@@ -167,7 +167,9 @@ it is on, and expires on its own clock.
 ## Approvals
 
 A rule with `"effect": "approve"` names who may approve what it covers, by their `sub` at
-`AUTHORIZATION_SERVER`:
+`AUTHORIZATION_SERVER`. It gives nothing by itself: a request at or above its levels waits for a
+person, and one below them is refused unless an `allow` rule covers it, so a lower level an agent may
+have without asking is an `allow` rule of its own.
 
 ```json
 {"id": "client-a-admin-needs-a-person", "client_id": "client-a", "effect": "approve",
