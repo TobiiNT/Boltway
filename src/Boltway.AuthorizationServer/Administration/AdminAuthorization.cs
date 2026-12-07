@@ -21,7 +21,9 @@ namespace Boltway.AuthorizationServer.Administration;
 /// <see cref="RolesRead"/> earns its place because reading the role vocabulary is genuinely less
 /// sensitive than reading the account directory - a definitions list holds no person, and a
 /// credential that only ever needed the vocabulary was being handed every address in the
-/// organisation for it. <see cref="RolesWrite"/> is <i>not</i> a lesser tier of <see cref="Write"/>:
+/// organisation for it. <see cref="GroupMembersRead"/> is the same idea for one question - who is in
+/// this group - and opens one route that returns handles and an active flag; it is refused on every
+/// other route. <see cref="RolesWrite"/> is <i>not</i> a lesser tier of <see cref="Write"/>:
 /// redefining what a role stands for changes what every holder's next token may do, which is
 /// privilege escalation through another door. It is separate so a credential can be scoped to the
 /// role domain, and it is gated exactly as hard - see <see cref="Administrative"/>.
@@ -45,6 +47,12 @@ public static class AdminScopes
     public const string RolesWrite = "roles:write";
 
     /// <summary>
+    /// Read who is in one group, nested groups opened: a handle and whether the account is active.
+    /// No address, no role, no other group. Satisfies only that one read; <see cref="Read"/> does too.
+    /// </summary>
+    public const string GroupMembersRead = "groups:members:read";
+
+    /// <summary>
     /// The role-gated scopes: what an administrative role may hold and everybody else is refused.
     /// </summary>
     /// <remarks>
@@ -53,7 +61,7 @@ public static class AdminScopes
     /// <see cref="Self"/> is deliberately absent - acting on your own account is not an
     /// administrative privilege.
     /// </remarks>
-    public static IReadOnlyList<string> Administrative { get; } = [Read, Write, RolesRead, RolesWrite];
+    public static IReadOnlyList<string> Administrative { get; } = [Read, Write, RolesRead, RolesWrite, GroupMembersRead];
 }
 
 /// <summary>Why an administrative request was refused.</summary>

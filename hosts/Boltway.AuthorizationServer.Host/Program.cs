@@ -1092,6 +1092,11 @@ builder.Services.AddBoltwayAuthorizationServer(options =>
     options.ScopeDescriptions[AdminScopes.RolesWrite] =
         "Define and change roles — what everyone holding them may do.";
 
+    // Described by what it leaves out as much as by what it gives: the person consenting is
+    // choosing between this and users:read, and the difference is the whole reason it exists.
+    options.ScopeDescriptions[AdminScopes.GroupMembersRead] =
+        "Read who belongs to a group, nested groups included - handles only.";
+
     // `email` is what releases the address into an access token, and it is a scope so that it is
     // a thing the user is shown and agrees to. A resource that wants it lists `email` among its
     // own scopes in RESOURCES; one that does not gets a token carrying the handle and nothing

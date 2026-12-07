@@ -216,6 +216,14 @@ public sealed record GroupMemberChangeResult(GroupMemberChangeStatus Status)
 /// </param>
 public sealed record GroupMemberListing(GroupMember Member, string? Handle);
 
+/// <summary>One account in a group once nesting is opened: a handle and whether it can sign in.</summary>
+/// <param name="Handle">The account's current handle.</param>
+/// <param name="Active">
+/// <see langword="false"/> for a disabled account. Reported rather than filtered, so the reader decides
+/// what a disabled member means to it; this library cannot know.
+/// </param>
+public sealed record FlattenedGroupMember(string Handle, bool Active);
+
 /// <summary>A service account and the account it acts as.</summary>
 /// <param name="Owner">The account.</param>
 /// <param name="Client">Its service account's client record. It holds no secret: the store keeps a hash.</param>
@@ -1388,6 +1396,77 @@ public sealed class UserAdministration(
         }
 
         return listed;
+    }
+
+    /// <summary>
+    /// Every account in a group, nested groups opened, each once and ordered by handle; or null when
+    /// the realm does not define the group.
+    /// </summary>
+    /// <param name="realm">The directory.</param>
+    /// <param name="name">The group's name.</param>
+    /// <param name="cancellationToken">Cancels the reads.</param>
+    /// <remarks>
+    /// <para>
+    /// Walks one group at a time and visits each group once, so a directory that holds a loop anyway
+    /// (restored from two backups, or written by something other than the add call) terminates, which
+    /// is the contract <see cref="IGroupStore.FindGroupsOfAsync"/> states for the opposite direction.
+    /// A group that is nested but no longer defined contributes nothing rather than failing the read.
+    /// </para>
+    /// <para>
+    /// An account the directory no longer holds is left out, not listed with an empty handle: this is
+    /// the answer a resource server acts on, and it has nothing to act on for a member with no handle.
+    /// <see cref="ListGroupMembersAsync"/> shows such a member, for the administrator who should
+    /// remove it. Not audited, for the reason <see cref="ListRolesAsync"/> gives.
+    /// </para>
+    /// </remarks>
+    public async Task<IReadOnlyList<FlattenedGroupMember>?> ListFlattenedGroupMembersAsync(
+        RealmId realm, string name, CancellationToken cancellationToken)
+    {
+        var first = await Groups.ListMembersAsync(realm, name, cancellationToken).ConfigureAwait(false);
+
+        if (first is null)
+        {
+            return null;
+        }
+
+        var visited = new HashSet<string>(StringComparer.Ordinal) { name };
+        var subjects = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Queue<IReadOnlyList<GroupMember>>();
+        pending.Enqueue(first);
+
+        while (pending.TryDequeue(out var members))
+        {
+            foreach (var member in members)
+            {
+                if (member.Kind is GroupMemberKind.User)
+                {
+                    subjects.Add(member.Id);
+                }
+                else if (visited.Add(member.Id)
+                    && await Groups.ListMembersAsync(realm, member.Id, cancellationToken).ConfigureAwait(false)
+                        is { } nested)
+                {
+                    pending.Enqueue(nested);
+                }
+            }
+        }
+
+        var flattened = new List<FlattenedGroupMember>(subjects.Count);
+
+        foreach (var subject in subjects)
+        {
+            var account = await users.FindBySubjectAsync(SubjectId.FromStorage(subject), cancellationToken)
+                .ConfigureAwait(false);
+
+            if (account?.Username is { } handle)
+            {
+                flattened.Add(new FlattenedGroupMember(handle, account.IsActive));
+            }
+        }
+
+        flattened.Sort((a, b) => string.CompareOrdinal(a.Handle, b.Handle));
+
+        return flattened;
     }
 
     /// <summary>Add an account or a group to a group.</summary>
