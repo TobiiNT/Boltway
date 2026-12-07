@@ -459,8 +459,9 @@ if (bearerSurface)
     // the same N-06 rule one level down, and the reason this is two conditions rather than one
     // list.
     //
-    // `Administrative` is the users pair and the roles pair together: the role endpoints accept
-    // `roles:read`/`roles:write` as well as the directory-wide pair, and advertising the narrow
+    // `Administrative` is the users pair, the roles pair and `groups:members:read` together: the
+    // role endpoints accept `roles:read`/`roles:write` as well as the directory-wide pair, the
+    // group-members route accepts its own scope or `users:read`, and advertising the narrow
     // ones here is what lets a service account be scoped to the vocabulary without holding a
     // single account - the picker offers exactly what is advertised.
     var adminScopes = new List<string>();

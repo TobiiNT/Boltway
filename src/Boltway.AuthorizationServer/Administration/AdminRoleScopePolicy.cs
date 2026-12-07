@@ -5,8 +5,8 @@ using Boltway.OAuth.Primitives.Scopes;
 namespace Boltway.AuthorizationServer.Administration;
 
 /// <summary>
-/// Withholds the administrative scopes - <see cref="AdminScopes.Administrative"/>, the users pair
-/// and the roles pair alike - from accounts whose role is not one this deployment named.
+/// Withholds the administrative scopes - <see cref="AdminScopes.Administrative"/>, the users pair,
+/// the roles pair and the group-members read alike - from accounts whose role is not one this deployment named.
 /// </summary>
 /// <remarks>
 /// <para>

@@ -956,8 +956,9 @@ public sealed class AuthorizationServerOptions
             // request - so the surface would be routed, guarded, and unreachable, which reads to an
             // operator as a permissions bug in whatever they are holding.
             //
-            // `roles:read`/`roles:write` are deliberately not in this list: the role endpoints accept
-            // them as narrower alternatives, but the users pair alone keeps every endpoint reachable,
+            // `roles:read`/`roles:write` and `groups:members:read` are deliberately not in this list: the
+            // role endpoints and the flattened group-members route accept them as narrower
+            // alternatives, but the users pair alone keeps every endpoint reachable,
             // so a deployment that never advertises them has lost an option rather than a surface.
             foreach (var required in new[] { "users:read", "users:write" })
             {

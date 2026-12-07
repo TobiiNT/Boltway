@@ -1416,7 +1416,12 @@ public sealed class UserAdministration(
     /// An account the directory no longer holds is left out, not listed with an empty handle: this is
     /// the answer a resource server acts on, and it has nothing to act on for a member with no handle.
     /// <see cref="ListGroupMembersAsync"/> shows such a member, for the administrator who should
-    /// remove it. An account that belongs to another realm is left out for the same reason. Not
+    /// remove it. An account that belongs to another realm is left out for the same reason.
+    /// Three different things look alike here and are not: a <b>disabled</b> account is listed with
+    /// its handle and <c>Active = false</c>; an <b>anonymised</b> account is listed too, under the
+    /// tombstone handle anonymising gave it and <c>Active = false</c>, because the membership row
+    /// still names a stored account; only an account the store does not return, or one from
+    /// another realm, is absent. Not
     /// audited, for the reason <see cref="ListRolesAsync"/> gives.
     /// </para>
     /// <para>
@@ -1467,9 +1472,9 @@ public sealed class UserAdministration(
 
             // FindBySubjectAsync is not realm-aware, so a membership naming a subject that lives in
             // another realm would otherwise surface its handle in this realm's answer.
-            if (account is { Username: { } handle } && account.Realm.OrDefault == realm.OrDefault)
+            if (account is not null && account.Realm.OrDefault == realm.OrDefault)
             {
-                flattened.Add(new FlattenedGroupMember(handle, account.IsActive));
+                flattened.Add(new FlattenedGroupMember(account.Username, account.IsActive));
             }
         }
 

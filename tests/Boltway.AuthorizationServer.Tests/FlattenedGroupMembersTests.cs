@@ -7,6 +7,8 @@ using Boltway.AuthorizationServer.Abstractions.Users;
 using Boltway.AuthorizationServer.Administration;
 using Boltway.AuthorizationServer.Configuration;
 using Boltway.Identity.Subjects;
+using Boltway.OAuth.Primitives.Ids;
+using Boltway.OAuth.Primitives.Scopes;
 using Boltway.Storage.InMemory;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -281,12 +283,57 @@ public sealed class FlattenedGroupMembersTests
     }
 
     /// <summary>
-    /// The scope is gated like the rest of the administrative scopes: an ordinary account is
-    /// withheld it, because a membership list is the directory's business.
+    /// An anonymised member is still a member row naming a stored account: it is listed under the
+    /// tombstone handle and inactive, which is what E-57 says rather than leaving the reader to guess.
     /// </summary>
     [Fact]
-    public void The_scope_is_administrative_so_the_role_policy_withholds_it()
+    public async Task An_anonymised_member_is_listed_under_its_tombstone_and_inactive()
+    {
+        await using var fixture = await StartAsync();
+        await SeedAsync(fixture);
+
+        var anonymised = await fixture.Client.PostAsync(
+            new Uri("/admin/users/cy/anonymise", UriKind.Relative), content: null);
+
+        Assert.Equal(HttpStatusCode.OK, anonymised.StatusCode);
+
+        s_scopes = AdminScopes.GroupMembersRead;
+
+        var members = (await (await GetFlattenedAsync(fixture, "root")).Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("members").EnumerateArray().ToList();
+
+        Assert.Equal(3, members.Count);
+        Assert.DoesNotContain(members, m => m.GetProperty("handle").GetString() == "cy");
+
+        // ada and bob are as they were; the third is the tombstone, inactive.
+        Assert.Single(members, m => m.GetProperty("handle").GetString() is not ("ada" or "bob")
+            && !m.GetProperty("active").GetBoolean());
+    }
+
+    /// <summary>
+    /// The scope is gated like the rest of the administrative scopes: the role policy withholds it
+    /// from an ordinary account and leaves it with an account holding a role the deployment named.
+    /// </summary>
+    [Fact]
+    public async Task The_role_policy_withholds_the_scope_from_an_ordinary_account_and_not_from_an_administrator()
     {
         Assert.Contains(AdminScopes.GroupMembersRead, AdminScopes.Administrative);
+
+        var policy = new AdminRoleScopePolicy(["founder"]);
+        Assert.True(ScopeSet.TryParse("openid groups:members:read", out var requested, out _));
+
+        UserAccount Account(string role) =>
+            new(SubjectId.FromStorage("01KZAWCB5XY91G8N9XG84WR1EN"), "someone", null, false, null, null)
+            { Roles = [role] };
+
+        var ordinary = await policy.FilterAsync(Account("employee"), requested, CancellationToken.None);
+
+        Assert.False(ordinary.Contains(AdminScopes.GroupMembersRead));
+        Assert.True(ordinary.Contains("openid"));
+
+        // The control: the same request from a named role keeps it.
+        var administrator = await policy.FilterAsync(Account("founder"), requested, CancellationToken.None);
+
+        Assert.True(administrator.Contains(AdminScopes.GroupMembersRead));
     }
 }
