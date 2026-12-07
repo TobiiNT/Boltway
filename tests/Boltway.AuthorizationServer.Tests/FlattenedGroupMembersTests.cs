@@ -326,7 +326,7 @@ public sealed class FlattenedGroupMembersTests
             new(SubjectId.FromStorage("01KZAWCB5XY91G8N9XG84WR1EN"), "someone", null, false, null, null)
             { Roles = [role] };
 
-        var ordinary = await policy.FilterAsync(Account("employee"), requested, CancellationToken.None);
+        var ordinary = await policy.FilterAsync(Account("staff"), requested, CancellationToken.None);
 
         Assert.False(ordinary.Contains(AdminScopes.GroupMembersRead));
         Assert.True(ordinary.Contains("openid"));
