@@ -1416,7 +1416,14 @@ public sealed class UserAdministration(
     /// An account the directory no longer holds is left out, not listed with an empty handle: this is
     /// the answer a resource server acts on, and it has nothing to act on for a member with no handle.
     /// <see cref="ListGroupMembersAsync"/> shows such a member, for the administrator who should
-    /// remove it. Not audited, for the reason <see cref="ListRolesAsync"/> gives.
+    /// remove it. An account that belongs to another realm is left out for the same reason. Not
+    /// audited, for the reason <see cref="ListRolesAsync"/> gives.
+    /// </para>
+    /// <para>
+    /// <b>Cost:</b> one store read per nested group and one per distinct account, run in sequence.
+    /// Like <see cref="ListGroupMembersAsync"/> this is an administrator's or a resource server's
+    /// occasional question, not a path any token takes, so it is not batched; a caller that asks per
+    /// request should cache the answer.
     /// </para>
     /// </remarks>
     public async Task<IReadOnlyList<FlattenedGroupMember>?> ListFlattenedGroupMembersAsync(
@@ -1458,7 +1465,9 @@ public sealed class UserAdministration(
             var account = await users.FindBySubjectAsync(SubjectId.FromStorage(subject), cancellationToken)
                 .ConfigureAwait(false);
 
-            if (account?.Username is { } handle)
+            // FindBySubjectAsync is not realm-aware, so a membership naming a subject that lives in
+            // another realm would otherwise surface its handle in this realm's answer.
+            if (account is { Username: { } handle } && account.Realm.OrDefault == realm.OrDefault)
             {
                 flattened.Add(new FlattenedGroupMember(handle, account.IsActive));
             }
