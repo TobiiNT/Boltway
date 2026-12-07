@@ -1421,8 +1421,7 @@ public sealed class UserAdministration(
     /// its handle and <c>Active = false</c>; an <b>anonymised</b> account is listed too, under the
     /// tombstone handle anonymising gave it and <c>Active = false</c>, because the membership row
     /// still names a stored account; only an account the store does not return, or one from
-    /// another realm, is absent. Not
-    /// audited, for the reason <see cref="ListRolesAsync"/> gives.
+    /// another realm, is absent. Not audited, for the reason <see cref="ListRolesAsync"/> gives.
     /// </para>
     /// <para>
     /// <b>Cost:</b> one store read per nested group and one per distinct account, run in sequence.
