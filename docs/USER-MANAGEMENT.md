@@ -83,12 +83,14 @@ claim; it never compares it to a constant… a library that shipped a vocabulary
 customer's org chart to every other customer"*. That holds. The admin API therefore authorizes on
 **scopes**, which the library already owns end to end, and never on the role.
 
-Two scopes, and no more, because each one is a thing a customer must reason about:
+Two directory-wide scopes, and a few narrow ones added later, because each one is a thing a customer must reason about:
 
 | scope | grants |
 | --- | --- |
 | `users:read` | read accounts and the audit log |
 | `users:write` | every mutation |
+| `roles:read`, `roles:write` | the role vocabulary only, no account (`E-48` to `E-50`). `users:read` and `users:write` also satisfy them |
+| `groups:members:read` | who is in one group, nested groups opened: a handle and an active flag, nothing else (`E-57`). `users:read` also satisfies it, and it satisfies no other route |
 
 Self-service is **not** a narrower `users:*`. See §1.6.
 

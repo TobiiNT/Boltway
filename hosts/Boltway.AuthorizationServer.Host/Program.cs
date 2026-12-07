@@ -459,8 +459,9 @@ if (bearerSurface)
     // the same N-06 rule one level down, and the reason this is two conditions rather than one
     // list.
     //
-    // `Administrative` is the users pair and the roles pair together: the role endpoints accept
-    // `roles:read`/`roles:write` as well as the directory-wide pair, and advertising the narrow
+    // `Administrative` is the users pair, the roles pair and `groups:members:read` together: the
+    // role endpoints accept `roles:read`/`roles:write` as well as the directory-wide pair, the
+    // group-members route accepts its own scope or `users:read`, and advertising the narrow
     // ones here is what lets a service account be scoped to the vocabulary without holding a
     // single account - the picker offers exactly what is advertised.
     var adminScopes = new List<string>();
@@ -1091,6 +1092,11 @@ builder.Services.AddBoltwayAuthorizationServer(options =>
     options.ScopeDescriptions[AdminScopes.RolesRead] = "Read the roles this organisation defines.";
     options.ScopeDescriptions[AdminScopes.RolesWrite] =
         "Define and change roles — what everyone holding them may do.";
+
+    // Described by what it leaves out as much as by what it gives: the person consenting is
+    // choosing between this and users:read, and the difference is the whole reason it exists.
+    options.ScopeDescriptions[AdminScopes.GroupMembersRead] =
+        "Read who belongs to a group, nested groups included - handles only.";
 
     // `email` is what releases the address into an access token, and it is a scope so that it is
     // a thing the user is shown and agrees to. A resource that wants it lists `email` among its

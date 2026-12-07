@@ -159,6 +159,9 @@ public static class AuthorizationServerPaths
     /// <summary>A group's direct members. E-56.</summary>
     public const string AdminGroupMembers = "/admin/groups/{name}/members";
 
+    /// <summary>A group's members with nested groups opened, one entry per account. E-57.</summary>
+    public const string AdminGroupMembersFlattened = "/admin/groups/{name}/members/flattened";
+
     /// <summary>One account's membership of a group, by the account's handle. E-56.</summary>
     public const string AdminGroupUserMember = "/admin/groups/{name}/members/users/{handle}";
 

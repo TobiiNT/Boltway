@@ -119,6 +119,9 @@ public static class AdminEndpoints
         api.MapGet(AuthorizationServerPaths.AdminGroupMembers, ListGroupMembersAsync)
             .AllowAnonymous().WithName("boltway-admin-group-member-list");
 
+        api.MapGet(AuthorizationServerPaths.AdminGroupMembersFlattened, ListFlattenedGroupMembersAsync)
+            .AllowAnonymous().WithName("boltway-admin-group-member-list-flattened");
+
         api.MapPost(AuthorizationServerPaths.AdminGroupMembers, PostGroupMemberAsync)
             .AllowAnonymous().WithName("boltway-admin-group-member-add");
 
@@ -1254,6 +1257,30 @@ public static class AdminEndpoints
             : Results.Json(new { members = members.Select(AdminGroupMemberView.Of).ToList() });
     }
 
+    /// <summary>
+    /// Who is in a group once nesting is opened: a handle and whether the account is active, and
+    /// nothing else about anyone.
+    /// </summary>
+    /// <remarks>
+    /// <c>groups:members:read</c> <b>or</b> <c>users:read</c>, the narrow-or-broad pair the role
+    /// endpoints use. The narrow scope exists for a resource server that needs to know who is in a
+    /// group and has no business reading the directory, so the projection is deliberately not
+    /// <see cref="AdminGroupMemberView"/>: no subject, no email, no role, and no group names.
+    /// </remarks>
+    private static async Task<IResult> ListFlattenedGroupMembersAsync(
+        HttpContext http, string name, CancellationToken cancellationToken)
+    {
+        if (Refuse(http, [AdminScopes.GroupMembersRead, AdminScopes.Read], out _) is { } refusal) return refusal;
+
+        var members = await Administration(http)
+            .ListFlattenedGroupMembersAsync(Realm(http), name, cancellationToken);
+
+        return members is null
+            ? NoSuchGroup()
+            : Results.Json(new FlattenedGroupMembersView(
+                name, members.Select(m => new FlattenedGroupMemberView(m.Handle, m.Active)).ToList()));
+    }
+
     /// <summary>Add an account or a group to a group.</summary>
     /// <remarks>
     /// 200 with the outcome rather than 201, because adding a member that is already there is a
@@ -1527,6 +1554,20 @@ public sealed record AdminGroupMemberView(
             : new AdminGroupMemberView("user", listing.Member.Id, listing.Handle, null);
     }
 }
+
+/// <summary>A group's members with nesting opened, as the admin API returns them.</summary>
+/// <param name="Group">The group's name.</param>
+/// <param name="Members">Each account once, ordered by handle.</param>
+public sealed record FlattenedGroupMembersView(
+    [property: JsonPropertyName("group")] string Group,
+    [property: JsonPropertyName("members")] IReadOnlyList<FlattenedGroupMemberView> Members);
+
+/// <summary>One account in a flattened group: its handle and whether it can sign in.</summary>
+/// <param name="Handle">The account's current handle.</param>
+/// <param name="Active"><see langword="false"/> for a disabled account.</param>
+public sealed record FlattenedGroupMemberView(
+    [property: JsonPropertyName("handle")] string Handle,
+    [property: JsonPropertyName("active")] bool Active);
 
 /// <summary>The refusal of a membership that would make a loop.</summary>
 /// <param name="Error"><c>group_cycle</c>.</param>
