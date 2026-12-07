@@ -356,7 +356,7 @@ public sealed partial class RejectionLoggingTests
                 with { AllowedScopes = Build.Scopes("mcp:tools") }),
             f => f.Client.GetAsync(Authorize(Valid()))),
 
-        // X-43. The session names an account the directory does not have, so the client's list
+        // X-45. The session names an account the directory does not have, so the client's list
         // refuses it; AllowedRolesTests covers the account that exists and holds the wrong role.
         new(
             ReasonCode.RoleNotAllowed,

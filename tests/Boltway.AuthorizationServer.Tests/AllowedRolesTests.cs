@@ -11,7 +11,7 @@ namespace Boltway.AuthorizationServer.Tests;
 
 /// <summary>
 /// <see cref="ClientRecord.AllowedRoles"/> and <see cref="ResourceRegistration.AllowedRoles"/> - which
-/// accounts may sign in to a client, or obtain a token for a resource, at all. X-43.
+/// accounts may sign in to a client, or obtain a token for a resource, at all. X-45.
 /// </summary>
 /// <remarks>
 /// <para>

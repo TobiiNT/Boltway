@@ -143,7 +143,7 @@ public sealed class ConfiguredResourceRegistry : IResourceRegistry
         Create(resources, requireResourceParameter, oidcResource, allowedRoles: null);
 
     /// <summary>
-    /// The same, with the roles that may obtain a token for some of the resources. X-43.
+    /// The same, with the roles that may obtain a token for some of the resources. X-45.
     /// </summary>
     /// <param name="resources">As on the overload above.</param>
     /// <param name="requireResourceParameter">As on the overload above.</param>

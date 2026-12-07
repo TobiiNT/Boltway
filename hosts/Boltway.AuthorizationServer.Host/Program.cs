@@ -504,7 +504,7 @@ if (bearerSurface)
 // variable is what keeps that impossible rather than merely unlikely.
 var oidcResource = bearerSurface ? adminResource : null;
 
-// `allowedRoles` on an entry - who may obtain a token for that resource at all, X-43. Only the
+// `allowedRoles` on an entry - who may obtain a token for that resource at all, X-45. Only the
 // entries that carry one are passed, so a resource without it admits every account exactly as
 // before; the registry refuses an empty list and a blank role id, naming each.
 builder.Services.AddSingleton<IResourceRegistry>(ConfiguredResourceRegistry.Create(

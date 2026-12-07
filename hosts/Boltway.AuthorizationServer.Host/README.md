@@ -417,7 +417,7 @@ RESOURCES='{"https://api.example.com":{"name":"API","scopes":"read write","allow
 - **Refused with `access_denied`** at `/authorize`, after sign-in and before the consent page, and at
   the consent POST; a grant the account already holds ends at its next refresh with `invalid_grant`,
   so removing a role takes effect within one `ACCESS_TOKEN_LIFETIME`. The client is told only that
-  the account may not use it; the log line (X-43) names the list and what the account holds.
+  the account may not use it; the log line (X-45) names the list and what the account holds.
 - **No list admits every account**, which is every existing entry. An empty list is refused at
   startup rather than read as "nobody", and so is a list on an introspection-only client, which signs
   nobody in.
