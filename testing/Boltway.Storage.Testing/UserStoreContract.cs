@@ -447,6 +447,7 @@ public abstract class UserStoreContract
         Assert.False(await store.SetEnabledAsync(Subject("ZZ"), null, CancellationToken.None));
         Assert.False(await store.SetEmailAsync(Subject("ZZ"), "x@example.com", true, CancellationToken.None));
         Assert.False(await store.SetKindAsync(Subject("ZZ"), AccountKind.Service, CancellationToken.None));
+        Assert.False(await store.SetDisplayNameAsync(Subject("ZZ"), "Nobody", CancellationToken.None));
     }
 
     // -------------------------------------------------------------------- kind
@@ -516,6 +517,100 @@ public abstract class UserStoreContract
 
         Assert.True(await store.SetKindAsync(ada.Subject, AccountKind.Person, CancellationToken.None));
         Assert.Equal(AccountKind.Person, (await store.FindBySubjectAsync(ada.Subject, CancellationToken.None))!.Kind);
+    }
+
+    // ------------------------------------------------------------ display name
+
+    /// <summary>An account nobody named has no display name, on every read.</summary>
+    /// <remarks>
+    /// <see langword="null"/>, not an empty string: the value every account that existed before the
+    /// column has, and the only one that lets a page ask "is there a name" with one test. A backend
+    /// that stored the absence as <c>""</c> would show every existing account as named blank.
+    /// </remarks>
+    [Fact]
+    public async Task An_account_nobody_named_has_no_display_name()
+    {
+        var store = NewUserStore();
+        var ada = Account();
+
+        await store.StoreAsync(ada, CancellationToken.None);
+
+        Assert.Null((await store.FindBySubjectAsync(ada.Subject, CancellationToken.None))!.DisplayName);
+        Assert.Null((await store.FindByUsernameAsync(RealmId.Default, "ada", CancellationToken.None))!.DisplayName);
+    }
+
+    /// <summary>An account created with a name comes back with it, on every read.</summary>
+    [Fact]
+    public async Task An_account_created_with_a_display_name_comes_back_with_it()
+    {
+        var store = NewUserStore();
+        var ada = Account() with { DisplayName = "Ada Lovelace" };
+
+        await store.StoreAsync(ada, CancellationToken.None);
+
+        Assert.Equal("Ada Lovelace", (await store.FindBySubjectAsync(ada.Subject, CancellationToken.None))!.DisplayName);
+        Assert.Equal("Ada Lovelace", (await store.FindByUsernameAsync(RealmId.Default, "ada", CancellationToken.None))!.DisplayName);
+
+        var page = await store.ListAsync(RealmId.Default, after: null, limit: 10, CancellationToken.None);
+        Assert.Equal("Ada Lovelace", Assert.Single(page).DisplayName);
+    }
+
+    /// <summary>Naming an account changes its name and nothing else, and clearing undoes it.</summary>
+    /// <remarks>
+    /// The credential, role, address and kind are checked for the reason
+    /// <see cref="Disabling_changes_nothing_else"/> gives, and the clear is checked because it is how
+    /// a name nobody wanted is taken back: it must read as unnamed afterwards, not as blank.
+    /// </remarks>
+    [Fact]
+    public async Task Setting_the_display_name_changes_it_and_nothing_else()
+    {
+        var store = NewUserStore();
+        var ada = Account() with { Kind = AccountKind.Service };
+
+        await store.StoreAsync(ada, CancellationToken.None);
+        await store.SetRolesAsync(ada.Subject, ["founder"], CancellationToken.None);
+
+        Assert.True(await store.SetDisplayNameAsync(ada.Subject, "Ada Lovelace", CancellationToken.None));
+
+        var named = await store.FindByUsernameAsync(RealmId.Default, "ada", CancellationToken.None);
+
+        Assert.Equal("Ada Lovelace", named!.DisplayName);
+        Assert.Equal(ada.Username, named.Username);
+        Assert.Equal(ada.PasswordHash, named.PasswordHash);
+        Assert.Equal(["founder"], named.Roles);
+        Assert.Equal(ada.Email, named.Email);
+        Assert.Equal(AccountKind.Service, named.Kind);
+
+        Assert.True(await store.SetDisplayNameAsync(ada.Subject, "Ada King", CancellationToken.None));
+        Assert.Equal("Ada King", (await store.FindBySubjectAsync(ada.Subject, CancellationToken.None))!.DisplayName);
+
+        Assert.True(await store.SetDisplayNameAsync(ada.Subject, null, CancellationToken.None));
+        Assert.Null((await store.FindBySubjectAsync(ada.Subject, CancellationToken.None))!.DisplayName);
+    }
+
+    /// <summary>A name is free text: it is stored as given and two accounts may share one.</summary>
+    /// <remarks>
+    /// The handle is what is unique. A store that enforced uniqueness on the name would turn "two
+    /// people called Ada" into a refusal nobody can act on, and one that trimmed or case-folded it
+    /// would show a person a name they did not type.
+    /// </remarks>
+    [Fact]
+    public async Task A_display_name_is_stored_as_given_and_is_not_unique()
+    {
+        var store = NewUserStore();
+        var ada = Account("ada", "XY");
+        var grace = Account("grace", "XZ");
+
+        await store.StoreAsync(ada, CancellationToken.None);
+        await store.StoreAsync(grace, CancellationToken.None);
+
+        const string Name = "  Ada  \"Countess\" <b>Lovelace</b> - \u00c1da \u2615";
+
+        Assert.True(await store.SetDisplayNameAsync(ada.Subject, Name, CancellationToken.None));
+        Assert.True(await store.SetDisplayNameAsync(grace.Subject, Name, CancellationToken.None));
+
+        Assert.Equal(Name, (await store.FindBySubjectAsync(ada.Subject, CancellationToken.None))!.DisplayName);
+        Assert.Equal(Name, (await store.FindBySubjectAsync(grace.Subject, CancellationToken.None))!.DisplayName);
     }
 
     // -------------------------------------------------------------------- list

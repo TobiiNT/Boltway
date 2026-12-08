@@ -28,7 +28,7 @@ namespace Boltway.AuthorizationServer.Tests;
 /// A flaw here is not a leaked document, it is the directory. Everything in this file that looks
 /// paranoid is paying for the decision to have an HTTP admin surface at all.
 /// </remarks>
-public sealed class AdminSurfaceTests
+public sealed partial class AdminSurfaceTests
 {
     private const string Handle = "ada";
 
