@@ -285,6 +285,14 @@ internal sealed class UserRow
     /// </remarks>
     public int Kind { get; set; }
 
+    /// <summary>The name the account is shown by, or null. See <c>UserAccount.DisplayName</c>.</summary>
+    /// <remarks>
+    /// Null on every account that existed before the column and on every account nobody named, which
+    /// is the one value the migration can honestly give them. Never an empty string: the layer
+    /// above refuses a blank name, and clearing is a write of null.
+    /// </remarks>
+    public string? DisplayName { get; set; }
+
     /// <summary>
     /// The roles this account holds, as rows in the join table.
     /// </summary>

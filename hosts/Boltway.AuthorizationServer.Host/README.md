@@ -481,10 +481,11 @@ carries the role, so nothing is disclosed the caller was not already holding.
 | --- | --- |
 | `sub` | always - OIDC Core §5.3.2 |
 | `preferred_username` | always, if the account has a handle |
+| `name` | if somebody has given the account a display name; never the handle in its place |
 | `email`, `email_verified` | with `email` |
 | `role` | always, if the account holds any - a JSON array, one element or several |
 
-Neither `preferred_username` nor `role` is behind a scope, and that matches the access token,
+None of `preferred_username`, `name` and `role` is behind a scope, and that matches the access token,
 which already releases the handle ungated and gates only the address. The asymmetry is deliberate: an address is personal data the
 subject consents to release, while a role is what a client needs in order to decide what this person
 may do at all. Behind a scope, a client that forgot to ask gets a login that succeeds and grants
@@ -500,7 +501,9 @@ neither routed nor advertised.
 ### What an access token says about the caller
 
 `iss`, `aud`, `sub`, `scope`, `client_id`, `gid`, `iat`, `exp`, `jti` - plus **`preferred_username`**,
-because this host calls `AddSubjectClaimsFromAccounts()`.
+and **`name` when the account has a display name**, because this host calls `AddSubjectClaimsFromAccounts()`.
+The ID token carries `name` too, for any client that asked for `openid`, and a service account's
+`client_credentials` token carries it as well.
 
 Without that call the token names nobody. It is a correct library default: a resource server that
 only needs to know a request is authorised should not be handed a name. It is a bad *deployment*

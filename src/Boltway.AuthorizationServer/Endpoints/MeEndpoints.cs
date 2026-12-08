@@ -83,6 +83,9 @@ public static class MeEndpoints
         pages.MapPost(AuthorizationServerPaths.MeEmailVerify, (Delegate)PostVerifyEmailAsync)
             .AllowAnonymous().WithName("boltway-me-email-verify-post");
 
+        pages.MapPost(AuthorizationServerPaths.MeName, (Delegate)PostNameAsync)
+            .AllowAnonymous().WithName("boltway-me-name-post");
+
         return endpoints;
     }
 
@@ -99,6 +102,20 @@ public static class MeEndpoints
             return SignInFirst(AuthorizationServerPaths.Me);
         }
 
+        return await AccountPageAsync(http, account, nameRefused: false, attemptedName: null, cancellationToken);
+    }
+
+    /// <summary>
+    /// The front page, for an account already found. A name form that was refused redraws it, with
+    /// what was typed in the field.
+    /// </summary>
+    private static async Task<IResult> AccountPageAsync(
+        HttpContext http,
+        Abstractions.Users.UserAccount account,
+        bool nameRefused,
+        string? attemptedName,
+        CancellationToken cancellationToken)
+    {
         // The link forms are the reason this page carries antiforgery tokens at all. POST
         // /external/{scheme}/link is state-changing and refuses without a session, so it is exactly
         // the shape a page on another origin would like to submit on a signed-in user's behalf.
@@ -167,7 +184,67 @@ public static class MeEndpoints
                 // Anything else, including nothing and including a value somebody typed into the
                 // address bar, says nothing. A page does not owe a stranger's query string a reply.
                 _ => EmailVerificationNotice.None,
-            })));
+            })
+        {
+            DisplayName = account.DisplayName,
+            SetDisplayNameUrl = AuthorizationServerPaths.MeName,
+            DisplayNameMaxLength = UserAdministration.MaxDisplayNameLength,
+            DisplayNameRefused = nameRefused,
+            AttemptedDisplayName = attemptedName,
+        }));
+    }
+
+    /// <summary>
+    /// Name the signed-in account, or take its name away. <c>POST /me/name</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>The subject is the session's and nothing in the form.</b> The only field read is
+    /// <c>display_name</c>: a <c>subject</c> or <c>handle</c> sent beside it is not looked at, so the
+    /// form cannot be turned on somebody else's account. It calls the same
+    /// <see cref="UserAdministration.SetDisplayNameAsync"/> the admin API does, with the account as
+    /// the actor, so the audit line is the same line and says who did it.
+    /// </para>
+    /// <para>
+    /// <b>Empty clears, and a refusal says why on the page.</b> A name the server will not take
+    /// redraws the front page with the sentence and the typed text in the field, and stores nothing.
+    /// A success is a redirect, so a refresh does not send it again. Signs nobody out: a name is not
+    /// a credential.
+    /// </para>
+    /// </remarks>
+    private static async Task<IResult> PostNameAsync(HttpContext http, CancellationToken cancellationToken)
+    {
+        SecurityHeaders.Apply(http);
+
+        if (!await InteractionEndpoints.IsAntiforgeryValidAsync(http))
+        {
+            return InteractionEndpoints.AntiforgeryFailure(http);
+        }
+
+        if (await SignedInAccountAsync(http, cancellationToken) is not { } account)
+        {
+            return SignInFirst(AuthorizationServerPaths.Me);
+        }
+
+        var form = await http.Request.ReadFormAsync(cancellationToken);
+        var submitted = form["display_name"].ToString();
+
+        if (!UserAdministration.TryNormalizeDisplayName(submitted, out var name))
+        {
+            return await AccountPageAsync(
+                http, account, nameRefused: true, attemptedName: submitted, cancellationToken);
+        }
+
+        var actor = new Actor(ActorKind.Client, account.Subject) { CorrelationId = http.TraceIdentifier };
+
+        await http.RequestServices.GetRequiredService<UserAdministration>().SetDisplayNameAsync(
+            actor,
+            account.Realm,
+            account.Username,
+            name,
+            cancellationToken);
+
+        return Results.Redirect(AuthorizationServerPaths.Me);
     }
 
     /// <summary>The query flag the redirect after a press carries back.</summary>

@@ -45,6 +45,9 @@ public sealed class AdministrationWriteTools(ConnectorCaller caller, IServicePro
     /// <summary>The protocol name of the role change.</summary>
     public const string RolesChange = "admin_user_roles_change";
 
+    /// <summary>The protocol name of naming an account, or clearing its name.</summary>
+    public const string DisplayNameSet = "admin_user_display_name_set";
+
     /// <summary>The protocol name of switching an account off.</summary>
     public const string Disable = "admin_user_disable";
 
@@ -113,6 +116,46 @@ public sealed class AdministrationWriteTools(ConnectorCaller caller, IServicePro
             // The store's sentence names the role that does not exist, which is the caller's next move.
             throw new ConnectorToolException(undefined.Message, "no_such_role");
         }
+
+        return AdminUserView.Of(await FindAsync(handle, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>Give one account the name it is shown by, or take the name away.</summary>
+    /// <param name="handle">The account.</param>
+    /// <param name="display_name">The name, or empty (or omitted) to clear it.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>The account as it now stands.</returns>
+    [McpServerTool(Name = DisplayNameSet, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true)]
+    [Description("Set the name an account is shown by (its display name), or clear it with an empty value. The "
+        + "name is free text of at most 128 characters, not blank, without control characters; it is not unique "
+        + "and changes nothing the account may do. A person or a service account can be named. An invalid name "
+        + "is refused with invalid_display_name. An account holding a protected role, or the caller's own "
+        + "account, is refused (protected_account, self). Needs the users:write scope.")]
+    public async Task<AdminUserView> SetDisplayNameAsync(
+        [Description("The account's handle.")] string handle,
+        // The argument is named as the rest of the surface names it: the admin API's `display_name`
+        // and the tool's own description both say so, and the SDK takes the wire name from this one.
+#pragma warning disable CA1707
+        [Description("The name to show. Empty or omitted clears it.")] string? display_name = null,
+#pragma warning restore CA1707
+        CancellationToken cancellationToken = default)
+    {
+        var (actor, protectedRoles) = Begin(DisplayNameSet);
+        await ReachableAsync(handle, actor, protectedRoles, cancellationToken).ConfigureAwait(false);
+
+        if (!UserAdministration.TryNormalizeDisplayName(display_name, out var name))
+        {
+            throw new ConnectorToolException(
+                $"A display name is at most {UserAdministration.MaxDisplayNameLength} characters, is not blank "
+                + "and holds no control or direction-override characters. Send an empty value to clear it. "
+                + "Nothing was changed.",
+                "invalid_display_name");
+        }
+
+        var result = await Administration.SetDisplayNameAsync(actor, Realm, handle, name, cancellationToken)
+            .ConfigureAwait(false);
+
+        Ensure(result.Status, handle);
 
         return AdminUserView.Of(await FindAsync(handle, cancellationToken).ConfigureAwait(false));
     }

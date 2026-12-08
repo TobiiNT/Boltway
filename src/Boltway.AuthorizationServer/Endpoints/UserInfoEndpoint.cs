@@ -196,6 +196,14 @@ public static class UserInfoEndpoint
             claims["preferred_username"] = handle;
         }
 
+        // The name, when somebody has given the account one: ungated and absent otherwise, as the
+        // access token has it. Read from the directory on each call, so a rename shows here before a
+        // new token does.
+        if (account.DisplayName is { Length: > 0 } displayName)
+        {
+            claims["name"] = displayName;
+        }
+
         if (scopes.Contains("email") && account.Email is { Length: > 0 } email)
         {
             claims["email"] = email;

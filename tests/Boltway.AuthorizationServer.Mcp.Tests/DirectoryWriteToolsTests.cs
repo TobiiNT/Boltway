@@ -23,7 +23,7 @@ namespace Boltway.AuthorizationServer.Mcp.Tests;
 /// happens to use.
 /// </para>
 /// </remarks>
-public sealed class DirectoryWriteToolsTests : IAsyncLifetime
+public sealed partial class DirectoryWriteToolsTests : IAsyncLifetime
 {
     private const string Write = "users:read users:write";
 

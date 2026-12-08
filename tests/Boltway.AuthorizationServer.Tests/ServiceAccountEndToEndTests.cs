@@ -52,7 +52,7 @@ namespace Boltway.AuthorizationServer.Tests;
 /// working when the grant went undiscoverable in production.
 /// </para>
 /// </remarks>
-public sealed class ServiceAccountEndToEndTests
+public sealed partial class ServiceAccountEndToEndTests
 {
     private const string Handle = "grace";
     private const string Scope = "mcp:tools";

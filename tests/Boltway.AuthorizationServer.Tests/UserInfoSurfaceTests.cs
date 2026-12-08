@@ -26,7 +26,7 @@ namespace Boltway.AuthorizationServer.Tests;
 /// a demotion taking effect at the next sign-in and at the next token expiry.
 /// </para>
 /// </remarks>
-public sealed class UserInfoSurfaceTests
+public sealed partial class UserInfoSurfaceTests
 {
     private const string Mine = "01J8XKQ7M3N4P5R6S7T8V9W0AD";
 

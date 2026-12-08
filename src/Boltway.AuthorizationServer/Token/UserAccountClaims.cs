@@ -52,6 +52,16 @@ public sealed class UserAccountClaims(IUserStore users, IRoleStore roles) : IAcc
             ["preferred_username"] = account.Username,
         };
 
+        // What the account is called, when somebody has named it. Not gated on a scope and absent when
+        // there is no name, never the handle in its place: `preferred_username` already says the
+        // handle, and a reader that wants a fallback should know it is falling back. Unscoped for the
+        // reason the role below gives, and because it is the one claim a resource server needs in
+        // order to show a person to a person.
+        if (account.DisplayName is { Length: > 0 } name)
+        {
+            claims[NameClaim] = name;
+        }
+
         // What kind of principal this is, for a resource server deciding what to provision for a
         // subject it has not seen before - UserAccount.Kind says why the account and not the grant.
         // It authorizes nothing, and TokenIssuer's remarks say why that is the whole design.
@@ -117,6 +127,9 @@ public sealed class UserAccountClaims(IUserStore users, IRoleStore roles) : IAcc
 
         return claims;
     }
+
+    /// <summary>The OIDC standard claim for the name a person is shown by.</summary>
+    internal const string NameClaim = "name";
 
     /// <summary>The claim that says what kind of principal the subject is.</summary>
     private const string PrincipalKindClaim = "principal_kind";

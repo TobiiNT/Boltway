@@ -470,6 +470,7 @@ public sealed class GroupsClaimTests
     [Theory]
     [InlineData("sub", 100)]
     [InlineData("role", 100)]
+    [InlineData("name", 100)]
     [InlineData("has space", 100)]
     [InlineData("groups", 0)]
     [InlineData("groups", GroupsClaimOptions.MaxGroupsCeiling + 1)]

@@ -153,6 +153,28 @@ public sealed record UserAccount(
     /// </para>
     /// </remarks>
     public AccountKind Kind { get; init; } = AccountKind.Person;
+
+    /// <summary>
+    /// The name a person is shown by, or <see langword="null"/> when nobody gave the account one.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>For people reading a screen, not for programs matching a string.</b> The handle
+    /// (<see cref="Username"/>) is what is unique and what sign-in uses; this is free text, shared
+    /// by anyone, changeable by the account's holder, and it identifies nobody. A resource server
+    /// that attributes a write or decides who somebody is from it has made a mistake the handle and
+    /// the subject exist to prevent.
+    /// </para>
+    /// <para>
+    /// <see langword="null"/> on every account that existed before this property, and on every
+    /// account nobody named. Never an empty or blank string: setting one is a refusal and clearing
+    /// is spelled <see langword="null"/>, so a surface that shows "the name if there is one" has
+    /// one test to make. Stored by <see cref="IUserStore.StoreAsync"/> and changed by
+    /// <see cref="IUserStore.SetDisplayNameAsync"/>; an init-only property for the reason
+    /// <see cref="Realm"/> gives.
+    /// </para>
+    /// </remarks>
+    public string? DisplayName { get; init; }
 }
 
 /// <summary>What sort of principal an account is. See <see cref="UserAccount.Kind"/>.</summary>
@@ -476,6 +498,38 @@ public interface IUserStore
         throw new NotSupportedException(
             $"{GetType().FullName} does not implement IUserStore.SetKindAsync, so it cannot record "
             + "whether an account is a person or a service. Every account it holds reads as a person.");
+
+    /// <summary>
+    /// Record the name an account is shown by, or clear it. <see langword="false"/> when no such
+    /// account exists.
+    /// </summary>
+    /// <param name="subject">The account.</param>
+    /// <param name="displayName">
+    /// The new name, or <see langword="null"/> to remove it. The caller has already validated it:
+    /// a store records what it is given.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <remarks>
+    /// <para>
+    /// A targeted setter, for the reason <see cref="SetRolesAsync"/> gives: a general update would
+    /// write back a credential the caller happened to read.
+    /// </para>
+    /// <para>
+    /// <b>A default implementation that refuses, so a store written before this member still
+    /// compiles.</b> Such a store reads every account as unnamed, which is what its accounts were;
+    /// what it cannot do is record a change, and it says so rather than answering
+    /// <see langword="true"/> for a write that went nowhere. The shipped stores implement it, and
+    /// <c>UserStoreContract</c> holds a replacement to the same behaviour.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="NotSupportedException">
+    /// The store does not implement this member.
+    /// </exception>
+    Task<bool> SetDisplayNameAsync(
+        SubjectId subject, string? displayName, CancellationToken cancellationToken) =>
+        throw new NotSupportedException(
+            $"{GetType().FullName} does not implement IUserStore.SetDisplayNameAsync, so it cannot "
+            + "record the name an account is shown by. Every account it holds reads as unnamed.");
 
     /// <summary>
     /// The accounts in a realm, oldest first, starting after <paramref name="after"/>.

@@ -77,6 +77,7 @@ public sealed class OutputSchemaTests : IAsyncLifetime
         { "admin_audit_read", "{}" },
         { "admin_user_roles_change", """{"handle":"grace","add":["staff"]}""" },
         { "admin_user_disable", """{"handle":"grace"}""" },
+        { "admin_user_display_name_set", """{"handle":"grace","display_name":"Grace Hopper"}""" },
         { "admin_user_enable", """{"handle":"linus"}""" },
         { "admin_user_sessions_revoke", """{"handle":"grace"}""" },
         { "admin_service_account_disable", """{"handle":"robot"}""" },

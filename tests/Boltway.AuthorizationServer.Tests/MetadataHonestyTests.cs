@@ -571,7 +571,12 @@ public sealed partial class MetadataHonestyTests : IAsyncLifetime
                 "ada",
                 "ada@example.com",
                 EmailVerified: true,
-                PasswordHash: null),
+                PasswordHash: null)
+            {
+                // `name` is in the maximal answer because the account is named: it is the one claim
+                // `claims_supported` lists that only a named account can make this endpoint write.
+                DisplayName = "Ada Lovelace",
+            },
             CancellationToken.None);
 
         if (await roles.FindAsync(RealmId.Default, "founder", CancellationToken.None) is null)

@@ -181,6 +181,11 @@ public class AuthDbContext(DbContextOptions<AuthDbContext> options) : DbContext(
             entity.Property(e => e.SessionsValidFrom).HasColumnName("sessions_valid_from");
             entity.Property(e => e.Kind).HasColumnName("kind");
 
+            // The same bound as a group's display name, enforced by the layer above; the column
+            // carries it too, so a provider that sizes text columns does not size this one at
+            // something a name could outgrow. Free text: no index and no uniqueness.
+            entity.Property(e => e.DisplayName).HasColumnName("display_name").HasMaxLength(128);
+
             // Unique, so "two accounts differing only by case" is refused by the database and not
             // only by the check above it. The check still runs, because it produces the
             // InvalidOperationException the contract asks for rather than a provider exception.

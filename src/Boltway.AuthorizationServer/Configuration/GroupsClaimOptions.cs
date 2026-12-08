@@ -101,7 +101,7 @@ public sealed class GroupsClaimOptions
     [
         "iss", "aud", "sub", "exp", "iat", "nbf", "jti", "typ", "alg", "kid",
         "scope", "client_id", "gid", "cnf", "nonce", "at_hash", "auth_time",
-        "preferred_username", "email", "email_verified", "role", "permissions", "principal_kind",
+        "preferred_username", "name", "email", "email_verified", "role", "permissions", "principal_kind",
     ];
 
     /// <summary>Check every setting, collecting all the problems.</summary>

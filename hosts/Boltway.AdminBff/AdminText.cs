@@ -171,6 +171,14 @@ public sealed class AdminText
     /// <summary>Column: the address.</summary>
     public const string ColumnEmail = nameof(ColumnEmail);
 
+    /// <summary>
+    /// The column and the field label for an account's display name.
+    /// </summary>
+    public const string ColumnName = nameof(ColumnName);
+
+    /// <summary>The placeholder in the display name field: leaving it empty removes the name.</summary>
+    public const string PlaceholderDisplayName = nameof(PlaceholderDisplayName);
+
     /// <summary>Column: the role string.</summary>
     public const string ColumnRole = nameof(ColumnRole);
 
@@ -707,6 +715,8 @@ public sealed class AdminText
         [CreateAccount] = "Create an account",
         [ColumnHandle] = "Handle",
         [ColumnEmail] = "Email",
+        [ColumnName] = "Name",
+        [PlaceholderDisplayName] = "empty to remove",
         [ColumnRole] = "Role",
         [ColumnState] = "State",
         [AdminBadge] = "admin",

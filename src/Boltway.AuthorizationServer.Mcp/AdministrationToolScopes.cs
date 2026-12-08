@@ -41,6 +41,7 @@ public static class AdministrationToolScopes
             [AdministrationWriteTools.RolesChange] = [AdminScopes.Write],
             [AdministrationWriteTools.Disable] = [AdminScopes.Write],
             [AdministrationWriteTools.Enable] = [AdminScopes.Write],
+            [AdministrationWriteTools.DisplayNameSet] = [AdminScopes.Write],
             [AdministrationWriteTools.SessionsRevoke] = [AdminScopes.Write],
             [AdministrationWriteTools.ServiceAccountDisable] = [AdminScopes.Write],
             [AdministrationProposalTools.RoleGrant] = [AdminScopes.Write],

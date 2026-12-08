@@ -310,7 +310,8 @@ li {
 
 /* Nested in the account page's definition list, where a paragraph margin would open a gap under
    the last row. */
-dd > .bw-notice {
+dd > .bw-notice,
+dd form > .bw-warning {
   margin: 0.25rem 0 0;
 }
 
@@ -689,6 +690,19 @@ button:disabled {
   min-height: 2.25rem;
   padding-block: 0.3rem;
   font-size: 0.9375rem;
+}
+
+/* The name field: a text box over its button, and a line saying what the box is for and how much
+   it takes. Quiet, because it is a hint and the label column already says what the row is. */
+.bw-profile input[type="text"] {
+  width: 100%;
+  margin-bottom: 0.5rem;
+}
+
+.bw-profile .bw-hint {
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
 }
 
 /* What can be done here, as rows to press. Each is a whole-width target, because the links were

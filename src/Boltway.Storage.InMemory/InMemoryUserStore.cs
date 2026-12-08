@@ -413,6 +413,11 @@ public sealed class InMemoryUserStore : IUserStore
         Task.FromResult(Update(subject, account => account with { Kind = kind }));
 
     /// <inheritdoc />
+    public Task<bool> SetDisplayNameAsync(
+        SubjectId subject, string? displayName, CancellationToken cancellationToken) =>
+        Task.FromResult(Update(subject, account => account with { DisplayName = displayName }));
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<UserAccount>> ListAsync(
         RealmId realm, SubjectId? after, int limit, CancellationToken cancellationToken)
     {
