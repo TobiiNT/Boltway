@@ -16,7 +16,7 @@ Three conventions, because a changelog nobody can rely on is worse than none:
   method announces itself at the consumer's next build; a renamed class in the rendered markup and
   a changed default in the container never do, so they carry the same marker.
 
-## [0.8.0]
+## [0.8.0] - 2026-12-08
 
 0.8.0 rather than 0.7.2, for two reasons either of which would be enough: a service account that
 obtained a token for a resource none of its scopes define is refused now, and a deployment could
