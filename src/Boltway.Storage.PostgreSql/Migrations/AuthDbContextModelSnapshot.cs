@@ -663,6 +663,11 @@ namespace Boltway.Storage.PostgreSql.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("disabled_at");
 
+                    b.Property<string>("DisplayName")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("display_name");
+
                     b.Property<string>("Email")
                         .HasMaxLength(320)
                         .HasColumnType("character varying(320)")

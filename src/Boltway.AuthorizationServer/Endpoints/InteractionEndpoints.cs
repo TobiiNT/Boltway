@@ -466,6 +466,14 @@ public static class InteractionEndpoints
         var options = http.RequestServices.GetRequiredService<AuthorizationServerOptions>();
         var tokens = Antiforgery(http);
 
+        // Who is signing in, for the line that says so when the account has a name. Looked up here
+        // and not carried on the context: a name changed a moment ago shows on this page, and an
+        // account the directory cannot find gives the page it always had instead of an error.
+        var signedIn = context.Subject is { } subject
+            ? await http.RequestServices.GetRequiredService<IUserStore>()
+                .FindBySubjectAsync(subject, cancellationToken)
+            : null;
+
         var model = new ConsentViewModel
         {
             ClientHost = ConsentModelBuilder.HostOf(client.ClientId.Value),
@@ -479,6 +487,8 @@ public static class InteractionEndpoints
             Scopes = ConsentModelBuilder.Describe(context.Scope.Values, options),
             Resources = [.. context.Resources.Select(r => r.Canonical)],
             ReturnUrl = returnUrl,
+            AccountDisplayName = signedIn?.DisplayName,
+            AccountHandle = signedIn is { DisplayName: { Length: > 0 } } ? signedIn.Username : null,
             AntiforgeryFieldName = tokens.FormFieldName,
             AntiforgeryToken = tokens.RequestToken!,
 

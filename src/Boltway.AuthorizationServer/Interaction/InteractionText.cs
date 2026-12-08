@@ -40,6 +40,12 @@ public static class InteractionText
     /// <summary>Who is asking. <c>{0}</c> is the client's hostname.</summary>
     public const string ConsentClientAsking = nameof(ConsentClientAsking);
 
+    /// <summary>
+    /// Who is signed in, for an account that has a display name. <c>{0}</c> is the name with the
+    /// handle beside it.
+    /// </summary>
+    public const string ConsentSignedInAs = nameof(ConsentSignedInAs);
+
     /// <summary>The client's self-asserted name. <c>{0}</c> is the name.</summary>
     public const string ConsentNameClaim = nameof(ConsentNameClaim);
 
@@ -166,6 +172,27 @@ public static class InteractionText
 
     /// <summary>The label beside the handle.</summary>
     public const string AccountHandle = nameof(AccountHandle);
+
+    /// <summary>The label beside the display name.</summary>
+    public const string AccountName = nameof(AccountName);
+
+    /// <summary>What is shown where the name would be, when the account has none.</summary>
+    public const string AccountNameNone = nameof(AccountNameNone);
+
+    /// <summary>The button that saves the name typed into the field beside it.</summary>
+    public const string AccountNameSave = nameof(AccountNameSave);
+
+    /// <summary>
+    /// The hint under the name field: what it is for and how much it may hold.
+    /// <c>{0}</c> is the limit.
+    /// </summary>
+    public const string AccountNameHint = nameof(AccountNameHint);
+
+    /// <summary>
+    /// What is said when a name was refused. <c>{0}</c> is the limit, because a person who typed too
+    /// much needs to know how much is allowed.
+    /// </summary>
+    public const string AccountNameRefused = nameof(AccountNameRefused);
 
     /// <summary>The label beside the email address.</summary>
     public const string AccountEmail = nameof(AccountEmail);
@@ -526,6 +553,7 @@ public static class InteractionText
 
         [ConsentTitle] = "Authorize access",
         [ConsentClientAsking] = "The application at {0} is asking to access your account.",
+        [ConsentSignedInAs] = "Signed in as {0}.",
         [ConsentNameClaim] = "It calls itself “{0}”.",
         [ConsentNameUnverified] = "That name is chosen by the application and is not verified.",
         [ConsentCodeGoesTo] = "If you approve, the authorization code will be sent to {0}.",
@@ -566,6 +594,14 @@ public static class InteractionText
 
         [AccountTitle] = "Your account",
         [AccountHandle] = "Username",
+        [AccountName] = "Name",
+        [AccountNameNone] = "Not set",
+        [AccountNameSave] = "Save name",
+        [AccountNameHint] =
+            "How you are shown to you and to others. Up to {0} characters; leave it empty to remove it.",
+        [AccountNameRefused] =
+            "That name was not saved. A name is at most {0} characters, is not blank and has no line "
+            + "breaks or other control characters.",
         [AccountEmail] = "Email",
         [AccountEmailNone] = "None recorded",
         [AccountEmailUnverified] = "not verified",

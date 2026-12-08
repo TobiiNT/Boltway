@@ -415,7 +415,7 @@ public sealed class InMemoryUserStore : IUserStore
     /// <inheritdoc />
     public Task<bool> SetDisplayNameAsync(
         SubjectId subject, string? displayName, CancellationToken cancellationToken) =>
-        throw new NotImplementedException("Red-test stub: ticket CFS21X6D implements it.");
+        Task.FromResult(Update(subject, account => account with { DisplayName = displayName }));
 
     /// <inheritdoc />
     public Task<IReadOnlyList<UserAccount>> ListAsync(

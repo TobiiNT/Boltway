@@ -116,6 +116,23 @@ public sealed record ConsentViewModel
     /// <summary>The gated, local URL that resumes the authorization request.</summary>
     public required string ReturnUrl { get; init; }
 
+    /// <summary>
+    /// The display name of the account that is signed in, or <see langword="null"/> when nobody has
+    /// named it - and then the page says nothing about who is signing in, as it never did.
+    /// </summary>
+    /// <remarks>
+    /// Said after the application's host and what it asks, never before: the order of this page is
+    /// N-14's, and a line about the person is not what the relying party's identity may be pushed
+    /// down by. Plain text; the renderer encodes it.
+    /// </remarks>
+    public string? AccountDisplayName { get; init; }
+
+    /// <summary>
+    /// The handle of the account that is signed in, drawn beside <see cref="AccountDisplayName"/> and
+    /// only with it. Plain text.
+    /// </summary>
+    public string? AccountHandle { get; init; }
+
     /// <summary>The antiforgery field name and token to render as a hidden input.</summary>
     public required string AntiforgeryFieldName { get; init; }
 
@@ -573,7 +590,32 @@ public sealed record AccountPageModel(
     string AntiforgeryToken,
     string? SignOutUrl,
     string? VerifyEmailUrl = null,
-    EmailVerificationNotice VerificationNotice = EmailVerificationNotice.None);
+    EmailVerificationNotice VerificationNotice = EmailVerificationNotice.None)
+{
+    /// <summary>The name the account is shown by, or <see langword="null"/> when it has none.</summary>
+    /// <remarks>An init-only property, so the positional constructor of earlier releases still links.</remarks>
+    public string? DisplayName { get; init; }
+
+    /// <summary>
+    /// Where the name form posts, or <see langword="null"/> for a deployment that does not serve it
+    /// and a renderer that therefore draws no form.
+    /// </summary>
+    public string? SetDisplayNameUrl { get; init; }
+
+    /// <summary>
+    /// The longest name the form should accept, for its <c>maxlength</c> and the hint beside it.
+    /// </summary>
+    public int DisplayNameMaxLength { get; init; } = 128;
+
+    /// <summary>
+    /// Whether the last attempt to save a name was refused, so the page says so. The field then
+    /// carries <see cref="AttemptedDisplayName"/> and not the stored name.
+    /// </summary>
+    public bool DisplayNameRefused { get; init; }
+
+    /// <summary>What was typed into the name field when it was refused, to put back for correcting.</summary>
+    public string? AttemptedDisplayName { get; init; }
+}
 
 /// <summary>What the account page says about the last request for a confirmation link.</summary>
 /// <remarks>

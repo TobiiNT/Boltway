@@ -147,6 +147,13 @@ public sealed record EmailChangeResult(
 public sealed record KindChangeResult(
     AdministrationStatus Status, SubjectId Subject = default, AccountKind Kind = AccountKind.Person);
 
+/// <summary>The outcome of naming an account, or clearing its name.</summary>
+/// <param name="Status">Whether it happened.</param>
+/// <param name="Subject">Which account, when there was one.</param>
+/// <param name="DisplayName">The name the account has now, or <see langword="null"/> when it has none.</param>
+public sealed record DisplayNameChangeResult(
+    AdministrationStatus Status, SubjectId Subject = default, string? DisplayName = null);
+
 /// <summary>The outcome of a role change.</summary>
 /// <param name="Status">Whether it happened.</param>
 /// <param name="Subject">Whose role it was, when there was one.</param>
@@ -919,6 +926,146 @@ public sealed class UserAdministration(
         return applied
             ? new KindChangeResult(AdministrationStatus.Ok, account.Subject, kind)
             : new KindChangeResult(AdministrationStatus.Gone, account.Subject);
+    }
+
+    /// <summary>The longest display name an account may have, in UTF-16 code units.</summary>
+    /// <remarks>
+    /// A group's limit, and the width of the stored column. Counted in code units, the way
+    /// <see cref="string.Length"/> and the column count them, so a limit a client enforces with
+    /// <c>maxlength</c> and the one enforced here are the same number.
+    /// </remarks>
+    public const int MaxDisplayNameLength = 128;
+
+    /// <summary>
+    /// Whether <paramref name="value"/> is a display name this server will store, and the form it
+    /// would be stored in.
+    /// </summary>
+    /// <param name="value">What was typed or sent. <see langword="null"/> is treated as empty.</param>
+    /// <param name="normalized">
+    /// The name to store: <paramref name="value"/> without surrounding whitespace, or
+    /// <see langword="null"/> when <paramref name="value"/> is empty and the name is to be cleared.
+    /// </param>
+    /// <returns><see langword="false"/> when the value must be refused.</returns>
+    /// <remarks>
+    /// <para>
+    /// <b>One rule for every way in.</b> The admin API, the MCP tool and the self-service form all
+    /// call this before they write, so a name one of them takes is a name all of them take.
+    /// </para>
+    /// <para>
+    /// <b>Empty clears and blank refuses.</b> A field left empty is somebody removing a name; a
+    /// field holding only spaces is a name that would show as nothing, which is a mistake and not an
+    /// intention.
+    /// </para>
+    /// <para>
+    /// <b>Refused: longer than <see cref="MaxDisplayNameLength"/>, control characters (a line break
+    /// in a name is somebody forging the next line of a log), the line and paragraph separators, and
+    /// the bidirectional override and isolate characters that reorder the text around a name.</b>
+    /// Format characters in general are kept: the zero-width joiner holds an emoji sequence together
+    /// and the zero-width non-joiner is part of ordinary Persian spelling, and refusing either would
+    /// refuse real names.
+    /// </para>
+    /// </remarks>
+    public static bool TryNormalizeDisplayName(string? value, out string? normalized)
+    {
+        normalized = null;
+
+        if (string.IsNullOrEmpty(value))
+        {
+            return true;
+        }
+
+        var trimmed = value.Trim();
+
+        if (trimmed.Length == 0 || trimmed.Length > MaxDisplayNameLength)
+        {
+            return false;
+        }
+
+        foreach (var c in trimmed)
+        {
+            if (char.IsControl(c)
+                || c is '\u2028' or '\u2029'
+                || c is >= '\u202A' and <= '\u202E'
+                || c is >= '\u2066' and <= '\u2069')
+            {
+                return false;
+            }
+        }
+
+        normalized = trimmed;
+
+        return true;
+    }
+
+    /// <summary>
+    /// Give an account the name it is shown by, or take the name away.
+    /// </summary>
+    /// <param name="actor">Who is asking.</param>
+    /// <param name="realm">Which directory.</param>
+    /// <param name="handle">Whose account.</param>
+    /// <param name="displayName">
+    /// The name, or <see langword="null"/> or empty to clear it. Already checked by
+    /// <see cref="TryNormalizeDisplayName"/>: one this refuses is a caller's bug and is thrown, not
+    /// reported, so a surface that forgot the check fails loudly in its own tests.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <remarks>
+    /// <para>
+    /// <b>The name describes and never identifies.</b> Nothing keys on it, it is not unique, and
+    /// changing it changes no scope, role or grant. It is audited all the same, for the reason a
+    /// role change is: it is words a screen shows next to an account, and who put them there is the
+    /// question asked when somebody finds theirs wrong. The detail carries the new name, as a
+    /// group's does, and nothing about the old one.
+    /// </para>
+    /// <para>
+    /// <b>One method for the administrator and the account's holder.</b> Whether the actor may name
+    /// <i>this</i> account is the caller's decision - the admin surfaces check their scope and the
+    /// protected roles, <c>/me</c> checks that the account is the one signed in - and the audit line
+    /// records who acted.
+    /// </para>
+    /// <para>
+    /// Tokens already issued keep what they said until they expire, as with a role.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentException"><paramref name="displayName"/> is not a name this server stores.</exception>
+    public async Task<DisplayNameChangeResult> SetDisplayNameAsync(
+        Actor actor,
+        RealmId realm,
+        string handle,
+        string? displayName,
+        CancellationToken cancellationToken)
+    {
+        if (!TryNormalizeDisplayName(displayName, out var name))
+        {
+            throw new ArgumentException(
+                $"A display name is at most {MaxDisplayNameLength} characters, is not blank and holds no "
+                + "control or direction-override characters. Check it with TryNormalizeDisplayName first.",
+                nameof(displayName));
+        }
+
+        var account = await users
+            .FindByUsernameAsync(realm.OrDefault, handle, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (account is null)
+        {
+            await RecordAsync(actor, "user.name", realm, null, handle,
+                AdminAuditOutcome.Refused, null, cancellationToken).ConfigureAwait(false);
+
+            return new DisplayNameChangeResult(AdministrationStatus.NoSuchAccount);
+        }
+
+        var applied = await users
+            .SetDisplayNameAsync(account.Subject, name, cancellationToken)
+            .ConfigureAwait(false);
+
+        await RecordAsync(actor, "user.name", realm, account.Subject, handle,
+            applied ? AdminAuditOutcome.Succeeded : AdminAuditOutcome.Refused,
+            "display_name=" + name, cancellationToken).ConfigureAwait(false);
+
+        return applied
+            ? new DisplayNameChangeResult(AdministrationStatus.Ok, account.Subject, name)
+            : new DisplayNameChangeResult(AdministrationStatus.Gone, account.Subject);
     }
 
     /// <summary>Revoke every grant this account holds. <c>E-30</c>.</summary>

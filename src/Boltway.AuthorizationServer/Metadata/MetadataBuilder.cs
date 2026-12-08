@@ -59,7 +59,7 @@ public static class MetadataBuilder
     public static IReadOnlyList<string> ClaimsSupported { get; } =
     [
         "sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "at_hash",
-        "preferred_username", "email", "email_verified", "role",
+        "preferred_username", "name", "email", "email_verified", "role",
     ];
 
     /// <summary>Build the document. <paramref name="options"/> must already have validated.</summary>

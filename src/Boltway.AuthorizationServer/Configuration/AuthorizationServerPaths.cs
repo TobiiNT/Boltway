@@ -310,6 +310,16 @@ public static class AuthorizationServerPaths
     /// </remarks>
     public const string MeEmailVerify = "/me/email/verify";
 
+    /// <summary>
+    /// Where a person names their own account: <c>POST /me/name</c>.
+    /// </summary>
+    /// <remarks>
+    /// A POST only, like <see cref="MeEmailVerify"/>: the form is on the front page, so nothing can
+    /// GET it and no login can return to it. Cookie and antiforgery, and refused to a bearer token,
+    /// because it is a page of this surface and the surface is the person's own.
+    /// </remarks>
+    public const string MeName = "/me/name";
+
     /// <summary>The prefix every self-service page shares.</summary>
     /// <remarks>What the <c>N-17</c> architecture test scans for, along with <see cref="Me"/>.</remarks>
     public const string MePrefix = "/me/";

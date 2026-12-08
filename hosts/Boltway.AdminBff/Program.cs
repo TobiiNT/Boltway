@@ -652,27 +652,33 @@ app.MapPost("/users/{handle}/patch", async (
     // A checkbox that is unchecked sends nothing, so "enabled" is read as presence rather than as a
     // value - and both are sent every time, because the API's PATCH treats absent as unchanged and
     // this form is showing the whole state.
-    var result = await api.PatchUserAsync(
-        http,
-        handle,
-        new
-        {
-            // `roles`, plural, and an array. The field used to post `role` as a scalar, which
-            // combined with an empty box - the roles rendered blank, because the API returns an
-            // array under that key - to send "-" and clear every role the account held. Saving an
-            // unrelated change wiped the account's permissions, silently and in the safe-looking
-            // direction: fewer roles, no error, an almost-empty knowledge base at the next sign-in.
-            //
-            // Read through AdminForm.Roles, because the field has two shapes now: a ticked box per
-            // role when the directory's roles could be listed, and one space-separated string from
-            // the fallback box when they could not. Nothing ticked and an emptied box are both an
-            // empty array, which is still "clear them" and has to remain possible.
-            roles = AdminForm.Roles(form["roles"]),
-            email = form["email"].ToString() is { Length: > 0 } e ? e : "-",
-            email_verified = form["email_verified"].Count > 0,
-            enabled = form["enabled"].Count > 0,
-        },
-        ct);
+    // The name rides along only when the form had the field, and as the empty string when it was
+    // emptied: the API treats empty as "remove it", and a page cached from before the field existed
+    // would otherwise clear every name it saved over.
+    var patch = new Dictionary<string, object?>
+    {
+        // `roles`, plural, and an array. The field used to post `role` as a scalar, which
+        // combined with an empty box - the roles rendered blank, because the API returns an
+        // array under that key - to send "-" and clear every role the account held. Saving an
+        // unrelated change wiped the account's permissions, silently and in the safe-looking
+        // direction: fewer roles, no error, an almost-empty knowledge base at the next sign-in.
+        //
+        // Read through AdminForm.Roles, because the field has two shapes now: a ticked box per
+        // role when the directory's roles could be listed, and one space-separated string from
+        // the fallback box when they could not. Nothing ticked and an emptied box are both an
+        // empty array, which is still "clear them" and has to remain possible.
+        ["roles"] = AdminForm.Roles(form["roles"]),
+        ["email"] = form["email"].ToString() is { Length: > 0 } e ? e : "-",
+        ["email_verified"] = form["email_verified"].Count > 0,
+        ["enabled"] = form["enabled"].Count > 0,
+    };
+
+    if (form.TryGetValue("display_name", out var displayName))
+    {
+        patch["display_name"] = displayName.ToString();
+    }
+
+    var result = await api.PatchUserAsync(http, handle, patch, ct);
 
     return result.Ok
         ? Results.Redirect($"/users/{Uri.EscapeDataString(handle)}?notice={AdminText.NoticeApplied}")

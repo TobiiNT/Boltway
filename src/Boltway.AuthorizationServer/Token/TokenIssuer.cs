@@ -504,26 +504,40 @@ public sealed class TokenIssuer(
     private async ValueTask<IReadOnlyDictionary<string, object?>?> IdTokenClaimsAsync(
         GrantRecord grant, ClientRecord client, ScopeSet scope, CancellationToken cancellationToken)
     {
-        if (!client.IdTokenCarriesEmail || !scope.Contains(EmailScope) || _users is null)
+        if (_users is null)
         {
             return null;
         }
 
         var account = await _users.FindBySubjectAsync(grant.Subject, cancellationToken);
 
-        if (account?.Email is not { Length: > 0 } email)
+        if (account is null)
         {
             return null;
         }
 
-        return new Dictionary<string, object?>(StringComparer.Ordinal)
+        var claims = new Dictionary<string, object?>(StringComparer.Ordinal);
+
+        // The name an account is shown by, whatever the client asked for: it is what a relying party
+        // puts at the top of its own page, and it is no more than the access token already says. Not
+        // gated on a scope or on the email flag below, because it is not an address and a client has
+        // to be able to greet the person it just signed in. Left out when there is none, never
+        // replaced by the handle.
+        if (account.DisplayName is { Length: > 0 } name)
         {
-            ["email"] = email,
+            claims[UserAccountClaims.NameClaim] = name;
+        }
+
+        if (client.IdTokenCarriesEmail && scope.Contains(EmailScope) && account.Email is { Length: > 0 } email)
+        {
+            claims["email"] = email;
 
             // Never alone, as in the access token: absent reads as false to some relying parties and
             // as unknown to others.
-            ["email_verified"] = account.EmailVerified,
-        };
+            claims["email_verified"] = account.EmailVerified;
+        }
+
+        return claims.Count == 0 ? null : claims;
     }
 }
 

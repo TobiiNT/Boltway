@@ -163,6 +163,21 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
             .Append(Text(InteractionText.ConsentCodeGoesTo, Strong(model.RedirectHost)))
             .Append("</p></div>");
 
+        // Who is signing in, for an account somebody named, and after everything above it. The
+        // handle stays beside the name: it is what the person signs in with and what every other
+        // screen calls the account, and the name alone would make this the one page that calls it
+        // something else. Nothing for an unnamed account, so a deployment that never uses names sees
+        // the page it always had.
+        if (!string.IsNullOrEmpty(model.AccountDisplayName))
+        {
+            var who = Strong(model.AccountDisplayName)
+                + (string.IsNullOrEmpty(model.AccountHandle) ? string.Empty : " (" + Encode(model.AccountHandle) + ")");
+
+            body.Append("<p class=\"bw-account\">")
+                .Append(Text(InteractionText.ConsentSignedInAs, who))
+                .Append("</p>");
+        }
+
         if (model.RedirectsToThisDevice)
         {
             // Covers loopback and private-use schemes alike. For neither of them did a domain owner
@@ -452,7 +467,54 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
             .Append("<dl class=\"bw-profile\">")
             .Append("<dt>").Append(Text(InteractionText.AccountHandle)).Append("</dt>")
             .Append("<dd>").Append(Encode(model.Handle)).Append("</dd>")
-            .Append("<dt>").Append(Text(InteractionText.AccountEmail)).Append("</dt>")
+            .Append("<dt>").Append(Text(InteractionText.AccountName)).Append("</dt>")
+            .Append("<dd>");
+
+        // The name as text, or the sentence that says there is none: a blank cell reads as a page
+        // that failed to load it. Then the form, when this deployment serves one, so the person who
+        // sees a name they do not like is looking at the control that changes it.
+        if (string.IsNullOrEmpty(model.DisplayName))
+        {
+            body.Append(Text(InteractionText.AccountNameNone));
+        }
+        else
+        {
+            body.Append(Encode(model.DisplayName));
+        }
+
+        body.Append("</dd>");
+
+        if (!string.IsNullOrEmpty(model.SetDisplayNameUrl))
+        {
+            // After a refusal the field holds what was typed, so it can be corrected and not retyped;
+            // otherwise it holds the stored name, and an unnamed account gets an empty field.
+            var fieldValue = model.DisplayNameRefused ? model.AttemptedDisplayName : model.DisplayName;
+            var limit = model.DisplayNameMaxLength.ToString(CultureInfo.InvariantCulture);
+
+            body.Append("<dd><form method=\"post\" action=\"").Append(Encode(model.SetDisplayNameUrl))
+                .Append("\">")
+                .Append(Hidden(model.AntiforgeryFieldName, model.AntiforgeryToken))
+                .Append("<input type=\"text\" name=\"display_name\" value=\"").Append(Encode(fieldValue))
+                .Append("\" maxlength=\"").Append(limit).Append("\" autocomplete=\"name\" aria-label=\"")
+                .Append(Encode(Plain(InteractionText.AccountName))).Append("\"> ")
+                .Append("<button type=\"submit\">").Append(Text(InteractionText.AccountNameSave))
+                .Append("</button>");
+
+            if (model.DisplayNameRefused)
+            {
+                body.Append("<p class=\"bw-warning\" role=\"alert\">")
+                    .Append(Text(InteractionText.AccountNameRefused, limit)).Append("</p>");
+            }
+            else
+            {
+                body.Append("<p class=\"bw-hint\">")
+                    .Append(Text(InteractionText.AccountNameHint, limit)).Append("</p>");
+            }
+
+            body.Append("</form></dd>");
+        }
+
+        body.Append("<dt>").Append(Text(InteractionText.AccountEmail)).Append("</dt>")
             .Append("<dd>");
 
         if (string.IsNullOrEmpty(model.Email))

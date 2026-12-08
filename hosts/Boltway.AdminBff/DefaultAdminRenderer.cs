@@ -140,6 +140,10 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
             .Append(_text[AdminText.CreateAccount]).Append("</a></div>")
             .Append("<div class=\"table-wrap\"><table><thead><tr><th>")
             .Append(_text[AdminText.ColumnHandle])
+            // Beside the handle and not instead of it: the handle is what signs in and what the
+            // link goes to, and the name is what a person is called. Empty for an account nobody
+            // named, which is most of them until somebody does.
+            .Append("</th><th>").Append(_text[AdminText.ColumnName])
             .Append("</th><th>").Append(_text[AdminText.ColumnEmail])
             .Append("</th><th>").Append(_text[AdminText.ColumnRole])
             .Append("</th><th>").Append(_text[AdminText.ColumnState])
@@ -163,6 +167,8 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
 
                 body.Append("<tr><td><a href=\"/users/").Append(Encode(Uri.EscapeDataString(handle))).Append("\">")
                     .Append(Encode(handle)).Append("</a></td><td>")
+                    .Append(Encode(Text(user, "display_name")))
+                    .Append("</td><td>")
                     .Append(Encode(Text(user, "email")))
                     .Append(Flag(user, "email_verified") ? " <span class=\"verified\">✓</span>" : string.Empty)
                     .Append("</td><td>").Append(Chips(Texts(user, "role")))
@@ -248,6 +254,11 @@ public sealed class DefaultAdminRenderer : IAdminRenderer
             .Append(hidden)
             .Append(RolesField(Texts(user, "role"), model.Roles))
             .Append(RoleConsequence(TextList(user, "role")))
+            .Append("<label for=\"display_name\">").Append(_text[AdminText.ColumnName]).Append("</label>")
+            .Append("<input id=\"display_name\" name=\"display_name\" value=\"")
+            .Append(Encode(Text(user, "display_name")))
+            .Append("\" maxlength=\"128\" autocomplete=\"off\" placeholder=\"")
+            .Append(_text[AdminText.PlaceholderDisplayName]).Append("\">")
             .Append("<label for=\"email\">").Append(_text[AdminText.ColumnEmail]).Append("</label>")
             .Append("<input id=\"email\" name=\"email\" value=\"").Append(Encode(Text(user, "email")))
             .Append("\" placeholder=\"").Append(_text[AdminText.PlaceholderClear]).Append("\">")

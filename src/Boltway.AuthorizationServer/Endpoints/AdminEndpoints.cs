@@ -302,6 +302,19 @@ public static class AdminEndpoints
             return UnknownKind(body.Kind);
         }
 
+        // Also before any write. Null leaves the name alone; "" clears it.
+        string? displayName = null;
+
+        if (body.DisplayName is not null
+            && !UserAdministration.TryNormalizeDisplayName(body.DisplayName, out displayName))
+        {
+            return Problem(
+                StatusCodes.Status400BadRequest,
+                "invalid_request",
+                $"display_name is at most {UserAdministration.MaxDisplayNameLength} characters, is not "
+                + "blank and holds no control or direction-override characters. Send \"\" to clear it.");
+        }
+
         var service = Administration(http);
         var realm = Realm(http);
         var applied = 0;
@@ -412,6 +425,23 @@ public static class AdminEndpoints
             applied++;
         }
 
+        if (body.DisplayName is not null)
+        {
+            var result = await service.SetDisplayNameAsync(actor, realm, handle, displayName, cancellationToken);
+
+            if (result.Status is AdministrationStatus.NoSuchAccount)
+            {
+                return NotFound();
+            }
+
+            if (result.Status is AdministrationStatus.Gone)
+            {
+                return Gone();
+            }
+
+            applied++;
+        }
+
         if (applied == 0)
         {
             // A PATCH that changed nothing is almost always a client sending a field this server does
@@ -419,7 +449,7 @@ public static class AdminEndpoints
             return Problem(
                 StatusCodes.Status400BadRequest,
                 "invalid_request",
-                "No known field was present. Send role, roles, email, enabled or kind.");
+                "No known field was present. Send role, roles, email, enabled, kind or display_name.");
         }
 
         var account = await Users(http).FindByUsernameAsync(realm, handle, cancellationToken);
@@ -1633,6 +1663,18 @@ public sealed record PatchUserRequest(
     /// <remarks>An init-only property, so the positional constructor of 0.5.x still links.</remarks>
     [JsonPropertyName("kind")]
     public string? Kind { get; init; }
+
+    /// <summary>
+    /// The name the account is shown by, <c>""</c> to clear it, or null to leave it alone.
+    /// </summary>
+    /// <remarks>
+    /// An init-only property, so the positional constructor still links. Unlike <c>role</c> and
+    /// <c>email</c>, clearing is the empty string and not <c>"-"</c>: a name is free text, and the
+    /// form a person types it into has an empty field, not a dash, for "none". Refused before any
+    /// field of the patch is written when it is blank, too long or holds control characters.
+    /// </remarks>
+    [JsonPropertyName("display_name")]
+    public string? DisplayName { get; init; }
 }
 
 /// <summary>An account, as the admin API returns it.</summary>
@@ -1667,6 +1709,14 @@ public sealed record AdminUserView(
     [JsonPropertyName("kind")]
     public string Kind { get; init; } = "person";
 
+    /// <summary>
+    /// The name the account is shown by, or null when nobody has named it. Never the handle in its
+    /// place: a reader that wants a fallback chooses it.
+    /// </summary>
+    /// <remarks>An init-only property, so the positional constructor still links.</remarks>
+    [JsonPropertyName("display_name")]
+    public string? DisplayName { get; init; }
+
     /// <summary>Project an account for the wire.</summary>
     /// <param name="account">The account.</param>
     public static AdminUserView Of(UserAccount account)
@@ -1684,6 +1734,7 @@ public sealed record AdminUserView(
             account.PasswordHash is not null)
         {
             Kind = AdminEndpoints.KindWire(account.Kind),
+            DisplayName = account.DisplayName,
         };
     }
 }
