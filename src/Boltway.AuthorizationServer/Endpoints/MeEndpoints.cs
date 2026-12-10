@@ -525,9 +525,30 @@ public static class MeEndpoints
             && await grants.FindAsync(grantId, cancellationToken) is { } grant
             && grant.Subject == account.Subject)
         {
-            var clock = http.RequestServices.GetRequiredService<TimeProvider>();
+            var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
 
-            ended = await grants.RevokeAsync(grantId, clock.GetUtcNow(), cancellationToken);
+            ended = await grants.RevokeAsync(grantId, now, cancellationToken);
+
+            // The row stands for every grant that reads the same on the page (SessionListing.KeyOf),
+            // so ending it ends them all. Leaving a twin open would answer "end this session" with a
+            // session still running. Only when this call did end the grant: a stale form for one that
+            // was already ended must not reach into a different live grant that happens to look alike.
+            //
+            // Taken from the account's whole active list rather than from the rows the page drew, so
+            // what this ends does not depend on which twins happened to be drawn.
+            if (ended)
+            {
+                var key = SessionListing.KeyOf(grant);
+
+                foreach (var twin in await grants.ListForSubjectAsync(account.Subject, cancellationToken))
+                {
+                    if (!string.Equals(twin.GrantId, grantId, StringComparison.Ordinal)
+                        && string.Equals(SessionListing.KeyOf(twin), key, StringComparison.Ordinal))
+                    {
+                        _ = await grants.RevokeAsync(twin.GrantId, now, cancellationToken);
+                    }
+                }
+            }
         }
 
         return await SessionsPageAsync(http, account.Subject, ended, cancellationToken);
@@ -537,12 +558,20 @@ public static class MeEndpoints
     /// Draw the sessions, in the same words the approvals page uses.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// <b>Not every active grant, and not one row per grant.</b> <see cref="SessionListing"/> says
+    /// which are drawn and which are drawn together. <c>GET /account/sessions</c> does not apply it
+    /// and keeps one entry per active grant, because an API consumer asks "what exists" and a person
+    /// reading a page asks "what is mine and still working".
+    /// </para>
+    /// <para>
     /// <b>Through <see cref="ConsentModelBuilder.Describe"/>, like <see cref="ConsentsPageAsync"/>
     /// and like the consent page.</b> This method used to pass <c>g.Scope.ToWireString()</c>, and
     /// what that produced on a deployment with descriptions configured was a page reading
     /// <c>email docs:read docs:write</c> one click away from a page reading them as sentences. Somebody
     /// deciding whether to end a session is making the same judgement they made when they approved
     /// it, so they get the same words.
+    /// </para>
     /// </remarks>
     private static async Task<IResult> SessionsPageAsync(
         HttpContext http,
@@ -552,7 +581,7 @@ public static class MeEndpoints
         bool confirming = false,
         int? endedAll = null)
     {
-        var grants = await http.RequestServices
+        var active = await http.RequestServices
             .GetRequiredService<IGrantStore>()
             .ListForSubjectAsync(subject, cancellationToken);
 
@@ -561,10 +590,26 @@ public static class MeEndpoints
         // thirty - which is whoever has the most, not whoever tested it.
         var refreshed = await http.RequestServices
             .GetRequiredService<IRefreshTokenStore>()
-            .LastIssuedForGrantsAsync([.. grants.Select(g => g.GrantId)], cancellationToken);
+            .LastIssuedForGrantsAsync([.. active.Select(g => g.GrantId)], cancellationToken);
 
         var options = http.RequestServices.GetRequiredService<AuthorizationServerOptions>();
         var tokens = InteractionEndpoints.AntiforgeryTokensFor(http);
+        var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+
+        // What a person is shown is the grants that can still produce a token, one row for each set
+        // that reads identically. The store answered "not revoked", which is the right question for
+        // ending things and the wrong one for a list: it never drops a grant on expiry, so every
+        // sign-in of a client with no refresh token stayed on this page for good. Hidden grants are
+        // still active, and every control that ends everything reaches them. SessionListing says why.
+        //
+        // Newest first, so the first of a set is the row drawn and the id its control carries.
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        var grants = active
+            .Where(g => SessionListing.IsLive(
+                g, refreshed.TryGetValue(g.GrantId, out var last) ? last : null, options, now))
+            .Where(g => seen.Add(SessionListing.KeyOf(g)))
+            .ToList();
 
         return Page(http, r => r.RenderSessions(new SessionsPageModel(
             [.. grants.Select(g => new SessionLine(
