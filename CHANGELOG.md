@@ -16,6 +16,14 @@ Three conventions, because a changelog nobody can rely on is worse than none:
   method announces itself at the consumer's next build; a renamed class in the rendered markup and
   a changed default in the container never do, so they carry the same marker.
 
+## [0.8.1]
+
+0.8.1: no public signature changed or was added, so code compiled against 0.8.0 links unchanged. What changes is a dependency floor, below.
+
+### Security
+
+- **Fifteen packages now require `Microsoft.Bcl.Cryptography` 10.0.16 or later.** `Microsoft.IdentityModel.Tokens` 8.23.0 resolved `Microsoft.Bcl.Cryptography` 10.0.2, which NuGet audit reports as a high-severity vulnerability (GHSA-jhxf-6qff-p2jg, `NU1903`; the advisory covers 10.0.0 through 10.0.15 and 11.0.0), so a project that restored against 0.8.0 with audit warnings as errors, as this repository does, failed at restore. The central transitive pin in `Directory.Packages.props` is 10.0.16, the lowest fixed version on the 10.0 line (measured 2026-12-10 against the audit data NuGet serves), and a pinned transitive version is written into each package's nuspec as a dependency, so a consumer's restore resolves the fixed version without pinning it themselves. **A consumer that pins `Microsoft.Bcl.Cryptography` below 10.0.16 now gets a downgrade error (`NU1109`) until it raises that pin**, which is the point. NuGet audit stays on here and nothing was added to `NoWarn`.
+
 ## [0.8.0] - 2026-12-08
 
 0.8.0 rather than 0.7.2, for two reasons either of which would be enough: a service account that
