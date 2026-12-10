@@ -16,6 +16,14 @@ Three conventions, because a changelog nobody can rely on is worse than none:
   method announces itself at the consumer's next build; a renamed class in the rendered markup and
   a changed default in the container never do, so they carry the same marker.
 
+## [0.8.1]
+
+0.8.1: no public signature changed or was added, so code compiled against 0.8.0 links unchanged. One page draws fewer rows than before, which a deployment that themed it or tested it by counting rows can notice.
+
+### Changed
+
+- **`/me/sessions` draws a session only while it can still produce a token, and draws grants nobody could tell apart as one row.** Before, the page listed every grant that had not been revoked, and nothing but a revocation ends a grant, so a client that never asks for `offline_access` (and so has to run the whole flow again each time its access token expires) left one row per sign-in for ever, each reading as open. Now a grant with no refresh token is listed for `AuthorizationCodeLifetime` plus `AccessTokenLifetime` after it was written, and one with a refresh token for `RefreshTokenLifetime` after the newest one was issued; both are read from the options the server is running with, not from the token's own expiry, so a deployment that changed `RefreshTokenLifetime` sees a few rows hidden early or late for tokens written under the old value. Grants equal in client, scope, resources and approving browser are one row, and ending it ends all of them. **Hiding is not revoking:** a hidden grant is still active in the store and is still ended by "None of this was me", by a password change that revokes sessions, and by `IGrantStore.RevokeAllForSubjectAsync`. `GET /account/sessions` is unchanged and still returns one entry per active grant. `IGrantStore`, `SessionLine` and `SessionsPageModel` are unchanged, so a custom renderer or store needs nothing. Not changed: nothing sweeps old grants out of the store, so the table still grows with every sign-in; this is a view over it.
+
 ## [0.8.0] - 2026-12-08
 
 0.8.0 rather than 0.7.2, for two reasons either of which would be enough: a service account that

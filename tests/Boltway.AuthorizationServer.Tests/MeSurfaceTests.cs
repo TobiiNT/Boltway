@@ -166,18 +166,28 @@ public sealed partial class MeSurfaceTests
             CancellationToken.None);
     }
 
+    /// <summary>
+    /// Store a grant, created at the fixture's clock unless a test says otherwise.
+    /// </summary>
+    /// <remarks>
+    /// Created "now" rather than at the epoch it used to default to. The session page hides a grant
+    /// whose tokens have all lapsed, and a grant created in 1970 on a clock reading 2026 is exactly
+    /// that, so the old default would have made every test below about a page with nothing on it.
+    /// </remarks>
     private static async Task<GrantRecord> SeedGrantAsync(
         World world, string subject, string clientId, string grantId, string scope = "docs:read",
-        string? userAgent = null)
+        string? userAgent = null, TimeSpan? age = null)
     {
+        var created = world.Fixture.Clock.GetUtcNow() - (age ?? TimeSpan.Zero);
+
         var grant = new GrantRecord(
             grantId,
             SubjectId.FromStorage(subject),
             ClientIdentifier.ForPreRegistered(clientId),
             ScopeSet.FromStorage(scope),
             ["https://api.example.com"],
-            DateTimeOffset.UnixEpoch.AddDays(1),
-            DateTimeOffset.UnixEpoch.AddDays(1),
+            created,
+            created,
             RevokedAt: null,
             UserAgent: userAgent);
 
@@ -207,6 +217,10 @@ public sealed partial class MeSurfaceTests
                 ExpiresAt: issuedAt.AddDays(30)),
             CancellationToken.None);
     }
+
+    /// <summary>A moment the way the page writes it.</summary>
+    private static string Stamp(DateTimeOffset moment) =>
+        moment.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) + "Z";
 
     [GeneratedRegex("<input type=\"hidden\" name=\"([^\"]+)\" value=\"([^\"]*)\"")]
     private static partial Regex HiddenField();
@@ -776,12 +790,14 @@ public sealed partial class MeSurfaceTests
         var world = await StartAsync();
         await using var fixture = world.Fixture;
 
-        await SeedGrantAsync(world, Mine, "client-a", "grant-1");
-        await SeedRefreshAsync(world, "grant-1", DateTimeOffset.UnixEpoch.AddDays(9));
+        var now = fixture.Clock.GetUtcNow();
+
+        await SeedGrantAsync(world, Mine, "client-a", "grant-1", age: TimeSpan.FromDays(10));
+        await SeedRefreshAsync(world, "grant-1", now.AddDays(-9));
 
         var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
 
-        Assert.Contains("1970-01-10 00:00:00Z", html, StringComparison.Ordinal);
+        Assert.Contains(Stamp(now.AddDays(-9)), html, StringComparison.Ordinal);
         Assert.Contains("renew", html, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -792,15 +808,17 @@ public sealed partial class MeSurfaceTests
         var world = await StartAsync();
         await using var fixture = world.Fixture;
 
-        await SeedGrantAsync(world, Mine, "client-a", "grant-1");
-        await SeedRefreshAsync(world, "grant-1", DateTimeOffset.UnixEpoch.AddDays(9), "rt-old");
-        await SeedRefreshAsync(world, "grant-1", DateTimeOffset.UnixEpoch.AddDays(20), "rt-new");
-        await SeedRefreshAsync(world, "grant-1", DateTimeOffset.UnixEpoch.AddDays(15), "rt-middle");
+        var now = fixture.Clock.GetUtcNow();
+
+        await SeedGrantAsync(world, Mine, "client-a", "grant-1", age: TimeSpan.FromDays(25));
+        await SeedRefreshAsync(world, "grant-1", now.AddDays(-20), "rt-old");
+        await SeedRefreshAsync(world, "grant-1", now.AddDays(-5), "rt-new");
+        await SeedRefreshAsync(world, "grant-1", now.AddDays(-10), "rt-middle");
 
         var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
 
-        Assert.Contains("1970-01-21 00:00:00Z", html, StringComparison.Ordinal);
-        Assert.DoesNotContain("1970-01-10 00:00:00Z", html, StringComparison.Ordinal);
+        Assert.Contains(Stamp(now.AddDays(-5)), html, StringComparison.Ordinal);
+        Assert.DoesNotContain(Stamp(now.AddDays(-20)), html, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -1022,6 +1040,165 @@ public sealed partial class MeSurfaceTests
 
         Assert.False(await world.Stores.Grants.IsRevokedAsync("grant-other", CancellationToken.None));
         Assert.DoesNotContain("session has ended", html, StringComparison.Ordinal);
+    }
+
+    // ─────────────────────────────────────────── lapsed and duplicate sessions
+
+    private static int Rows(string html) => html.Split("class=\"bw-grant\"").Length - 1;
+
+    /// <summary>
+    /// A grant with no refresh token whose last access token has expired is not a session.
+    /// </summary>
+    /// <remarks>
+    /// <b>The case the page used to draw as open for ever.</b> Nothing ends a grant but a
+    /// revocation, so an application that never asked for <c>offline_access</c> left a row behind
+    /// at every sign-in, each reading "Ended: no" long after its only token was dead. The control
+    /// beside it is the sibling: a grant young enough to hold a live access token is still drawn.
+    /// </remarks>
+    [Fact]
+    public async Task A_grant_with_no_refresh_token_stops_being_listed_when_its_access_token_has_lapsed()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+
+        await SeedGrantAsync(world, Mine, "client-dead", "grant-dead", age: TimeSpan.FromHours(2));
+        await SeedGrantAsync(world, Mine, "client-live", "grant-live", age: TimeSpan.FromMinutes(10));
+
+        var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
+
+        Assert.DoesNotContain("client-dead", html, StringComparison.Ordinal);
+        Assert.Contains("client-live", html, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A grant is listed for as long as its newest refresh token can still be redeemed.
+    /// </summary>
+    /// <remarks>
+    /// An old grant is not a dead one: a session opened a month ago and renewed yesterday is the
+    /// most live thing on the page. The pair pins the edge on both sides, against a rule that hides
+    /// by age alone.
+    /// </remarks>
+    [Fact]
+    public async Task A_grant_is_listed_while_its_newest_refresh_token_is_unexpired_and_not_after()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+        var now = fixture.Clock.GetUtcNow();
+
+        await SeedGrantAsync(world, Mine, "client-renewed", "grant-renewed", age: TimeSpan.FromDays(80));
+        await SeedRefreshAsync(world, "grant-renewed", now.AddDays(-29), "rt-renewed");
+
+        await SeedGrantAsync(world, Mine, "client-lapsed", "grant-lapsed", age: TimeSpan.FromDays(80));
+        await SeedRefreshAsync(world, "grant-lapsed", now.AddDays(-31), "rt-lapsed");
+
+        var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
+
+        Assert.Contains("client-renewed", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("client-lapsed", html, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Hiding is not revoking: "none of this was me" still ends a grant the page no longer draws.
+    /// </summary>
+    /// <remarks>
+    /// The page is a view. A lapsed grant that a deployment's resource server never checks against
+    /// the denylist keeps working until its token expires, and a person responding to a compromise
+    /// pressed the control that is supposed to end everything.
+    /// </remarks>
+    [Fact]
+    public async Task Ending_everything_still_ends_a_grant_the_page_no_longer_lists()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+
+        await SeedGrantAsync(world, Mine, "client-dead", "grant-dead", age: TimeSpan.FromDays(3));
+        await SeedGrantAsync(world, Mine, "client-live", "grant-live");
+
+        _ = await SubmitAsync(fixture, "/me/sessions", [("all", "confirm")]);
+
+        Assert.True(await world.Stores.Grants.IsRevokedAsync("grant-dead", CancellationToken.None));
+        Assert.True(await world.Stores.Grants.IsRevokedAsync("grant-live", CancellationToken.None));
+    }
+
+    /// <summary>
+    /// Two grants nobody could tell apart are one row.
+    /// </summary>
+    /// <remarks>
+    /// The same client, scope, resources and approving browser, a second apart: the page offers two
+    /// controls whose labels are identical and whose effects the reader cannot distinguish. The
+    /// siblings below are the other half of the claim - a row differs when ANY of the four does,
+    /// because each is something a person uses to decide which one is theirs.
+    /// </remarks>
+    [Fact]
+    public async Task Grants_that_nothing_on_the_page_tells_apart_are_one_row()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+
+        const string Browser = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+            + "(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+
+        await SeedGrantAsync(world, Mine, "client-a", "grant-1", userAgent: Browser, age: TimeSpan.FromSeconds(3));
+        await SeedGrantAsync(world, Mine, "client-a", "grant-2", userAgent: Browser, age: TimeSpan.FromSeconds(2));
+
+        var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
+
+        Assert.Equal(1, Rows(html));
+    }
+
+    [Fact]
+    public async Task A_difference_a_person_can_see_keeps_two_grants_as_two_rows()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+
+        const string Mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+            + "(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+        const string Phone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 "
+            + "(KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+
+        // Same client, different browser; same client and browser, different scope; and a different
+        // client on the same browser. Four rows, none of them a duplicate of another.
+        await SeedGrantAsync(world, Mine, "client-a", "grant-1", userAgent: Mac);
+        await SeedGrantAsync(world, Mine, "client-a", "grant-2", userAgent: Phone);
+        await SeedGrantAsync(world, Mine, "client-a", "grant-3", scope: "docs:read docs:write", userAgent: Mac);
+        await SeedGrantAsync(world, Mine, "client-b", "grant-4", userAgent: Mac);
+
+        var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
+
+        Assert.Equal(4, Rows(html));
+    }
+
+    /// <summary>
+    /// Ending the one row ends every grant it stands for, and nobody else's.
+    /// </summary>
+    /// <remarks>
+    /// Leaving the hidden twin live would answer "end this session" with a session still open, which
+    /// is the one outcome worse than the duplicate row the merge removed. The account that merely
+    /// shares the client is the control: the merge key is per subject.
+    /// </remarks>
+    [Fact]
+    public async Task Ending_a_merged_row_ends_every_grant_behind_it()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+
+        await SeedGrantAsync(world, Mine, "client-a", "grant-1", age: TimeSpan.FromSeconds(3));
+        await SeedGrantAsync(world, Mine, "client-a", "grant-2", age: TimeSpan.FromSeconds(2));
+        await SeedGrantAsync(world, Mine, "client-b", "grant-other-client");
+        await SeedGrantAsync(world, Theirs, "client-a", "grant-theirs");
+
+        var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
+
+        // The row shown carries the newest grant's id, whichever that is.
+        var shown = html.Contains("value=\"grant-2\"", StringComparison.Ordinal) ? "grant-2" : "grant-1";
+
+        _ = await SubmitAsync(fixture, "/me/sessions", [("grant", shown)]);
+
+        Assert.True(await world.Stores.Grants.IsRevokedAsync("grant-1", CancellationToken.None));
+        Assert.True(await world.Stores.Grants.IsRevokedAsync("grant-2", CancellationToken.None));
+        Assert.False(await world.Stores.Grants.IsRevokedAsync("grant-other-client", CancellationToken.None));
+        Assert.False(await world.Stores.Grants.IsRevokedAsync("grant-theirs", CancellationToken.None));
     }
 
     // ────────────────────────────────────────────────────────────── /me/consents
