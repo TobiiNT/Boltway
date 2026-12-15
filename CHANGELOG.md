@@ -27,16 +27,24 @@ public signature changed or was added, so code compiled against 0.8.0 links unch
 - **Breaking, for a consumer that pins `MailKit` below 5.1.0: `Boltway.Notifications.Smtp` now
   requires MailKit 5.1.0, a major version, from 4.18.2.** The nuspec declares `MailKit` 5.1.0 and
   `Boltway.Notifications` (read from a local pack, 2026-12-15); MailKit 5.1.0 brings `MimeKit.Core`
-  5.1.0 and `System.Formats.Asn1` 10.0.0 for net10.0, in place of `MimeKit` 4.18.2. No Boltway
+  5.1.0 and `System.Formats.Asn1` 10.0.0 for net10.0, in place of `MimeKit` 4.18.2. **The assembly
+  `MimeKit` is no longer brought in:** `MimeKit.Core` declares the same message types (`MimeMessage`
+  is in both) and carries almost none of the S/MIME, PGP and DKIM types, which moved to the
+  `MimeKit.Cryptography` package (the `MimeKit` meta-package brings it; read from the nuspec and the
+  XML documentation in the local package cache, 2026-12-15). A consumer that also references
+  `MimeKit` 4.x directly should expect duplicate types at compile time, and one that used the
+  cryptography types through this package's transitive `MimeKit` should add `MimeKit.Cryptography`
+  or `MimeKit` 5.x; neither was built against a consumer project. No Boltway
   signature changed: `SmtpNotificationOptions.SocketOptions` still returns MailKit's
   `SecureSocketOptions`, which the build compiles against unchanged. The sender's one call that
   MailKit changed, `SmtpClient.SendAsync`, now takes a `SmtpSendRequest`. A consumer that pins
   `MailKit` 4.x should expect a downgrade error (assumed from NuGet's documented behaviour, not
   measured against a consumer project). **STARTTLS was not measured against a live server.**
-  MailKit's notes say SMTP now requires a fresh capability exchange after STARTTLS; a test against
-  a mail server inside the test process shows MailKit 5.1.0 upgrades before it offers the
-  credential and asks again afterwards (EHLO, STARTTLS, EHLO, AUTH), which says nothing about how a
-  provider answers, and a test of `SmtpNotificationSender` over STARTTLS is not possible because
+  MailKit's notes say SMTP now requires a fresh capability exchange after STARTTLS (RFC 3207
+  already asks for one, so 4.x probably did it too; the test below was not run against 4.18.2). A
+  test against a mail server inside the test process pins that MailKit 5.1.0 upgrades before it
+  offers the credential and asks again afterwards (EHLO, STARTTLS, EHLO, AUTH), which says nothing
+  about how a provider answers, and a test of `SmtpNotificationSender` over STARTTLS is not possible because
   the sender has no way to say which certificate to trust and should not gain one.
 - **Breaking, for a consumer that pins one of these below the new floor: dependency floors rise in
   fifteen packages, with no public signature change.** The nuspecs of 0.9.0 declare

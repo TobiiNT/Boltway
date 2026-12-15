@@ -59,10 +59,12 @@ public sealed class SmtpSendTests
     /// server offers before it uses it.
     /// </summary>
     /// <remarks>
-    /// MailKit 5's notes say SMTP now requires a fresh capability exchange after STARTTLS. This
-    /// checks the order against a server that refuses to offer AUTH until the socket is
-    /// encrypted: EHLO, STARTTLS, a second EHLO, then AUTH. It does not show how a real provider
-    /// reacts, and the certificate is accepted by a callback this test supplies.
+    /// MailKit 5's notes say SMTP now requires a fresh capability exchange after STARTTLS, which
+    /// RFC 3207 already asks for. This pins the order against a server that refuses to offer AUTH
+    /// until the socket is encrypted: EHLO, STARTTLS, a second EHLO, then AUTH. It is not known
+    /// to fail on MailKit 4.x, so it records what 5.1.0 does and does not show what changed. It does
+    /// not show how a real provider reacts, and the certificate is accepted by a callback this test
+    /// supplies.
     /// </remarks>
     [Fact]
     public async Task Starttls_upgrades_before_the_credential_and_asks_again_after()

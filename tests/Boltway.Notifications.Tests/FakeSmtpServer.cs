@@ -129,7 +129,7 @@ internal sealed class FakeSmtpServer : IAsyncDisposable
 
                     if (tls || !_offerStartTls)
                     {
-                        await writer.WriteLineAsync("250-AUTH PLAIN LOGIN");
+                        await writer.WriteLineAsync("250-AUTH PLAIN");
                     }
 
                     await writer.WriteLineAsync("250 8BITMIME");
@@ -147,6 +147,7 @@ internal sealed class FakeSmtpServer : IAsyncDisposable
                     break;
 
                 case "AUTH":
+                    // PLAIN only: LOGIN would need a second 334 round, which this does not answer.
                     AuthSeenBeforeTls |= _offerStartTls && !tls;
 
                     if (line.Split(' ').Length < 3)
