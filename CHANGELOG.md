@@ -18,20 +18,45 @@ Three conventions, because a changelog nobody can rely on is worse than none:
 
 ## [0.9.0]
 
-0.9.0 rather than 0.8.1, because one group of consumers can be broken at restore (the entry
-below says which); no public signature changed or was added, so code compiled against 0.8.0
-links unchanged. One page draws fewer rows than before, which a deployment that themed it or
-tested it by counting rows can notice.
+0.9.0 rather than 0.8.1, because a consumer that pins one of the packages below under the floor
+these entries raise can be broken at restore (the two entries below say which); no public signature
+changed or was added, so code compiled against 0.8.0 links unchanged. One page draws fewer rows
+than before, which a deployment that themed it or tested it by counting rows can notice.
+
+### Changed
+
+- **Breaking, for a consumer that pins one of these below the new floor: dependency floors rise in
+  fifteen packages, with no public signature change.** The nuspecs of
+  0.9.0 declare `Microsoft.IdentityModel.Tokens` and `Microsoft.IdentityModel.JsonWebTokens` 8.25.0
+  (from 8.23.0) in fourteen packages and in `Boltway.OAuth.Net` the `Tokens` package alone;
+  `Boltway.Storage.EntityFrameworkCore`, `.Sqlite` and `.PostgreSql` also declare
+  `Microsoft.EntityFrameworkCore` and `.Relational` 10.0.16 (from 10.0.10); `.Sqlite` declares
+  `Microsoft.EntityFrameworkCore.Sqlite` 10.0.16 and the four `SQLitePCLRaw` packages 2.1.14 (from
+  2.1.12); `.PostgreSql` declares `Npgsql.EntityFrameworkCore.PostgreSQL` and `Npgsql` 10.0.4 (from
+  10.0.3). Measured by diffing the nuspecs of a pack with and without these bumps, 2026-12-15. A
+  consumer that pins any of these below the new floor should expect a downgrade error; that is
+  assumed from NuGet's documented behaviour and was not measured against a consumer project.
+  Not taken: `Npgsql` 11.0.0, a major version. The EF Core provider pinned here is 10.0.x and
+  pairing it with Npgsql 11 was not tried. The hosts take
+  `Microsoft.AspNetCore.Authentication.OpenIdConnect` 10.0.16, `OpenTelemetry.Extensions.Hosting` and
+  `OpenTelemetry.Instrumentation.Runtime` 1.21.0 (`Instrumentation.AspNetCore` stays at 1.19.0 and
+  `Exporter.OpenTelemetryProtocol` at 1.19.1), and the tests `coverlet.collector` 10.1.1, none of
+  which is packed.
+
+- **`/me/sessions` draws a session only while it can still produce a token, and draws grants nobody could tell apart as one row.** Before, the page listed every grant that had not been revoked, and nothing but a revocation ends a grant, so a client that never asks for `offline_access` (and so has to run the whole flow again each time its access token expires) left one row per sign-in for ever, each reading as open. Now a grant with no refresh token is listed for `AuthorizationCodeLifetime` plus `AccessTokenLifetime` after it was written, and one with a refresh token for `RefreshTokenLifetime` after the newest one was issued; both are read from the options the server is running with, not from the token's own expiry, so a deployment that changed `RefreshTokenLifetime` sees a few rows hidden early or late for tokens written under the old value. Grants equal in client, scope, resources and approving browser are one row, and ending it ends all of them. **Hiding is not revoking:** a hidden grant is still active in the store and is still ended by "None of this was me", by a password change that revokes sessions, and by `IGrantStore.RevokeAllForSubjectAsync`. `GET /account/sessions` is unchanged and still returns one entry per active grant. `IGrantStore`, `SessionLine` and `SessionsPageModel` are unchanged, so a custom renderer or store needs nothing. Not changed: nothing sweeps old grants out of the store, so the table still grows with every sign-in; this is a view over it.
 
 ### Security
 
 - **Breaking, for a consumer that pins `Microsoft.Bcl.Cryptography` below 10.0.16: fifteen packages
-  now require 10.0.16 or later.** `Microsoft.IdentityModel.Tokens` 8.23.0 resolved
-  `Microsoft.Bcl.Cryptography` 10.0.2, which NuGet audit reports as a high-severity vulnerability
+  now require 10.0.16 or later.** Every package except `Boltway.Notifications`,
+  `Boltway.Notifications.Smtp`, `Boltway.OAuth.Primitives` and `Boltway.ResourceServer.Testing`
+  (read from the nuspecs of a local pack, 2026-12-15). `Microsoft.IdentityModel.Tokens` 8.23.0
+  resolved `Microsoft.Bcl.Cryptography` 10.0.2, which NuGet audit reports as a high-severity vulnerability
   (GHSA-jhxf-6qff-p2jg, `NU1903`; the advisory covers 10.0.0 through 10.0.15 and 11.0.0). This
-  repository treats audit warnings as errors, so its own restore of 0.8.0 failed (measured
-  2026-12-15, 37 errors). The central transitive pin in `Directory.Packages.props` is 10.0.16, the
-  lowest fixed version on the 10.0 line (measured 2026-12-10 against the audit data NuGet serves),
+  repository treats audit warnings as errors, so a build of this repository's source with
+  `<Version>` at 0.8.0 failed at restore with 37 errors (`main` at 092b296: a local build
+  2026-12-10 and the CI logs read 2026-12-15); the published 0.8.0 packages are not what failed.
+  The central transitive pin in `Directory.Packages.props` is 10.0.16, the lowest fixed version on the 10.0 line (measured 2026-12-10 against the audit data NuGet serves),
   and a pinned transitive version is written into each package's nuspec as a dependency (checked in
   the nuspecs, 2026-12-15). What this means for a consumer was **assumed from NuGet's documented
   behaviour and not measured against a consumer project (2026-12-15)**: that a consumer's restore
@@ -40,10 +65,6 @@ tested it by counting rows can notice.
   package management, `NU1605` without) until it raises that pin, which is the point, and that
   whether a consumer's own restore reported the vulnerability depends on its `NuGetAuditMode`.
   NuGet audit stays on here and nothing was added to `NoWarn`.
-
-### Changed
-
-- **`/me/sessions` draws a session only while it can still produce a token, and draws grants nobody could tell apart as one row.** Before, the page listed every grant that had not been revoked, and nothing but a revocation ends a grant, so a client that never asks for `offline_access` (and so has to run the whole flow again each time its access token expires) left one row per sign-in for ever, each reading as open. Now a grant with no refresh token is listed for `AuthorizationCodeLifetime` plus `AccessTokenLifetime` after it was written, and one with a refresh token for `RefreshTokenLifetime` after the newest one was issued; both are read from the options the server is running with, not from the token's own expiry, so a deployment that changed `RefreshTokenLifetime` sees a few rows hidden early or late for tokens written under the old value. Grants equal in client, scope, resources and approving browser are one row, and ending it ends all of them. **Hiding is not revoking:** a hidden grant is still active in the store and is still ended by "None of this was me", by a password change that revokes sessions, and by `IGrantStore.RevokeAllForSubjectAsync`. `GET /account/sessions` is unchanged and still returns one entry per active grant. `IGrantStore`, `SessionLine` and `SessionsPageModel` are unchanged, so a custom renderer or store needs nothing. Not changed: nothing sweeps old grants out of the store, so the table still grows with every sign-in; this is a view over it.
 
 ## [0.8.0] - 2026-12-08
 
