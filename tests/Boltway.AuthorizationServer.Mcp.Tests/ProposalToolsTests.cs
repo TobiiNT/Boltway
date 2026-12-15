@@ -30,6 +30,7 @@ public sealed class ProposalToolsTests : IAsyncLifetime
 
         var admin = _host.Services.GetRequiredService<UserAdministration>();
         await admin.CreateAsync(Actor.Cli, RealmId.Default, "grace", null, "member", CancellationToken.None);
+        await admin.CreateAsync(Actor.Cli, RealmId.Default, "robot", null, "member", AccountKind.Service, CancellationToken.None);
     }
 
     public async Task DisposeAsync() => await _host.DisposeAsync();
@@ -47,6 +48,7 @@ public sealed class ProposalToolsTests : IAsyncLifetime
         Assert.Contains("admin_propose_role_permissions", names);
         Assert.Contains("admin_propose_service_account_issue", names);
         Assert.Contains("admin_propose_account_create", names);
+        Assert.Contains("admin_propose_account_kind", names);
         Assert.Contains("admin_propose_password_reset", names);
         Assert.Contains("admin_propose_anonymise", names);
         Assert.Contains("admin_proposal_list", names);
@@ -84,7 +86,7 @@ public sealed class ProposalToolsTests : IAsyncLifetime
     public async Task A_credential_proposal_carries_no_secret_and_is_listed()
     {
         var raw = Structured(await CallAsync(
-            "admin_propose_service_account_issue", """{"handle":"grace","scopes":["users:read"]}"""));
+            "admin_propose_service_account_issue", """{"handle":"robot","scopes":["users:read"]}"""));
         var id = raw.GetProperty("id").GetString();
 
         var listed = Structured(await CallAsync("admin_proposal_list", "{}", AdminMcpHost.Token("users:read")))
@@ -96,6 +98,31 @@ public sealed class ProposalToolsTests : IAsyncLifetime
 
         var read = Structured(await CallAsync("admin_proposal_get", $$"""{"id":"{{id}}"}""", AdminMcpHost.Token("users:read")));
         Assert.Equal("pending", read.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Proposing_a_kind_changes_nothing_and_waits()
+    {
+        var proposal = Structured(await CallAsync(
+            "admin_propose_account_kind", """{"handle":"grace","kind":"service"}"""));
+
+        Assert.Equal("pending", proposal.GetProperty("status").GetString());
+        Assert.Equal("account.kind", proposal.GetProperty("action").GetString());
+
+        var grace = Structured(await CallAsync("admin_user_get", """{"handle":"grace"}"""));
+        Assert.Equal("person", grace.GetProperty("kind").GetString());
+    }
+
+    [Theory]
+    [InlineData("""{"handle":"nobody","kind":"service"}""", "not_found")]
+    [InlineData("""{"handle":"grace","kind":"person"}""", "no_change")]
+    [InlineData("""{"handle":"grace","kind":"robot"}""", "invalid_request")]
+    public async Task A_kind_proposal_that_could_never_succeed_is_refused_by_name(string arguments, string code)
+    {
+        var result = await CallAsync("admin_propose_account_kind", arguments);
+
+        Assert.True(IsError(result));
+        Assert.Contains(code, Text(result), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -1003,6 +1003,21 @@ public static class AdminEndpoints
 
             if (result.Status is AdministrationStatus.NoSuchAccount) return NotFound();
 
+            // 409 rather than 400, as for a taken handle: the request is well-formed and the
+            // directory's state disagrees with it. The description names the way out, because an
+            // administrator who reads only this line has to know what to do next.
+            if (result.Status is AdministrationStatus.NotAService)
+            {
+                return Problem(
+                    StatusCodes.Status409Conflict,
+                    "account_not_service",
+                    $"'{handle}' is a person, and a service client is only issued to an account marked a "
+                    + "service: its tokens would not say so, and a resource server that provisions on "
+                    + "that would treat them as an ordinary user. Set its kind to service first - PATCH "
+                    + "/admin/users/{handle} with {\"kind\":\"service\"}, or the admin_propose_account_kind "
+                    + "tool, which a person approves.");
+            }
+
             return Results.Json(
                 new CreatedServiceAccountView(result.ClientId!, result.Secret!),
                 statusCode: StatusCodes.Status201Created);

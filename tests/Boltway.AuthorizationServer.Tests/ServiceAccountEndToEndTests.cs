@@ -177,11 +177,15 @@ public sealed partial class ServiceAccountEndToEndTests
     }
 
     /// <summary>Create the account the service account will act as.</summary>
-    private static async Task CreateAccountAsync(FlowFixture server, string role = "founder")
+    /// <remarks>
+    /// A service by default, because a service client is only issued to one. A test about what
+    /// happens to a person says so with <paramref name="kind"/>.
+    /// </remarks>
+    private static async Task CreateAccountAsync(FlowFixture server, string role = "founder", string kind = "service")
     {
         var created = await server.Client.PostAsJsonAsync(
             AuthorizationServerPaths.AdminUsers,
-            new CreateUserRequest(Handle, "grace@example.com", role));
+            new CreateUserRequest(Handle, "grace@example.com", role) { Kind = kind });
 
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
     }
@@ -331,49 +335,52 @@ public sealed partial class ServiceAccountEndToEndTests
     /// </summary>
     /// <remarks>
     /// The <c>client_credentials</c> half of the claim; <c>SubjectClaimsTests</c> holds the browser
-    /// half. Marked through the admin API after the client exists, because that is the order an
-    /// existing deployment takes: its service accounts are already running when it upgrades.
+    /// half. Marked through the admin API before the client is created, because a client is only
+    /// issued to an account that is already marked, and the claim is read from the owner at the
+    /// moment each token is minted.
     /// </remarks>
     [Fact]
     public async Task A_service_account_marked_by_an_administrator_says_so_in_its_token()
     {
         await using var server = await StartAsync(subjectClaims: true);
-        await CreateAccountAsync(server);
-
-        var (clientId, secret) = await CreateServiceAccountAsync(server);
+        await CreateAccountAsync(server, kind: "person");
 
         var marked = await server.Client.PatchAsJsonAsync(
             $"/admin/users/{Handle}", new { kind = "service" });
 
         await ShouldBeAsync(marked, HttpStatusCode.OK);
 
+        var (clientId, secret) = await CreateServiceAccountAsync(server);
+
         using var token = await TokenAsync(server, clientId, secret);
 
         Assert.Equal("service", (await PayloadAsync(token)).GetProperty("principal_kind").GetString());
     }
 
-    /// <summary>An owner nobody marked gets no <c>principal_kind</c>, through the same grant.</summary>
+    /// <summary>
+    /// A refused client does not mark its owner either: the account is still a person afterwards.
+    /// </summary>
     /// <remarks>
-    /// The control. Creating the client does not mark its owner: the owner may be a person who wants
-    /// a credential acting as themselves, and changing what a person's every token says as a side
-    /// effect of issuing a secret would be a change nobody asked for and nothing audited as such.
+    /// This used to be the control for a client that was issued to a person and left their tokens
+    /// without a <c>principal_kind</c>, which is the defect measured 2026-12-08. The choice made
+    /// then still stands in this half: issuing a secret never changes what an account's tokens say.
+    /// What changed is that the client is refused instead of issued, so the account a refused
+    /// request names must read the way it did before.
     /// </remarks>
     [Fact]
-    public async Task Creating_a_client_does_not_mark_its_owner()
+    public async Task Refusing_a_client_does_not_mark_its_owner()
     {
         await using var server = await StartAsync(subjectClaims: true);
-        await CreateAccountAsync(server);
+        await CreateAccountAsync(server, kind: "person");
 
-        var (clientId, secret) = await CreateServiceAccountAsync(server);
+        var refused = await server.Client.PostAsJsonAsync(
+            $"/admin/users/{Handle}/service-account", new CreateServiceAccountRequest([Scope]));
 
-        using var token = await TokenAsync(server, clientId, secret);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
 
-        var payload = await PayloadAsync(token);
+        var read = await server.Client.GetFromJsonAsync<JsonElement>($"/admin/users/{Handle}");
 
-        Assert.False(payload.TryGetProperty("principal_kind", out _));
-
-        // The mapper ran, so this is the claim being absent rather than the mapper.
-        Assert.Equal(Handle, payload.GetProperty("preferred_username").GetString());
+        Assert.Equal("person", read.GetProperty("kind").GetString());
     }
 
     /// <summary>The access token's payload, decoded rather than validated.</summary>
