@@ -20,7 +20,11 @@ Three conventions, because a changelog nobody can rely on is worse than none:
 
 0.9.0 rather than 0.8.1, because a consumer that pins one of the packages below under the floor
 these entries raise can be broken at restore (the entries marked Breaking below say which); no
-public signature changed or was added, so code compiled against 0.8.0 links unchanged.
+Boltway public signature changed or was added, so code that uses only Boltway types links
+unchanged; code compiled against 0.8.0 that also used MimeKit types through this package's
+transitive reference needs a rebuild, because those types now come from the `MimeKit.Core`
+assembly, and `MimeKit.Cryptography` if it used the cryptography types (see the first entry; assumed
+from how the assemblies are split, not built against a consumer project).
 
 ### Changed
 

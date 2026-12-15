@@ -14,8 +14,8 @@ namespace Boltway.Notifications.Tests;
 /// <para>
 /// It answers one connection at a time, records every line the client sends before the message
 /// body, and keeps the body. With <c>offerStartTls</c> it advertises STARTTLS, upgrades the socket
-/// with a self-signed certificate, and offers AUTH only on the upgraded connection, which is how a
-/// submission server on 587 behaves.
+/// with a self-signed certificate, and offers AUTH only on the upgraded connection, as a server that
+/// requires TLS before it takes a credential does.
 /// </para>
 /// <para>
 /// <b>What it is evidence of, and what it is not.</b> It shows what a client says to a server that
@@ -88,7 +88,9 @@ internal sealed class FakeSmtpServer : IAsyncDisposable
         }
         catch (Exception ex) when (ex is TimeoutException or ObjectDisposedException or IOException or SocketException)
         {
-            // The listener was stopped under it, which is how a test that did not connect ends.
+            // The listener was stopped under it, which is how a test that did not connect ends. A
+            // timeout lands here too, when a client connected and never finished: the assertions
+            // on the recorded commands then fail on what is missing, which is where it shows.
         }
 
         _certificate?.Dispose();
