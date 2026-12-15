@@ -158,7 +158,7 @@ public sealed class SmtpNotificationSender(
                 .ConfigureAwait(false);
         }
 
-        await client.SendAsync(mail, cancellationToken).ConfigureAwait(false);
+        await client.SendAsync(new SmtpSendRequest(mail), cancellationToken).ConfigureAwait(false);
 
         // QUIT rather than dropping the socket. A server that never sees it holds the connection
         // open to its own timeout, and some providers count those against a concurrency limit -
