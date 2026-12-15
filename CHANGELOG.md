@@ -27,37 +27,49 @@ from how the assemblies are split, not built against a consumer project).
 
 ### Changed
 
-- **Breaking, for a consumer that pins `MailKit` below 5.1.0, references `MimeKit` 4.x itself, calls
-  MailKit's own API through this package, or uses through it the cryptography types `MimeKit`
-  brought (MimeKit's, BouncyCastle's or `System.Security.Cryptography.Pkcs`):
-  `Boltway.Notifications.Smtp` now requires MailKit 5.1.0, a major version, from 4.18.2.** The nuspec declares `MailKit` 5.1.0 and `Boltway.Notifications`
-  (read from a local pack, 2026-12-15). For net10.0, MailKit 5.1.0 declares `MimeKit.Core` 5.1.0 and
-  `System.Formats.Asn1` 10.0.0 where 4.18.2 declared `MimeKit` 4.18.2 and `System.Formats.Asn1`
-  10.0.13 (so that floor goes down). **The assembly `MimeKit` is no longer brought in**, and with it
-  go the two packages it declared for net10.0, `BouncyCastle.Cryptography` 2.7.0 and
-  `System.Security.Cryptography.Pkcs` 10.0.13: `MimeKit.Core` declares none. It carries the same
-  message types (`MimeMessage` is in both) and almost none of the S/MIME, PGP and DKIM types, which
-  live in the `MimeKit.Cryptography` package that the `MimeKit` meta-package brings (read from the
-  nuspecs and the XML documentation in the local package cache, 2026-12-15). A consumer that also
-  references `MimeKit` 4.x directly should expect duplicate types at compile time; one that used
-  those cryptography types through this package should reference `MimeKit.Cryptography`, or
-  `MimeKit` 5.x, and the packages above itself. Code that calls MailKit's own API through this
-  package's transitive reference meets MailKit 5's breaking changes: the overload
-  `SmtpClient.SendAsync(MimeMessage, ...)` is gone, and `SendAsync` takes a `SmtpSendRequest` (read
-  from MailKit 5.1.0's XML documentation, 2026-12-15). None of this was built against a consumer
-  project. No
-  Boltway signature changed: `SmtpNotificationOptions.SocketOptions` still returns MailKit's
-  `SecureSocketOptions`, which the build compiles against unchanged. The sender's one call that
-  MailKit changed, `SmtpClient.SendAsync`, now takes a `SmtpSendRequest`. A consumer that pins
-  `MailKit` 4.x should expect a downgrade error (assumed from NuGet's documented behaviour, not
-  measured against a consumer project). **STARTTLS was not measured against a live server.**
-  MailKit's notes say SMTP now requires a fresh capability exchange after STARTTLS (RFC 3207
-  already asks for one, so 4.x probably did it too; the in-process test in `SmtpSendTests` was not
-  run against 4.18.2). That test, against a mail server inside the test process, pins that MailKit
-  5.1.0 upgrades before it offers the credential and asks again afterwards (EHLO, STARTTLS, EHLO,
-  AUTH), which says nothing about how a provider answers. A test of `SmtpNotificationSender` over
-  STARTTLS is not possible, because the sender has no way to say which certificate to trust and
-  should not gain one.
+- **Breaking, for a consumer that pins `MailKit` below 5.1.0, references `MimeKit` 4.x itself,
+  calls MailKit's own API through this package, uses through it the cryptography types `MimeKit`
+  brought, or sends to an address with no domain: `Boltway.Notifications.Smtp` now requires
+  MailKit 5.1.0, a major version, from 4.18.2.**
+  The nuspec declares `MailKit` 5.1.0 and `Boltway.Notifications` (read from a local pack,
+  2026-12-15). For net10.0, MailKit 5.1.0 declares `MimeKit.Core` 5.1.0 and `System.Formats.Asn1`
+  10.0.0 where 4.18.2 declared `MimeKit` 4.18.2 and `System.Formats.Asn1` 10.0.13, so that floor
+  goes down.
+  **The assembly `MimeKit` is no longer brought in**, and with it go the two packages it declared
+  for net10.0, `BouncyCastle.Cryptography` 2.7.0 and `System.Security.Cryptography.Pkcs` 10.0.13:
+  `MimeKit.Core` declares none. It carries the same message types (`MimeMessage` is in both) and
+  almost none of the S/MIME, PGP and DKIM types, which live in the `MimeKit.Cryptography` package
+  that the `MimeKit` meta-package brings (read from the nuspecs and the XML documentation in the
+  local package cache, 2026-12-15). A consumer that also references `MimeKit` 4.x directly should
+  expect duplicate types at compile time; one that used those cryptography types through this
+  package should reference `MimeKit.Cryptography`, or `MimeKit` 5.x, and the packages above
+  itself.
+  Code that calls MailKit's own API through this package's transitive reference meets MailKit 5's
+  changes: `SmtpClient.SendAsync` now takes an `ISendRequest` (such as `SmtpSendRequest`), and the
+  overloads that take a `MimeMessage` remain only as extension methods in
+  `MailKit.IMailTransportExtensions`, which need `using MailKit;` and are not binary compatible
+  (read from MailKit 5.1.0's XML documentation, 2026-12-15, and from a compile error in this
+  repository's sender, which has no such `using`). The sender's one change is `SendAsync(new
+  SmtpSendRequest(mail), ...)`.
+  **A mailbox address with no domain is now refused when it is parsed.** MimeKit.Core 5.1.0's
+  release notes say bare mailbox addresses without a domain are rejected by default; measured
+  2026-12-15 against the 5.1.0 packages, `MailboxAddress.Parse("someone")`, which the sender uses
+  for the recipient, throws `ParseException` while `someone@localhost` parses, and `new
+  MailboxAddress(name, "someone")`, which the sender uses for the sender, accepts it. Whether
+  4.18.2 accepted a bare recipient was not measured. A deployment that mails a recipient with no
+  domain, such as an internal relay that delivers to local names, should expect those sends to
+  fail.
+  No Boltway signature changed: `SmtpNotificationOptions.SocketOptions` still returns MailKit's
+  `SecureSocketOptions`, which the build compiles against unchanged. A consumer that pins
+  `MailKit` 4.x should expect a downgrade error (assumed from NuGet's documented behaviour). None
+  of the consumer effects above was built against a consumer project.
+  **STARTTLS was not measured against a live server.** MailKit's notes say SMTP now requires a
+  fresh capability exchange after STARTTLS (RFC 3207 already asks for one, so 4.x probably did it
+  too; the in-process test in `SmtpSendTests` was not run against 4.18.2). That test, against a
+  mail server inside the test process, pins that MailKit 5.1.0 upgrades before it offers the
+  credential and asks again afterwards (EHLO, STARTTLS, EHLO, AUTH), which says nothing about how
+  a provider answers. A test of `SmtpNotificationSender` over STARTTLS is not possible, because
+  the sender has no way to say which certificate to trust and should not gain one.
 - **Breaking, for a consumer that pins one of these below the new floor: dependency floors rise in
   fifteen packages, with no public signature change.** The nuspecs of 0.9.0 declare
   `Microsoft.IdentityModel.Tokens` and `Microsoft.IdentityModel.JsonWebTokens` 8.25.0 (from 8.23.0)
