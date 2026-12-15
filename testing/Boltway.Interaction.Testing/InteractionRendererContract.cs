@@ -737,8 +737,11 @@ public abstract class InteractionRendererContract
     {
         var html = NewRenderer().RenderSessions(Sessions(rows: 0, hidden: HiddenGrants));
 
-        Assert.Matches(EndAllField, html);
-        Assert.Matches(EndAllAsk, html);
+        Assert.True(
+            EndAllField.IsMatch(html) && EndAllAsk.IsMatch(html),
+            $"{nameof(SessionsPageModel.HiddenSessions)} was {HiddenGrants}, the page lists no row, and "
+            + "it draws no control named all with the value ask. A person whose every grant is hidden "
+            + "has nothing to press, and the control is the only way to end them from this page.");
     }
 
     /// <summary>
@@ -754,47 +757,28 @@ public abstract class InteractionRendererContract
     {
         var html = NewRenderer().RenderSessions(Sessions(rows: 0, hidden: 0));
 
-        Assert.DoesNotMatch(EndAllField, html);
-    }
-
-    /// <summary>
-    /// With no row and grants on record, the page does not draw the page it draws for no grants.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// The hidden grants are still active, so a page that says no application has access is false
-    /// about the one thing the reader came to learn. Wording cannot be asked about, so what is
-    /// asked is that the page changed: some text block of the page for an account with nothing on
-    /// record is absent from the page for an account whose grants are all hidden. A renderer that
-    /// ignores <see cref="SessionsPageModel.HiddenSessions"/> when there is no row draws the same
-    /// blocks twice, and this is the check that notices.
-    /// </para>
-    /// <para>
-    /// A renderer that keeps its "nothing is listed" sentence and says the rest beside it passes,
-    /// deliberately: that sentence is true. What it cannot pass is the block that claims nothing
-    /// exists.
-    /// </para>
-    /// </remarks>
-    [Fact]
-    public void Sessions_with_no_row_and_hidden_grants_do_not_draw_the_page_for_no_grants()
-    {
-        var renderer = NewRenderer();
-
-        var none = TextBlocks(renderer.RenderSessions(Sessions(rows: 0, hidden: 0)));
-        var hidden = TextBlocks(renderer.RenderSessions(Sessions(rows: 0, hidden: HiddenGrants)));
-
         Assert.False(
-            none.IsSubsetOf(hidden),
-            "Every text block of the page for an account with no grants is also on the page for one "
-            + "whose grants are all hidden. The hidden grants are still active, so a page that says "
-            + "nothing has access is wrong about them.");
+            EndAllField.IsMatch(html),
+            $"{nameof(SessionsPageModel.HiddenSessions)} was 0 and the page lists no row, and it still "
+            + "draws a control named all. There is nothing for it to end.");
     }
 
     /// <summary>With no row, the page says how many grants it is not listing.</summary>
     /// <remarks>
+    /// <para>
     /// Differential on the count, so the sentence is the renderer's to write in any language. A page
     /// that says "none listed" and stops leaves somebody wondering whether the list failed to load
     /// or whether they have nothing, and only the number answers that.
+    /// </para>
+    /// <para>
+    /// <b>What this cannot ask is whether the sentence beside the number is true.</b> The grants are
+    /// still active, so a page that says no application has access is wrong about the one thing the
+    /// reader came to learn, and a renderer that says it and then prints the count passes. A check
+    /// that tried to catch that without reading the words would also refuse a renderer that keeps a
+    /// neutral "nothing is listed" and adds the count, which is correct, so it is left to the
+    /// renderer's author and to <see cref="InteractionText.SessionsNoneListed"/>, which says what the
+    /// library's page says instead.
+    /// </para>
     /// </remarks>
     [Fact]
     public void Sessions_with_no_row_say_how_many_grants_are_not_listed()
@@ -822,9 +806,12 @@ public abstract class InteractionRendererContract
     /// using.
     /// </para>
     /// <para>
-    /// Measured as one more appearance of the count when the page is asking than when it is not,
-    /// because the count may legitimately appear elsewhere on the page already, in a note beside
-    /// the rows.
+    /// Measured on the text blocks the page has when it is asking and did not have when it was
+    /// listing: one of them has to carry the count. Counting appearances instead would fail a
+    /// renderer that drops the note beside the rows while it asks (the question carries the count,
+    /// and the note is gone) and would pass one that prints the count on the button that opens the
+    /// question. What this accepts is any new block with the count, so a renderer that moves the
+    /// note to a different block when it asks passes without having changed the question.
     /// </para>
     /// </remarks>
     [Fact]
@@ -832,15 +819,16 @@ public abstract class InteractionRendererContract
     {
         var renderer = NewRenderer();
 
-        var asking = Markup.Text(renderer.RenderSessions(
+        var asking = TextBlocks(renderer.RenderSessions(
             Sessions(rows: 1, hidden: HiddenGrants, confirming: true)));
-        var listing = Markup.Text(renderer.RenderSessions(
+        var listing = TextBlocks(renderer.RenderSessions(
             Sessions(rows: 1, hidden: HiddenGrants, confirming: false)));
 
         Assert.True(
-            Occurrences(asking, HiddenGrants) > Occurrences(listing, HiddenGrants),
-            $"The confirmation did not mention the {HiddenGrants} hidden grants it ends. Ending "
-            + "everything ends them too, and the question has to say so.");
+            asking.Except(listing).Any(block => Occurrences(block, HiddenGrants) > 0),
+            $"{nameof(SessionsPageModel.HiddenSessions)} was {HiddenGrants} and nothing the page adds "
+            + "when it asks whether to end everything contains that number. Ending everything ends "
+            + "the hidden grants too, and the question has to say so.");
     }
 
     /// <summary>A row that stands for several grants says how many.</summary>
@@ -867,8 +855,8 @@ public abstract class InteractionRendererContract
 
         Assert.True(
             added >= Qualification,
-            $"A row standing for {FoldedGrants} grants rendered {added} characters more than one standing "
-            + "for one. The count has to come with something saying what it means.");
+            $"{nameof(SessionLine.Grants)} of {FoldedGrants} changed the row by {added} characters. "
+            + "The count has to come with something saying what it means.");
     }
 
     /// <summary>

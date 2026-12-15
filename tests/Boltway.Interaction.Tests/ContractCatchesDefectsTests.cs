@@ -71,13 +71,14 @@ public enum Defect
 
     /// <summary>
     /// <see cref="SessionsPageModel.HiddenSessions"/> is ignored when no row is drawn, so an account
-    /// whose grants are all hidden is told that no application has access.
+    /// whose grants are all hidden gets the page for an account with none: no count, and a sentence
+    /// saying no application has access.
     /// </summary>
     SaysNoneWhenHidden = 1 << 14,
 
     /// <summary>
-    /// The empty page does not say how many grants it is not listing: the page is not the one for no
-    /// grants, and it does not say why it is empty either.
+    /// The empty page for hidden grants is a neutral sentence with no count, so it is not the page
+    /// for no grants and it does not say how many it is not listing.
     /// </summary>
     DropHiddenFromEmptyPage = 1 << 15,
 
@@ -124,7 +125,6 @@ public sealed class ContractCatchesDefectsTests
     [InlineData(Defect.DropForgotLink, nameof(InteractionRendererContract.Login_offers_password_recovery_only_when_the_deployment_has_it))]
     [InlineData(Defect.EndAllOnlyBesideRows, nameof(InteractionRendererContract.Sessions_offer_to_end_everything_when_no_row_is_drawn_but_grants_are_hidden))]
     [InlineData(Defect.EndAllWithNothingToEnd, nameof(InteractionRendererContract.Sessions_offer_nothing_to_end_when_nothing_is_listed_and_nothing_is_hidden))]
-    [InlineData(Defect.SaysNoneWhenHidden, nameof(InteractionRendererContract.Sessions_with_no_row_and_hidden_grants_do_not_draw_the_page_for_no_grants))]
     [InlineData(Defect.SaysNoneWhenHidden, nameof(InteractionRendererContract.Sessions_with_no_row_say_how_many_grants_are_not_listed))]
     [InlineData(Defect.DropHiddenFromEmptyPage, nameof(InteractionRendererContract.Sessions_with_no_row_say_how_many_grants_are_not_listed))]
     [InlineData(Defect.DropHiddenFromQuestion, nameof(InteractionRendererContract.Sessions_confirmation_says_how_many_hidden_grants_it_also_ends))]
@@ -171,7 +171,7 @@ public sealed class ContractCatchesDefectsTests
         // reflection above ever stops matching - a renamed attribute, a contract test that grows a
         // parameter - this is what says so instead of quietly asserting over an empty list. The
         // number is the count of parameterless [Fact]s on the contract; raise it when one is added.
-        Assert.Equal(42, tests.Count);
+        Assert.Equal(41, tests.Count);
 
         foreach (var test in tests)
         {
@@ -188,6 +188,25 @@ public sealed class ContractCatchesDefectsTests
             probe.Pages_render_within_the_policy_the_server_sends(login: false, nonce);
             probe.Pages_render_within_the_policy_the_server_sends(login: true, nonce);
         }
+    }
+
+    /// <summary>
+    /// The control for the empty-page checks: a neutral sentence beside the count is not a defect.
+    /// </summary>
+    /// <remarks>
+    /// An earlier version of the contract asked that some block of the page for an account with
+    /// nothing on record be absent from the page for hidden grants, which refused a renderer that
+    /// keeps a true "nothing is listed" and adds the count. The undamaged renderer's empty page is
+    /// exactly that shape, so this runs the checks that touch it and pins that it passes them.
+    /// </remarks>
+    [Fact]
+    public void A_neutral_sentence_beside_the_count_passes_the_empty_page_checks()
+    {
+        var probe = new Probe(new SabotagedRenderer(Defect.None));
+
+        probe.Sessions_offer_to_end_everything_when_no_row_is_drawn_but_grants_are_hidden();
+        probe.Sessions_offer_nothing_to_end_when_nothing_is_listed_and_nothing_is_hidden();
+        probe.Sessions_with_no_row_say_how_many_grants_are_not_listed();
     }
 
     /// <summary>Reflection wraps what the test threw; the wrapper is not the finding.</summary>
@@ -369,7 +388,9 @@ public sealed class ContractCatchesDefectsTests
                 body.Append(
                     !hiddenOnly ? "<p>No application currently has access to your account.</p>"
                     : defect.HasFlag(Defect.DropHiddenFromEmptyPage) ? "<p>No session is listed.</p>"
-                    : $"<p>No session is listed. {model.HiddenSessions} older session(s) are not shown. They are still on record.</p>");
+                    // A neutral sentence and the count, in two blocks: the shape the empty-page
+                    // checks must accept, because it says nothing false about the hidden grants.
+                    : $"<p>No session is listed.</p><p>{model.HiddenSessions} older session(s) are not shown. They are still on record.</p>");
             }
             else
             {
