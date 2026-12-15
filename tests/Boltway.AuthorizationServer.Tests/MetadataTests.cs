@@ -389,22 +389,20 @@ public sealed class MetadataTests
     }
 
     /// <summary>
-    /// <c>client_secret_post</c> is not offered by default, because no registration path in this
-    /// build produces a client that uses it.
+    /// <c>client_secret_post</c> is offered by default, because a service account takes it.
     /// </summary>
     /// <remarks>
-    /// Both stores yield <c>none</c> or <c>client_secret_basic</c> depending on whether a secret
-    /// hash exists, service accounts are created <c>client_secret_basic</c> outright, and CIMD
-    /// §4.1 refuses every symmetric method. So an integrator read this list, configured
-    /// <c>client_secret_post</c> - the default in a great many OAuth libraries - and got
-    /// <c>invalid_client</c> saying they must authenticate with a client secret while sending
-    /// exactly that. N-06, the same shape as <c>form_post</c> and the four advertised endpoints
-    /// with no route. A deployment whose own client store registers one turns it back on.
+    /// It was withheld while no registration path produced a client that used it: an integrator read
+    /// the list, configured it - the default in a great many OAuth libraries - and got
+    /// <c>invalid_client</c> saying they must authenticate with a client secret while sending exactly
+    /// that. N-06, the same shape as <c>form_post</c> and the four advertised endpoints with no route.
+    /// The claim and the handler land together: <c>ServiceAccountEndToEndTests</c> authenticates a
+    /// service account by it, over the real endpoint, for every secret method this list names.
     /// </remarks>
     [Fact]
-    public void Client_secret_post_is_not_advertised_by_default()
+    public void Client_secret_post_is_advertised_by_default()
     {
-        Assert.DoesNotContain(
+        Assert.Contains(
             "client_secret_post", Strings(Serialize(), "token_endpoint_auth_methods_supported"));
     }
 

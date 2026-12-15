@@ -608,22 +608,24 @@ public sealed class AuthorizationServerOptions
     private IList<string> _protectedResources = new List<string>();
     private IList<string> _uiLocalesSupported = new List<string>();
 
-    // `client_secret_post` was here and no registration path in this build produces a client
-    // that uses it: EfClientStore and ConfiguredClients yield None or ClientSecretBasic
-    // depending on whether a secret hash exists, service accounts are created ClientSecretBasic
-    // outright, and CIMD §4.1 refuses every symmetric method. So an integrator read it out of
-    // the discovery document, configured `client_secret_post` - the default in a great many
-    // OAuth libraries - and got `invalid_client` saying "This client must authenticate with a
-    // client secret" while sending exactly that. N-06 again, and the same shape as the four
-    // advertised-but-unrouted endpoints and `form_post`.
+    // `client_secret_post` left this list once, because no registration path in this build produced
+    // a client that used it: both stores yielded None or ClientSecretBasic, service accounts were
+    // created ClientSecretBasic outright, and CIMD §4.1 refuses every symmetric method. So an
+    // integrator read it out of the discovery document, configured `client_secret_post` - the
+    // default in a great many OAuth libraries - and got `invalid_client` saying "This client must
+    // authenticate with a client secret" while sending exactly that. N-06 again, and the same shape
+    // as the four advertised-but-unrouted endpoints and `form_post`.
     //
-    // The authenticator still handles it: a deployment with its own IClientStore can register
-    // such a client and add the method back here. What is removed is the default advertising a
-    // capability this build's own registration paths cannot reach.
-    private IList<ClientAuthMethod> _tokenEndpointAuthMethods = new List<ClientAuthMethod>
+    // It is back because a path exists now: a service account (a stored client with an owner) is
+    // authenticated by a secret in the body as well as in the header (ClientAuthentication), and
+    // that is what this entry claims. It does not claim it for every client: a CIMD client still
+    // cannot use it, and a client registered through a deployment's own store uses what it is
+    // registered for. Removing the entry turns the service-account form off with the claim.
+        private IList<ClientAuthMethod> _tokenEndpointAuthMethods = new List<ClientAuthMethod>
     {
         ClientAuthMethod.None,
         ClientAuthMethod.ClientSecretBasic,
+        ClientAuthMethod.ClientSecretPost,
     };
 
     /// <summary>

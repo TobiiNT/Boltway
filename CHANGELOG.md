@@ -70,6 +70,24 @@ it gained, `HiddenSessions` and `Grants` (first entry under Added).
 
 ### Changed
 
+- **A service account authenticates at `/token` with its secret in the request body (`client_secret_post`) as well as in a Basic header, and the discovery document now says so.**
+  `TokenEndpointAuthMethods` defaults to `none`, `client_secret_basic` and `client_secret_post`,
+  so `token_endpoint_auth_methods_supported` gains `client_secret_post` on a deployment that did
+  not set the list. Why: a client-credentials proxy that holds only a client id and a secret sends
+  them as form fields (measured 2026-12-07 on a deployment, where every request answered
+  `invalid_client` / `ClientCredentialsMissing` against an account registered for the header
+  alone), and RFC 6749 §2.3.1 and OAuth 2.1 §2.4.1 make the body form the one a server must
+  accept. The method was withheld from the default while no registration path could produce a client
+  that used it (N-06); this is that path, and the claim and the handler land together
+  (`ServiceAccountEndToEndTests`, `MetadataTests`).
+  **Scope is every service account, not a per-client choice**, and that is a choice: the stored
+  client record has no authentication-method column (`EfClientStore` derives the method from the
+  secret hash), so a per-client setting would be a migration in two storage providers and an admin
+  surface for a difference in where one secret travels, over the same TLS. A service account here is
+  a stored client with an owner; a client with no owner, a configured client and a CIMD client are
+  unchanged, and a request carrying both a header and a body secret is judged as the header form,
+  as before. Not measured: any caller other than the test host. A deployment that wants the header
+  alone removes `ClientSecretPost` from the list, which also removes the claim.
 - **Breaking, for a consumer that pins `MailKit` below 5.1.0, references `MimeKit` 4.x itself,
   calls MailKit's own API through this package, uses through it the cryptography types `MimeKit`
   brought, or sends to an address with no domain: `Boltway.Notifications.Smtp` now requires
