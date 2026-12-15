@@ -14,8 +14,8 @@ namespace Boltway.AuthorizationServer.Interaction;
 /// a revocation must never miss one. This decides what is worth <i>showing</i>. A grant this hides is
 /// still active in the store and is still ended by the controls that end everything, so hiding one
 /// can never leave a session open that the page said it had closed. The page's own "None of this
-/// was me" button is drawn only while a row is, so a person whose every grant is hidden is not
-/// offered it there.
+/// was me" button is drawn whenever any grant is active, shown or hidden (<c>SessionsPageModel.HiddenSessions</c>
+/// counts the hidden ones), so a person whose every grant is hidden is still offered it.
 /// </para>
 /// <para>
 /// <b>Why a view was needed at all.</b> Nothing ends a grant but a revocation, and every completed
@@ -46,10 +46,14 @@ internal static class SessionListing
     /// endpoint stamps on every token it writes. A deployment that changed the option since will see a
     /// row hidden early or late for tokens written under the old value. <b>Lowering</b> the lifetime
     /// is the direction that hides a session still usable: tokens written under 90 days and read
-    /// under 30 stop being drawn at day 30 and work until day 90. Hiding is not revoking, and every
-    /// control that ends everything still reaches them, but the person reading the page does not see
-    /// them. Reading the real expiry would need a second method on <c>IRefreshTokenStore</c>, and a
-    /// custom store would have to implement it.
+    /// under 30 stop being drawn at day 30 and work until day 90. <b>The bound:</b> a session is
+    /// hidden for at most the difference between the old value and the new one, and none is hidden
+    /// for longer than the old value after the change, because a token written before the change
+    /// stops working at the old value. Hiding is not revoking, and every control that ends everything
+    /// still reaches them, the page's own button included: it is drawn while any grant is active. The
+    /// person reading the page does not see the hidden session in the list. Reading the real expiry
+    /// would need a second method on <c>IRefreshTokenStore</c>, and a custom store would have to
+    /// implement it.
     /// </para>
     /// <para>
     /// <b>A grant that never produced a refresh token is live for one code and one access token.</b>

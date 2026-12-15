@@ -1205,8 +1205,9 @@ public sealed partial class MeSurfaceTests
     /// </summary>
     /// <remarks>
     /// Zero rows would read as "the control did nothing" to a person who pressed it on purpose, and
-    /// the store did end the hidden grants, so the sentence falls back to its count. The page itself
-    /// draws no such control when everything is hidden, so this is a form posted from a stale tab.
+    /// the store did end the hidden grants, so the sentence falls back to its count. The page does
+    /// draw the control when everything is hidden (see the test above), and this one pins what the
+    /// sentence says when the posting form comes from somewhere else, such as a stale tab.
     /// </remarks>
     [Fact]
     public async Task Ending_everything_with_every_grant_hidden_reports_the_grants_it_ended()
@@ -1219,13 +1220,82 @@ public sealed partial class MeSurfaceTests
         await SeedGrantAsync(world, Mine, "client-a", "grant-dead-1", age: lapsed);
         await SeedGrantAsync(world, Mine, "client-b", "grant-dead-2", age: lapsed);
 
-        // The page draws no control at all when it has no rows, so the token comes from another page.
-        // What this pins is a post that arrives anyway (a form left open in another tab).
+        // The token comes from another page so that the request reaches the handler without the
+        // sessions page being read first, as a form left open in another tab does.
         using var response = await SubmitAsync(
             fixture, "/me/sessions", [("all", "confirm")], tokenFrom: "/me/password");
         var html = await response.Content.ReadAsStringAsync();
 
         Assert.Contains("2 session(s) were ended.", html, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A person whose every grant is hidden is still offered the control that ends them.
+    /// </summary>
+    /// <remarks>
+    /// The page is where somebody who fears for their account comes to cut everything off, and the
+    /// grants it stopped listing are still active: a refresh token or a token already issued can
+    /// still be in use. Drawing the button only beside a row left exactly the person who sees an
+    /// empty list, and has the most reason to doubt it, with nothing to press. The control that
+    /// follows it ends the hidden grants too, which is what the last assertion pins.
+    /// </remarks>
+    [Fact]
+    public async Task Every_grant_hidden_still_offers_to_end_everything_and_ends_them()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+        var options = OptionsOf(fixture);
+        var lapsed = options.AuthorizationCodeLifetime + options.AccessTokenLifetime + TimeSpan.FromHours(1);
+
+        await SeedGrantAsync(world, Mine, "client-a", "grant-dead-1", age: lapsed);
+        await SeedGrantAsync(world, Mine, "client-b", "grant-dead-2", age: lapsed);
+
+        var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
+
+        // No row, and the button.
+        Assert.DoesNotContain("client-a", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("client-b", html, StringComparison.Ordinal);
+        Assert.Contains("None of this was me", html, StringComparison.Ordinal);
+
+        // And not the sentence that says nothing has access, which these grants make false to claim.
+        Assert.DoesNotContain("No application currently has access", html, StringComparison.Ordinal);
+        Assert.Contains("2 older session(s) are not shown", html, StringComparison.Ordinal);
+
+        // The question it leads to is asked on a page with no row, and the answer ends both.
+        using var asked = await SubmitAsync(fixture, "/me/sessions", [("all", "ask")]);
+        Assert.Contains("End every session above?", await asked.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+        using var answered = await SubmitAsync(fixture, "/me/sessions", [("all", "confirm")]);
+        Assert.Contains("2 session(s) were ended.", await answered.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+        Assert.Empty(await world.Stores.Grants.ListForSubjectAsync(
+            SubjectId.FromStorage(Mine), CancellationToken.None));
+    }
+
+    /// <summary>The control beside it: a page that shows its rows offers the button.</summary>
+    /// <remarks>
+    /// The pair to the test above, so that a change that offers the button only on hidden grants, or
+    /// never, fails one of them. Somebody else's lapsed grant must not make an account with nothing
+    /// of its own draw a button.
+    /// </remarks>
+    [Fact]
+    public async Task The_button_is_offered_for_shown_rows_and_not_for_another_accounts_grants()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+        var options = OptionsOf(fixture);
+        var lapsed = options.AuthorizationCodeLifetime + options.AccessTokenLifetime + TimeSpan.FromHours(1);
+
+        await SeedGrantAsync(world, Theirs, "client-theirs", "grant-theirs", age: lapsed);
+
+        var without = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
+        Assert.DoesNotContain("None of this was me", without, StringComparison.Ordinal);
+
+        await SeedGrantAsync(world, Mine, "client-live", "grant-live");
+
+        var shown = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
+        Assert.Contains("client-live", shown, StringComparison.Ordinal);
+        Assert.Contains("None of this was me", shown, StringComparison.Ordinal);
     }
 
     /// <summary>

@@ -602,7 +602,7 @@ public static class MeEndpoints
         var tokens = InteractionEndpoints.AntiforgeryTokensFor(http);
         var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
 
-        var (grants, refreshed) = await DrawnGrantsAsync(http, subject, now, cancellationToken);
+        var (grants, refreshed, hidden) = await DrawnGrantsAsync(http, subject, now, cancellationToken);
 
         return Page(http, r => r.RenderSessions(new SessionsPageModel(
             [.. grants.Select(g => new SessionLine(
@@ -631,7 +631,10 @@ public static class MeEndpoints
             // already.
             options.AccessTokenLifetime,
             confirming,
-            endedAll)));
+            endedAll)
+        {
+            HiddenSessions = hidden,
+        }));
     }
 
     /// <summary>
@@ -643,7 +646,7 @@ public static class MeEndpoints
     /// the page reports after it has ended everything, which is the number of rows the person was
     /// looking at.
     /// </remarks>
-    private static async Task<(List<GrantRecord> Rows, IReadOnlyDictionary<string, DateTimeOffset> Refreshed)>
+    private static async Task<(List<GrantRecord> Rows, IReadOnlyDictionary<string, DateTimeOffset> Refreshed, int Hidden)>
         DrawnGrantsAsync(
             HttpContext http, SubjectId subject, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -675,7 +678,8 @@ public static class MeEndpoints
             .Where(g => seen.Add(SessionListing.KeyOf(g)))
             .ToList();
 
-        return (rows, refreshed);
+        // Active, and without a row of their own: lapsed, or folded into the row of a twin.
+        return (rows, refreshed, active.Count - rows.Count);
     }
 
     // ─────────────────────────────────────────────────────────────────────────

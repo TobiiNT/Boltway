@@ -75,6 +75,30 @@ public sealed class PageStructureTests
         Assert.Contains("<div class=\"bw-confirm\">", html, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// With no row but grants still on record, the page offers the control and does not say nothing
+    /// has access.
+    /// </summary>
+    [Fact]
+    public void A_page_with_no_row_and_hidden_grants_offers_to_end_them_and_does_not_say_none_has_access()
+    {
+        var html = Renderer.RenderSessions(Sessions(0) with { HiddenSessions = 2 });
+
+        Assert.Contains("class=\"bw-danger\" name=\"all\" value=\"ask\"", html, StringComparison.Ordinal);
+        Assert.Contains("2 older session(s) are not shown", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("No application currently has access", html, StringComparison.Ordinal);
+    }
+
+    /// <summary>The control beside it: nothing listed and nothing hidden offers nothing.</summary>
+    [Fact]
+    public void A_page_with_no_row_and_nothing_hidden_offers_nothing_to_end()
+    {
+        var html = Renderer.RenderSessions(Sessions(0));
+
+        Assert.DoesNotContain("name=\"all\"", html, StringComparison.Ordinal);
+        Assert.Contains("No application currently has access", html, StringComparison.Ordinal);
+    }
+
     /// <summary>Withdrawing an approval is marked the same way.</summary>
     [Fact]
     public void Withdrawing_an_approval_is_marked_destructive()

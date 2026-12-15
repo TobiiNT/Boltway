@@ -800,7 +800,23 @@ public sealed record SessionsPageModel(
     string? Nonce,
     TimeSpan AccessTokenLifetime,
     bool Confirming = false,
-    int? EndedAll = null);
+    int? EndedAll = null)
+{
+    /// <summary>
+    /// How many active grants have no row of their own on this page: the ones it stopped listing
+    /// because they have lapsed, and the extra grants folded into a merged row.
+    /// </summary>
+    /// <remarks>
+    /// They are still active in the store, so the control that ends everything reaches them.
+    /// <b>A page with no row and a non-zero count still offers that control.</b> A renderer that
+    /// draws it only beside a row leaves a person whose every grant is hidden, and who has the most
+    /// reason to doubt an empty list, with nothing to press. An <see langword="init"/> property
+    /// rather than a constructor parameter, so the constructor and <c>Deconstruct</c> a compiled
+    /// renderer or test already calls are unchanged. Zero when nothing is hidden, which is also what
+    /// code that builds the model without setting it says.
+    /// </remarks>
+    public int HiddenSessions { get; init; }
+}
 
 /// <summary>One standing approval, as the page draws it.</summary>
 /// <param name="ClientId">Who was approved. Plain text; the renderer encodes.</param>

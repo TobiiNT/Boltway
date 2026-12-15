@@ -785,7 +785,13 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
 
         if (model.Sessions.Count == 0)
         {
-            body.Append("<p class=\"bw-empty\">").Append(Text(InteractionText.SessionsNone)).Append("</p>");
+            // Not "no application has access" when grants are still on record: the page stopped
+            // listing them by an estimate, and the control below ends them.
+            body.Append("<p class=\"bw-empty\">")
+                .Append(model.HiddenSessions > 0
+                    ? Text(InteractionText.SessionsNoneListed, Count(model.HiddenSessions))
+                    : Text(InteractionText.SessionsNone))
+                .Append("</p>");
         }
         else
         {
@@ -847,13 +853,13 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
                 .Append(Text(InteractionText.SessionsRefreshedNote)).Append("</p>");
         }
 
-        // The control that ends all of them, and the confirmation it leads to. Only with a row to
-        // show: on an empty list the button would offer to do nothing, and the reader most likely
-        // to press it is the one who arrived alarmed and will read any control as the response.
-        // The list is what the page chose to draw (SessionListing), not every active grant, so a
-        // person whose every grant is hidden is offered no button here; a password change that
-        // revokes sessions and RevokeAllForSubjectAsync still reach them.
-        if (model.Sessions.Count > 0)
+        // The control that ends all of them, and the confirmation it leads to. Offered when there
+        // is anything for it to end: a row, or a grant the page stopped listing. On an account with
+        // neither the button would offer to do nothing, and the reader most likely to press it is the
+        // one who arrived alarmed and will read any control as the response. The list is what the
+        // page chose to draw (SessionListing), not every active grant, so the hidden count is what
+        // keeps a person whose every grant is hidden from facing an empty list with no way to cut it.
+        if (model.Sessions.Count > 0 || model.HiddenSessions > 0)
         {
             if (model.Confirming)
             {

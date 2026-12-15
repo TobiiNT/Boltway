@@ -56,19 +56,25 @@ notice.
   refresh token) is always drawn. Both are read from the options the server is running with, not from the token's own
   expiry, so **a deployment that lowered `RefreshTokenLifetime` or `AccessTokenLifetime` since
   tokens were written can have a session that still works hidden from the page** (tokens written
-  under 90 days and read under 30 stop being drawn at day 30 and work until day 90); raising it
-  hides rows late. Grants equal in client, scope, resources and approving browser are one row, and
+  under 90 days and read under 30 stop being drawn at day 30 and work until day 90, and no
+  session is hidden for longer than the old lifetime after the change, nor for longer than the
+  difference between the old value and the new one); raising it hides rows late. Grants equal in client, scope, resources and approving browser are one row, and
   ending it ends all of them. **The browser is compared as the raw `User-Agent` string**, so two
   devices that send the same one, and every grant that recorded none, are one row, and ending it
   ends both. **Hiding is not revoking:** a hidden grant is still active in the store and is still
-  ended by "None of this was me" (a button the page draws only while it draws at
-  least one row, so a person whose every grant is hidden is not offered it there), by a password
-  change that revokes sessions, and by `IGrantStore.RevokeAllForSubjectAsync`. After "None of this was me" the page says how many rows it
+  ended by "None of this was me" (a button the page draws whenever any grant is
+  active, shown or hidden, so a person whose every grant is hidden is still offered it), by a
+  password change that revokes sessions, and by `IGrantStore.RevokeAllForSubjectAsync`. After "None of this was me" the page says how many rows it
   was showing, not how many grants the store ended, so the sentence matches the list the person
   read. **`SessionsPageModel.EndedAll` now carries that number**: its type is unchanged, so nothing
   fails at build time, and a custom renderer that words it as grants revoked now prints rows. `GET /account/sessions` is unchanged and still returns
-  one entry per active grant. `IGrantStore`, `SessionLine` and the signature of `SessionsPageModel`
-  are unchanged, so a custom store needs nothing. Not changed: nothing sweeps old grants out of the
+  one entry per active grant. `SessionsPageModel` gains an `init` property, `HiddenSessions` (how many
+  active grants have no row of their own), and a custom renderer that draws "None of this was me"
+  only beside a row should draw it when `HiddenSessions` is above zero too; the constructor and
+  `Deconstruct` are unchanged, and `IGrantStore` and `SessionLine` too, so a custom store needs
+  nothing. `InteractionText` gains `SessionsNoneListed`, what the page says when it lists no row
+  but grants are still on record ("No application currently has access" would be untrue there);
+  a deployment that replaces the page's texts sets it too. Not changed: nothing sweeps old grants out of the
   store, so the table still grows with every sign-in; this is a view over it.
 
 ### Security

@@ -285,11 +285,22 @@ public sealed class AuthorizationServerOptions
     /// How long an access token is valid.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// 30 minutes, and the number is a tradeoff rather than a default worth copying. Claude
     /// refreshes proactively up to 5 minutes early (C-19), so a 10-minute token refreshes every
     /// 5 minutes - thrash. An hour means up to an hour of revocation lag against a resource server
     /// that validates offline and therefore never asks us whether the token still stands. 30 gives
     /// roughly 25-minute refresh spacing and bounded lag.
+    /// </para>
+    /// <para>
+    /// <b>Lowering it can hide a working session from <c>/me/sessions</c>, for a bounded time.</b>
+    /// The page works out whether a grant can still produce a token from the value configured now,
+    /// not from the expiry written into the token. A token written under the old value is drawn
+    /// until the new value has passed since it was written and stops working at the old one, so the
+    /// session is hidden for at most the difference between the two, and none is hidden for longer
+    /// than the old value after the change. Hiding is not revoking: "None of this was me" is drawn
+    /// whenever any grant is active, shown or hidden, and ends them all.
+    /// </para>
     /// </remarks>
     public TimeSpan AccessTokenLifetime { get; set; } = TimeSpan.FromMinutes(30);
 
@@ -349,6 +360,17 @@ public sealed class AuthorizationServerOptions
     public TimeSpan ReauthenticationFreshness { get; set; } = TimeSpan.FromMinutes(5);
 
     /// <summary>How long a refresh token is valid before the user must authorize again.</summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Lowering it can hide a working session from <c>/me/sessions</c>, for a bounded time.</b>
+    /// The page works out whether a grant can still produce a token from the value configured now,
+    /// not from the expiry written into the token. A token written under the old value is drawn
+    /// until the new value has passed since it was written and stops working at the old one, so the
+    /// session is hidden for at most the difference between the two, and none is hidden for longer
+    /// than the old value after the change. Hiding is not revoking: "None of this was me" is drawn
+    /// whenever any grant is active, shown or hidden, and ends them all.
+    /// </para>
+    /// </remarks>
     public TimeSpan RefreshTokenLifetime { get; set; } = TimeSpan.FromDays(30);
 
     /// <summary>

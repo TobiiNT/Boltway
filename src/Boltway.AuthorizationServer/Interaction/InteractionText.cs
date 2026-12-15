@@ -273,6 +273,17 @@ public static class InteractionText
     /// <summary>What the page says when there are none.</summary>
     public const string SessionsNone = nameof(SessionsNone);
 
+    /// <summary>
+    /// What the page says when it lists no row but grants are still on record. <c>{0}</c> is how many.
+    /// </summary>
+    /// <remarks>
+    /// Not <see cref="SessionsNone"/>, which says no application has access: those grants have not
+    /// been revoked, and the list stops showing one by an estimate from the configured lifetimes, so
+    /// the page cannot say flatly that nothing works. It says what it did instead, and the control
+    /// that ends everything is drawn beside it.
+    /// </remarks>
+    public const string SessionsNoneListed = nameof(SessionsNoneListed);
+
     /// <summary>The label beside when a session started. <c>{0}</c> is the timestamp.</summary>
     public const string SessionsStarted = nameof(SessionsStarted);
 
@@ -635,6 +646,10 @@ public static class InteractionText
 
         [SessionsTitle] = "Where you are signed in",
         [SessionsNone] = "No application currently has access to your account.",
+        [SessionsNoneListed] =
+            "No session is listed. {0} older session(s) are not shown, because by the lifetimes this "
+            + "server is set to they should have expired. They are still on record, and ending every "
+            + "session ends them too.",
         [SessionsStarted] = "Authorized {0}",
         [SessionsDevice] = "Approved from {0}",
         [SessionsRefreshed] = "Access last renewed {0}",
