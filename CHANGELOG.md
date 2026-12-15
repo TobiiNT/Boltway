@@ -54,8 +54,10 @@ links unchanged.
   assumed from NuGet's documented behaviour and was not measured against a consumer project.
   Not taken: `Npgsql` 11.0.0, a major version. The EF Core provider pinned here is 10.0.x and
   pairing it with Npgsql 11 was not tried. The hosts take
-  `Microsoft.AspNetCore.Authentication.OpenIdConnect` 10.0.16 and `OpenTelemetry` 1.21.0, and the
-  tests `coverlet.collector` 10.1.1, none of which is packed.
+  `Microsoft.AspNetCore.Authentication.OpenIdConnect` 10.0.16, `OpenTelemetry.Extensions.Hosting` and
+  `OpenTelemetry.Instrumentation.Runtime` 1.21.0 (`Instrumentation.AspNetCore` stays at 1.19.0 and
+  `Exporter.OpenTelemetryProtocol` at 1.19.1), and the tests `coverlet.collector` 10.1.1, none of
+  which is packed.
 
 ## [0.8.0] - 2026-12-08
 
