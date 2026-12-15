@@ -166,6 +166,68 @@ public sealed class ClientSecretAuthenticationTests
         Assert.True(response.Headers.Contains("WWW-Authenticate"));
     }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // used_header in the ClientCredentialsMissing line says whether a header arrived
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /// <summary>The <c>Detail</c> of the one rejection line a refused request left behind.</summary>
+    private static string DetailOfTheOnlyRejection(FlowFixture fixture) =>
+        Assert.Single(fixture.Logs.Rejections).Property("Detail") ?? "";
+
+    /// <summary>Asserts the detail holds the text, and prints the whole detail when it does not.</summary>
+    /// <remarks>
+    /// <c>Assert.Contains</c> clips the string it reports at about forty characters, which is the
+    /// first thing a person reading a red run needs and the one place it is cut.
+    /// </remarks>
+    private static void AssertUsedHeader(FlowFixture fixture, string expected)
+    {
+        var detail = DetailOfTheOnlyRejection(fixture);
+        Assert.True(detail.Contains(expected, StringComparison.Ordinal), $"Expected '{expected}' in the detail, got: {detail}");
+    }
+
+    [Fact]
+    public async Task A_secret_in_the_body_of_a_basic_client_is_logged_as_no_header()
+    {
+        // Measured on a live deployment 2026-12-07: a proxy sent client_secret in the body to a
+        // client registered for client_secret_basic, and the line read used_header=True, so the
+        // operator reading it concluded the header had arrived and the secret was wrong. No header
+        // came: the line was reporting the registered method, not the request.
+        await using var fixture = await StartAsync(ClientAuthMethod.ClientSecretBasic);
+
+        var fields = ExchangeFields("bw_ac_" + new string('A', 43));
+        fields["client_secret"] = Secret;
+
+        using var response = await fixture.Client.PostAsync("/token", new FormUrlEncodedContent(fields));
+
+        Assert.Equal(
+            nameof(ReasonCode.ClientCredentialsMissing),
+            Assert.Single(fixture.Logs.Rejections).Property("Reason"));
+        AssertUsedHeader(fixture, "used_header=False");
+    }
+
+    [Fact]
+    public async Task An_empty_secret_in_a_basic_header_is_logged_as_a_header()
+    {
+        // The control for the test above, from the other side: the header did arrive and carried
+        // no secret, so the line must still say True. Without it, a fix that wrote False
+        // unconditionally would pass.
+        await using var fixture = await StartAsync(ClientAuthMethod.ClientSecretBasic);
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/token")
+        {
+            Content = new FormUrlEncodedContent(ExchangeFields("bw_ac_" + new string('A', 43))),
+        };
+
+        request.Headers.Authorization = new AuthenticationHeaderValue("Basic", BasicOf(ClientId, ""));
+
+        using var response = await fixture.Client.SendAsync(request);
+
+        Assert.Equal(
+            nameof(ReasonCode.ClientCredentialsMissing),
+            Assert.Single(fixture.Logs.Rejections).Property("Reason"));
+        AssertUsedHeader(fixture, "used_header=True");
+    }
+
     [Fact]
     public async Task A_basic_credential_is_form_decoded_before_it_is_compared()
     {
