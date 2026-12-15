@@ -99,7 +99,7 @@
       the 4.x line do not reach it: 4.18.0 resolved Pkcs 10.0.0, which NuGet audit reports as
       NU1902 and NU1903 (GHSA-2fmv-rv2c-59x7, GHSA-846f-f764-76mx), and that fails the build
       here (measured 2026-11-03). With NuGet audit on, a build of this repository restored with
-      no report against 5.1.0 (measured 2026-12-15, the PR that took it).
+      no report against 5.1.0 (measured 2026-12-15, in the PR that took it, QCF160J4).
     -->
     <PackageVersion Include="MailKit" Version="5.1.0" />
   </ItemGroup>

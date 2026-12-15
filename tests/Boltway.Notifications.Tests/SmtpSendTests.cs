@@ -91,6 +91,10 @@ public sealed class SmtpSendTests
         var verbs = server.Commands.Select(c => c.Split(' ', 2)[0].ToUpperInvariant()).ToArray();
 
         Assert.Equal(["EHLO", "STARTTLS", "EHLO", "AUTH"], verbs.Take(4));
+
+        // Both hold by construction while the order above does: the server offers AUTH only after
+        // TLS, and the client asks for its capabilities before it uses any. They are here so that
+        // a change to the server that stops enforcing either fails loudly rather than quietly.
         Assert.False(server.AuthSeenBeforeTls);
         Assert.False(server.TransactionBeforeFreshEhlo);
         Assert.Contains("Subject: test", server.Data);
