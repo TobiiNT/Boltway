@@ -19,7 +19,7 @@ Three conventions, because a changelog nobody can rely on is worse than none:
 ## [0.9.0]
 
 0.9.0 rather than 0.8.1, because a consumer that pins one of the packages below under the floor
-these entries raise can be broken at restore (the two entries below say which); no public signature
+these entries raise can be broken at restore (the entries marked Breaking below say which); no public signature
 changed or was added, so code compiled against 0.8.0 links unchanged. One page draws fewer rows
 than before, which a deployment that themed it or tested it by counting rows can notice.
 
