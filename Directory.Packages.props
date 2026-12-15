@@ -64,8 +64,8 @@
   <ItemGroup Label="Tokens and crypto">
     <!-- JWT creation and validation. Note: ValidTypes and ValidAlgorithms are
          UNSET by default in this library, which is why N-09 exists. -->
-    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
-    <PackageVersion Include="Microsoft.IdentityModel.Tokens" Version="8.23.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.Tokens" Version="8.25.0" />
     <!--
       Transitive pin, not a direct dependency.
 
