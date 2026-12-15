@@ -22,8 +22,8 @@ Three conventions, because a changelog nobody can rely on is worse than none:
 these entries raise can be broken at restore (the entries marked Breaking below say which); no
 Boltway public signature was removed or changed, so code that uses only Boltway types links
 unchanged (`SessionsPageModel` and `SessionLine` gain a property each, `InteractionText` four
-constants, `AuthorizationServerOptions` one option and `InteractionRendererContract` six public
-test methods); code compiled against 0.8.0 that also used MimeKit or MailKit types through this
+constants, `AuthorizationServerOptions` and `JwksKeySourceOptions` one option each and
+`InteractionRendererContract` six public test methods); code compiled against 0.8.0 that also used MimeKit or MailKit types through this
 package's transitive references needs a rebuild and may need changes (see the first entry; assumed
 from how the assemblies are split, not built against a consumer project). One page draws fewer rows
 than before, which a deployment that themed it or tested it by counting rows can notice. A
@@ -32,6 +32,21 @@ suite fail on upgrading to 0.9.0, because the contract now holds that page to th
 it gained, `HiddenSessions` and `Grants` (first entry under Added).
 
 ### Added
+
+- **`JwksKeySourceOptions.RequireKeysAtStartup`: `AddJwksSigningKeys` can start a host whose first
+  key fetch found no keys, with a warning instead of a startup failure.**
+  The primer that `AddJwksSigningKeys` always registers throws when the first fetch yields no
+  signing key, and there was no way to turn that off, so a host that serves webhooks next to an MCP
+  endpoint lost its webhooks whenever the authorization server was unreachable at boot (found
+  2026-12-15 on 0.5.1 by a consumer that had to re-register the key source, its fetch client and
+  the options hook by hand to get around it). Set it to `false` and the primer logs one warning
+  (event id 201, `JwksSigningKeysMissing`) carrying the refresh outcome, and the host starts. Token
+  validation answers 401 until a refresh finds keys, and the key source starts one on the next
+  request that finds it empty, bounded by `MinimumRefreshInterval`, so it recovers without a
+  restart. The default is `true`, the behaviour of every earlier version. Measured 2026-12-15 with
+  `JwksSigningKeysTests`: a key set that parses to nothing and a 503 both start with the option
+  off and throw with it on. Not measured: a host in production, or what a deployment's health check
+  should say in the window before the first refresh succeeds.
 
 - **`InteractionRendererContract` holds a renderer to the `/me/sessions` additions of this release:
   six new checks, for a deployment that replaced `RenderSessions`.**
