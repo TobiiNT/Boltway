@@ -100,20 +100,21 @@ internal static class SessionListing
     }
 
     /// <summary>
-    /// What makes two grants the same row on the page: the four things a person uses to tell them
-    /// apart. Not everything the page draws: the creation time and the last renewal are drawn too,
-    /// and are the newest grant's, and the browser is compared as the raw <c>User-Agent</c> where the
-    /// page shows the description of it.
+    /// What makes two grants read the same on the page: the four things a person uses to tell them
+    /// apart. Two grants that read the same are one row only when they were also written within
+    /// <see cref="AuthorizationServerOptions.SessionMergeWindow"/> of each other (<see cref="Fold"/>).
     /// </summary>
     /// <remarks>
     /// <para>
     /// The client, the scope, the resources and the approving browser, as the raw <c>User-Agent</c>.
     /// A second authorization of the same client from a browser that sends a different
-    /// <c>User-Agent</c> stays a different row. <b>Two devices that send the same string are one
-    /// row</b>, and so are all grants that recorded none: the same operating system and browser
-    /// version is common (a browser that reduces its <c>User-Agent</c> makes it commoner), and ending
-    /// the row ends both. The page draws the creation time and last renewal of the newest grant, so
-    /// the controls are not literally identical, but nothing on it says there are two. The
+    /// <c>User-Agent</c> stays a different row. <b>Two devices that send the same string read the
+    /// same</b>, and so do all grants that recorded none: the same operating system and browser
+    /// version is common (a browser that reduces its <c>User-Agent</c> makes it commoner). That is
+    /// why the key alone is not enough to fold two grants: the string is chosen by the client, and
+    /// grants written minutes or days apart are separate sign-ins that a person may want to end
+    /// separately, whose activity a fold would hide. A row that folds several draws the creation time
+    /// of the newest, the latest renewal of any of them and the number it stands for. The
     /// <c>/account/sessions</c> API keeps one entry per grant and still does.
     /// </para>
     /// <para>
@@ -140,5 +141,68 @@ internal static class SessionListing
             grant.Scope.ToWireString(),
             string.Join(' ', resources),
             grant.UserAgent ?? string.Empty);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="other"/> is folded into the row headed by <paramref name="head"/>: it
+    /// reads the same (<see cref="KeyOf"/>), and it was written no later than the head and no more
+    /// than <paramref name="window"/> before it.
+    /// </summary>
+    /// <remarks>
+    /// One predicate, used by the list and by the control that ends a row, so that ending a row ends
+    /// exactly the grants the page said it stood for. Measured from the head rather than chained
+    /// from one grant to the next, so a long run of grants a few seconds apart cannot grow into a
+    /// row of unbounded span. A window of zero folds only grants written at the same instant.
+    /// </remarks>
+    internal static bool IsTwin(GrantRecord head, GrantRecord other, TimeSpan window)
+    {
+        ArgumentNullException.ThrowIfNull(head);
+        ArgumentNullException.ThrowIfNull(other);
+
+        return head.CreatedAt >= other.CreatedAt
+            && head.CreatedAt - other.CreatedAt <= window
+            && string.Equals(KeyOf(head), KeyOf(other), StringComparison.Ordinal);
+    }
+
+    /// <summary>One row of the page: the grant it is drawn from, and every grant it stands for.</summary>
+    /// <param name="Head">The newest grant folded into the row, whose id the row's control carries.</param>
+    /// <param name="Grants">Every grant the row stands for, <paramref name="Head"/> first.</param>
+    internal sealed record Row(GrantRecord Head, IReadOnlyList<GrantRecord> Grants);
+
+    /// <summary>
+    /// The rows for a set of live grants, newest first, folding the ones <see cref="IsTwin"/> says
+    /// belong together.
+    /// </summary>
+    /// <param name="live">The grants to draw. One subject's.</param>
+    /// <param name="window">How close together two grants must be written to fold.</param>
+    internal static List<Row> Fold(IEnumerable<GrantRecord> live, TimeSpan window)
+    {
+        ArgumentNullException.ThrowIfNull(live);
+
+        var rows = new List<Row>();
+
+        // The latest row for each key. Grants are visited newest first, so a row opened earlier for
+        // a key has a newer head than any row opened after it, and only the last one opened can be
+        // within the window of the grant in hand.
+        var last = new Dictionary<string, (GrantRecord Head, List<GrantRecord> Grants)>(StringComparer.Ordinal);
+
+        foreach (var grant in live
+            .OrderByDescending(g => g.CreatedAt)
+            .ThenBy(g => g.GrantId, StringComparer.Ordinal))
+        {
+            var key = KeyOf(grant);
+
+            if (last.TryGetValue(key, out var open) && IsTwin(open.Head, grant, window))
+            {
+                open.Grants.Add(grant);
+                continue;
+            }
+
+            var members = new List<GrantRecord> { grant };
+            last[key] = (grant, members);
+            rows.Add(new Row(grant, members));
+        }
+
+        return rows;
     }
 }

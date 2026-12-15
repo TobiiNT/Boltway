@@ -1263,7 +1263,7 @@ public sealed partial class MeSurfaceTests
 
         // The question it leads to is asked on a page with no row, and the answer ends both.
         using var asked = await SubmitAsync(fixture, "/me/sessions", [("all", "ask")]);
-        Assert.Contains("End every session above?", await asked.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Contains("End every session, including the 2", await asked.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 
         using var answered = await SubmitAsync(fixture, "/me/sessions", [("all", "confirm")]);
         Assert.Contains("2 session(s) were ended.", await answered.Content.ReadAsStringAsync(), StringComparison.Ordinal);
@@ -1296,6 +1296,158 @@ public sealed partial class MeSurfaceTests
         var shown = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
         Assert.Contains("client-live", shown, StringComparison.Ordinal);
         Assert.Contains("None of this was me", shown, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A folded row shows the latest renewal of any grant behind it and says how many it stands for.
+    /// </summary>
+    /// <remarks>
+    /// The row draws the newest grant's own times, so an older twin that is still refreshing would
+    /// show no renewal at all on the page somebody opens to find what is still active. Red against
+    /// the version that drew only the newest grant's.
+    /// </remarks>
+    [Fact]
+    public async Task A_folded_row_shows_the_latest_renewal_of_any_grant_behind_it_and_how_many_there_are()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+        var now = fixture.Clock.GetUtcNow();
+
+        await SeedGrantAsync(world, Mine, "client-a", "grant-older", age: TimeSpan.FromSeconds(3));
+        await SeedGrantAsync(world, Mine, "client-a", "grant-newer", age: TimeSpan.FromSeconds(1));
+        await SeedRefreshAsync(world, "grant-older", now.AddMinutes(-10));
+
+        var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
+
+        Assert.Equal(1, Rows(html));
+        Assert.Contains(Stamp(now.AddMinutes(-10)), html, StringComparison.Ordinal);
+        Assert.Contains("stands for 2 authorizations", html, StringComparison.Ordinal);
+    }
+
+    /// <summary>A row that stands for one grant does not say so.</summary>
+    [Fact]
+    public async Task A_row_for_one_grant_does_not_say_how_many_it_stands_for()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+
+        await SeedGrantAsync(world, Mine, "client-a", "grant-1");
+
+        var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
+
+        Assert.DoesNotContain("stands for", html, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Grants that read the same but were written further apart than the window are two rows.
+    /// </summary>
+    /// <remarks>
+    /// The fold exists for one sign-in that wrote two grants a moment apart. The browser string is
+    /// something the client chooses, so without a window a holder of a grant could send a victim's
+    /// and fold theirs into the victim's row. The pair below is the control: the same two grants,
+    /// exactly the window apart, still fold.
+    /// </remarks>
+    [Fact]
+    public async Task Grants_that_read_the_same_but_were_written_outside_the_window_are_two_rows()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+        var window = OptionsOf(fixture).SessionMergeWindow;
+
+        await SeedGrantAsync(world, Mine, "client-a", "grant-old", userAgent: "UA", age: window + TimeSpan.FromSeconds(1));
+        await SeedGrantAsync(world, Mine, "client-a", "grant-new", userAgent: "UA");
+
+        var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
+
+        Assert.Equal(2, Rows(html));
+    }
+
+    /// <summary>The control: the same pair exactly the window apart is one row.</summary>
+    [Fact]
+    public async Task Grants_that_read_the_same_and_were_written_within_the_window_are_one_row()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+        var window = OptionsOf(fixture).SessionMergeWindow;
+
+        await SeedGrantAsync(world, Mine, "client-a", "grant-old", userAgent: "UA", age: window);
+        await SeedGrantAsync(world, Mine, "client-a", "grant-new", userAgent: "UA");
+
+        var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
+
+        Assert.Equal(1, Rows(html));
+    }
+
+    /// <summary>Ending a row ends the grants folded into it and no older one that reads the same.</summary>
+    [Fact]
+    public async Task Ending_a_row_leaves_an_identical_grant_written_outside_the_window_alone()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+        var window = OptionsOf(fixture).SessionMergeWindow;
+
+        await SeedGrantAsync(world, Mine, "client-a", "grant-far", userAgent: "UA", age: window * 10);
+        await SeedGrantAsync(world, Mine, "client-a", "grant-twin", userAgent: "UA", age: TimeSpan.FromSeconds(1));
+        await SeedGrantAsync(world, Mine, "client-a", "grant-head", userAgent: "UA");
+
+        using var response = await SubmitAsync(fixture, "/me/sessions", [("grant", "grant-head")]);
+        Assert.True(response.IsSuccessStatusCode);
+
+        var left = await world.Stores.Grants.ListForSubjectAsync(SubjectId.FromStorage(Mine), CancellationToken.None);
+
+        Assert.Equal(["grant-far"], left.Select(g => g.GrantId).ToArray());
+    }
+
+    /// <summary>
+    /// The question for an irreversible action says what it ends, hidden grants included.
+    /// </summary>
+    /// <remarks>
+    /// "End every session above?" is false with no row above it, and says less than the button does
+    /// when grants are hidden. The control is the question for a page with nothing hidden, which
+    /// keeps its sentence.
+    /// </remarks>
+    [Fact]
+    public async Task The_end_all_question_names_the_hidden_grants_it_will_end()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+        var options = OptionsOf(fixture);
+        var lapsed = options.AuthorizationCodeLifetime + options.AccessTokenLifetime + TimeSpan.FromHours(1);
+
+        await SeedGrantAsync(world, Mine, "client-a", "grant-dead-1", age: lapsed);
+        await SeedGrantAsync(world, Mine, "client-b", "grant-dead-2", age: lapsed);
+
+        using var onlyHidden = await SubmitAsync(fixture, "/me/sessions", [("all", "ask")]);
+        var html = await onlyHidden.Content.ReadAsStringAsync();
+
+        Assert.Contains("including the 2 this page no longer lists", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("above", html, StringComparison.Ordinal);
+
+        await SeedGrantAsync(world, Mine, "client-live", "grant-live");
+
+        using var both = await SubmitAsync(fixture, "/me/sessions", [("all", "ask")]);
+        var withRow = await both.Content.ReadAsStringAsync();
+
+        Assert.Contains("including the 2 this page no longer lists", withRow, StringComparison.Ordinal);
+        Assert.DoesNotContain("End every session above?", withRow, StringComparison.Ordinal);
+    }
+
+    /// <summary>With a row and hidden grants the page says there are hidden ones, in one line.</summary>
+    [Fact]
+    public async Task A_page_with_rows_and_hidden_grants_says_how_many_are_not_shown()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+        var options = OptionsOf(fixture);
+        var lapsed = options.AuthorizationCodeLifetime + options.AccessTokenLifetime + TimeSpan.FromHours(1);
+
+        await SeedGrantAsync(world, Mine, "client-a", "grant-dead", age: lapsed);
+        await SeedGrantAsync(world, Mine, "client-live", "grant-live");
+
+        var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
+
+        Assert.Contains("1 older session(s) are not shown", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("No session is listed", html, StringComparison.Ordinal);
     }
 
     /// <summary>

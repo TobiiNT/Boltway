@@ -501,12 +501,12 @@ public static class MeEndpoints
 
             // What the page draws for this account as of this request, before the revocation below
             // (a grant made since the person loaded the page counts, one ended since does not). This
-            // is the number the
-            // person is told, because they read it against the page in front of them: the store's
-            // count includes every grant the page had stopped listing, and "312 session(s) were
-            // ended" on an account that showed three rows reads as three hundred strangers rather
-            // than as three hundred sign-ins of the same few clients. Read before the revocation so
-            // that it is the page's own answer, not one computed over an already emptied store.
+            // is the number the person is told, because they read it against the page in front of
+            // them: the store's count includes every grant the page had stopped listing, and "312
+            // session(s) were ended" on an account that showed three rows reads as three hundred
+            // strangers rather than as three hundred sign-ins of the same few clients. Read before
+            // the revocation so that it is the page's own answer, not one computed over an already
+            // emptied store.
             var drawn = (await DrawnGrantsAsync(http, account.Subject, now, cancellationToken)).Rows.Count;
 
             // The set operation, not a loop over the listing. IGrantStore says why: the moment this
@@ -546,21 +546,22 @@ public static class MeEndpoints
 
             ended = await grants.RevokeAsync(grantId, now, cancellationToken);
 
-            // The row stands for every grant that reads the same on the page (SessionListing.KeyOf),
-            // so ending it ends them all. Leaving a twin open would answer "end this session" with a
-            // session still running. Only when this call did end the grant: a stale form for one that
-            // was already ended must not reach into a different live grant that happens to look alike.
+            // The row stands for every grant folded into it (SessionListing.IsTwin), so ending it ends
+            // them all. Leaving a twin open would answer "end this session" with a session still
+            // running. Only when this call did end the grant: a stale form for one that was already
+            // ended must not reach into a different live grant that happens to look alike.
             //
             // Taken from the account's whole active list rather than from the rows the page drew, so
             // what this ends does not depend on which twins happened to be drawn.
             if (ended)
             {
-                var key = SessionListing.KeyOf(grant);
+                var window = http.RequestServices
+                    .GetRequiredService<AuthorizationServerOptions>().SessionMergeWindow;
 
                 foreach (var twin in await grants.ListForSubjectAsync(account.Subject, cancellationToken))
                 {
                     if (!string.Equals(twin.GrantId, grantId, StringComparison.Ordinal)
-                        && string.Equals(SessionListing.KeyOf(twin), key, StringComparison.Ordinal))
+                        && SessionListing.IsTwin(grant, twin, window))
                     {
                         _ = await grants.RevokeAsync(twin.GrantId, now, cancellationToken);
                     }
@@ -602,24 +603,36 @@ public static class MeEndpoints
         var tokens = InteractionEndpoints.AntiforgeryTokensFor(http);
         var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
 
-        var (grants, refreshed, hidden) = await DrawnGrantsAsync(http, subject, now, cancellationToken);
+        var (rows, refreshed, hidden) = await DrawnGrantsAsync(http, subject, now, cancellationToken);
 
         return Page(http, r => r.RenderSessions(new SessionsPageModel(
-            [.. grants.Select(g => new SessionLine(
-                g.GrantId,
-                g.ClientId.Value,
-                ConsentModelBuilder.HostOf(g.ClientId.Value),
-                ConsentModelBuilder.Describe(g.Scope.Values, options),
-                g.Resources,
-                g.CreatedAt,
+            [.. rows.Select(row =>
+            {
+                var g = row.Head;
 
-                // Absent for a grant that has never rotated, which is every session younger than
-                // one access-token lifetime. TryGetValue rather than a default, so "never" stays
-                // distinguishable from a moment at the epoch.
-                refreshed.TryGetValue(g.GrantId, out var last) ? last : null,
+                return new SessionLine(
+                    g.GrantId,
+                    g.ClientId.Value,
+                    ConsentModelBuilder.HostOf(g.ClientId.Value),
+                    ConsentModelBuilder.Describe(g.Scope.Values, options),
+                    g.Resources,
+                    g.CreatedAt,
 
-                // Described here, not in the renderer, for the reason SessionsPageModel gives.
-                ApprovingDevice.Describe(g.UserAgent)))],
+                    // The latest renewal of any grant the row stands for, so an older one that is
+                    // still refreshing is not hidden behind a newer one that has not yet. Absent for
+                    // a row that has never rotated, which is every session younger than one
+                    // access-token lifetime: compared as a nullable, so "never" stays distinguishable
+                    // from a moment at the epoch.
+                    row.Grants
+                        .Select(m => refreshed.TryGetValue(m.GrantId, out var at) ? at : (DateTimeOffset?)null)
+                        .Max(),
+
+                    // Described here, not in the renderer, for the reason SessionsPageModel gives.
+                    ApprovingDevice.Describe(g.UserAgent))
+                {
+                    Grants = row.Grants.Count,
+                };
+            })],
             ended,
             tokens.FormFieldName,
             tokens.RequestToken!,
@@ -646,7 +659,7 @@ public static class MeEndpoints
     /// the page reports after it has ended everything, which is the number of rows the person was
     /// looking at.
     /// </remarks>
-    private static async Task<(List<GrantRecord> Rows, IReadOnlyDictionary<string, DateTimeOffset> Refreshed, int Hidden)>
+    private static async Task<(List<SessionListing.Row> Rows, IReadOnlyDictionary<string, DateTimeOffset> Refreshed, int Hidden)>
         DrawnGrantsAsync(
             HttpContext http, SubjectId subject, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -664,22 +677,21 @@ public static class MeEndpoints
         var options = http.RequestServices.GetRequiredService<AuthorizationServerOptions>();
 
         // What a person is shown is the grants that can still produce a token, one row for each set
-        // that reads identically. The store answered "not revoked", which is the right question for
-        // ending things and the wrong one for a list: it never drops a grant on expiry, so every
-        // sign-in of a client with no refresh token stayed on this page for good. Hidden grants are
-        // still active, and every control that ends everything reaches them. SessionListing says why.
-        //
-        // Newest first, so the first of a set is the row drawn and the id its control carries.
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-
-        var rows = active
+        // of grants that read the same and were written within the merge window of each other. The
+        // store answered "not revoked", which is the right question for ending things and the wrong
+        // one for a list: it never drops a grant on expiry, so every sign-in of a client with no
+        // refresh token stayed on this page for good. Hidden grants are still active, and every
+        // control that ends everything reaches them. SessionListing says why.
+        var live = active
             .Where(g => SessionListing.IsLive(
                 g, refreshed.TryGetValue(g.GrantId, out var last) ? last : null, options, now))
-            .Where(g => seen.Add(SessionListing.KeyOf(g)))
             .ToList();
 
-        // Active, and without a row of their own: lapsed, or folded into the row of a twin.
-        return (rows, refreshed, active.Count - rows.Count);
+        var rows = SessionListing.Fold(live, options.SessionMergeWindow);
+
+        // The grants the page stopped listing because they have lapsed. A grant folded into another
+        // row is not hidden: that row says how many it stands for.
+        return (rows, refreshed, active.Count - live.Count);
     }
 
     // ─────────────────────────────────────────────────────────────────────────

@@ -415,6 +415,24 @@ public sealed class OptionsValidationTests
             e => e.Contains("AuthorizationCodeLifetime", StringComparison.Ordinal));
     }
 
+    /// <summary>The window that folds twin sessions is between zero and a minute, both ends included.</summary>
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(61)]
+    public void A_session_merge_window_outside_zero_to_a_minute_is_refused(int seconds)
+    {
+        Assert.Contains(
+            ErrorsFrom(o => o.SessionMergeWindow = TimeSpan.FromSeconds(seconds)),
+            e => e.Contains("SessionMergeWindow", StringComparison.Ordinal));
+    }
+
+    /// <summary>The control: zero (no folding) and a minute are accepted.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(60)]
+    public void The_ends_of_the_session_merge_window_are_accepted(int seconds) =>
+        Assert.True(Build.Options(o => o.SessionMergeWindow = TimeSpan.FromSeconds(seconds)).TryValidate(out _));
+
     /// <summary>A refresh token that expires before the access token it renews is refused.</summary>
     [Fact]
     public void A_refresh_token_shorter_than_an_access_token_is_refused()

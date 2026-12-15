@@ -566,12 +566,17 @@ no sanitising as a column value or a cache key.
 > `offline_access` left one row per sign-in that read as open after its only token was dead.
 > `/me/sessions` draws a grant only while it can still produce a token, by an estimate from the
 > option lifetimes (`SessionListing.IsLive`; a service account acting as the person, which has no
-> refresh token and one reused grant, is always drawn), and draws grants identical in client, scope,
-> resources and approving browser string as one row, which ending ends together (two devices that
-> send the same `User-Agent` are one row). Hiding is not revoking: a hidden grant is still active
-> and every control that ends everything reaches it (the page's own "None of this was me" button is
-> drawn whenever any grant is active, shown or hidden, by `SessionsPageModel.HiddenSessions`). `/account/sessions` applies neither rule and keeps one
-> entry per active grant. Nothing sweeps old grants out of the store; the table still grows.
+> refresh token and one reused grant, is always drawn). Lowering a lifetime can hide a session that
+> still works, for at most the difference between the old value and the new one. Grants that read
+> the same (client, scope, resources, raw `User-Agent`) are one row only when they were also written
+> within `SessionMergeWindow` of each other (five seconds by default): the browser string is chosen
+> by the client, so without the window a holder of a grant could fold it into somebody else's row.
+> A folded row shows the latest renewal of any grant behind it and how many it stands for, and ending
+> it ends all of them. Hiding is not revoking: a hidden grant is still active and every control that
+> ends everything reaches it (the page's own "None of this was me" button is drawn whenever any grant
+> is active, shown or hidden, by `SessionsPageModel.HiddenSessions`). `/account/sessions` applies
+> neither rule and keeps one entry per active grant. Nothing sweeps old grants out of the store; the
+> table still grows.
 >
 > **What it reaches, exactly.** Refresh chains die immediately: the refresh handler loads the grant
 > and refuses when it is not active. Access tokens already issued **keep working until they

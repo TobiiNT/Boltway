@@ -335,9 +335,21 @@ public sealed class AuthorizationServerOptions
     /// How long an authorization code is valid.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// OAuth 2.1 §4.1.2: "a maximum authorization code lifetime of 10 minutes is RECOMMENDED".
     /// One minute is enough for a browser redirect and a token request; the code is single-use and
     /// its exposure window is the point.
+    /// </para>
+    /// <para>
+    /// <b>Lowering it can hide a working session from <c>/me/sessions</c>, for a bounded time.</b>
+    /// For a grant that never produced a refresh token the page counts this lifetime plus
+    /// <see cref="AccessTokenLifetime"/> from when the grant was written, using the values
+    /// configured now. A token written under the old sum is drawn until the new sum has passed and
+    /// stops working at the old one, so the session is hidden for at most the difference between
+    /// the two, and none is hidden for longer than the old sum after the change. Hiding is not
+    /// revoking: "None of this was me" is drawn whenever any grant is active, shown or hidden, and
+    /// ends them all.
+    /// </para>
     /// </remarks>
     public TimeSpan AuthorizationCodeLifetime { get; set; } = TimeSpan.FromMinutes(1);
 
@@ -372,6 +384,31 @@ public sealed class AuthorizationServerOptions
     /// </para>
     /// </remarks>
     public TimeSpan RefreshTokenLifetime { get; set; } = TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// How close together two otherwise identical grants must have been written for
+    /// <c>/me/sessions</c> to draw them as one row. Five seconds by default; zero draws every grant.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Why a window at all.</b> One sign-in can write two grants less than a second apart (two tabs,
+    /// a double redirect, a client that retries), and a page that lists both asks a person to tell
+    /// apart two rows nothing distinguishes. Two sign-ins minutes or days apart are two things a
+    /// person may want to end separately, and folding them would hide the older one's activity.
+    /// The comparison also includes the browser's <c>User-Agent</c>, which the client chooses, so
+    /// without a window a holder of a grant could send a victim's string and fold their own grant
+    /// into the victim's row on the page used to spot a stranger. Within the window that is only
+    /// possible by writing the grant within seconds of the real one, and a folded row says how many
+    /// grants it stands for and shows the latest renewal of any of them.
+    /// </para>
+    /// <para>
+    /// Measured on the deployment this was written for: grants less than a second apart. Five
+    /// seconds leaves room for a slow redirect and is short enough that a person approving twice by
+    /// hand gets two rows. Between zero and one minute; ending a folded row ends every grant folded
+    /// into it.
+    /// </para>
+    /// </remarks>
+    public TimeSpan SessionMergeWindow { get; set; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
     /// The key refresh tokens are derived from. At least 32 bytes.
@@ -956,6 +993,14 @@ public sealed class AuthorizationServerOptions
                 + "Refresh tokens are derived from it so that two concurrent redemptions compute the "
                 + "same successor; a short or absent key is a brute-force target that yields every "
                 + "refresh token this server will ever issue.");
+        }
+
+        if (SessionMergeWindow < TimeSpan.Zero || SessionMergeWindow > TimeSpan.FromMinutes(1))
+        {
+            errors.Add(
+                $"SessionMergeWindow is {SessionMergeWindow}; it must be between zero (every grant is its "
+                + "own row on /me/sessions) and one minute. A longer window folds sign-ins a person made "
+                + "separately, and hides the older one's activity behind the newer.");
         }
 
         if (RefreshTokenLifetime <= AccessTokenLifetime)
