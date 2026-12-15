@@ -21,17 +21,16 @@ Three conventions, because a changelog nobody can rely on is worse than none:
 0.9.0 rather than 0.8.1, because a consumer that pins one of the packages below under the floor
 these entries raise can be broken at restore (the entries marked Breaking below say which); no
 Boltway public signature changed or was added, so code that uses only Boltway types links
-unchanged; code compiled against 0.8.0 that also used MimeKit types through this package's
-transitive reference needs a rebuild, because those types now come from the `MimeKit.Core`
-assembly, and `MimeKit.Cryptography` if it used the cryptography types (see the first entry; assumed
+unchanged; code compiled against 0.8.0 that also used MimeKit or MailKit types through this
+package's transitive references needs a rebuild and may need changes (see the first entry; assumed
 from how the assemblies are split, not built against a consumer project).
 
 ### Changed
 
-- **Breaking, for a consumer that pins `MailKit` below 5.1.0, references `MimeKit` 4.x itself, or
-  uses through this package the cryptography types `MimeKit` brought (MimeKit's, BouncyCastle's or
-  `System.Security.Cryptography.Pkcs`): `Boltway.Notifications.Smtp` now requires MailKit 5.1.0, a
-  major version, from 4.18.2.** The nuspec declares `MailKit` 5.1.0 and `Boltway.Notifications`
+- **Breaking, for a consumer that pins `MailKit` below 5.1.0, references `MimeKit` 4.x itself, calls
+  MailKit's own API through this package, or uses through it the cryptography types `MimeKit`
+  brought (MimeKit's, BouncyCastle's or `System.Security.Cryptography.Pkcs`):
+  `Boltway.Notifications.Smtp` now requires MailKit 5.1.0, a major version, from 4.18.2.** The nuspec declares `MailKit` 5.1.0 and `Boltway.Notifications`
   (read from a local pack, 2026-12-15). For net10.0, MailKit 5.1.0 declares `MimeKit.Core` 5.1.0 and
   `System.Formats.Asn1` 10.0.0 where 4.18.2 declared `MimeKit` 4.18.2 and `System.Formats.Asn1`
   10.0.13 (so that floor goes down). **The assembly `MimeKit` is no longer brought in**, and with it
@@ -42,7 +41,11 @@ from how the assemblies are split, not built against a consumer project).
   nuspecs and the XML documentation in the local package cache, 2026-12-15). A consumer that also
   references `MimeKit` 4.x directly should expect duplicate types at compile time; one that used
   those cryptography types through this package should reference `MimeKit.Cryptography`, or
-  `MimeKit` 5.x, and the packages above itself. Neither was built against a consumer project. No
+  `MimeKit` 5.x, and the packages above itself. Code that calls MailKit's own API through this
+  package's transitive reference meets MailKit 5's breaking changes: the overload
+  `SmtpClient.SendAsync(MimeMessage, ...)` is gone, and `SendAsync` takes a `SmtpSendRequest` (read
+  from MailKit 5.1.0's XML documentation, 2026-12-15). None of this was built against a consumer
+  project. No
   Boltway signature changed: `SmtpNotificationOptions.SocketOptions` still returns MailKit's
   `SecureSocketOptions`, which the build compiles against unchanged. The sender's one call that
   MailKit changed, `SmtpClient.SendAsync`, now takes a `SmtpSendRequest`. A consumer that pins

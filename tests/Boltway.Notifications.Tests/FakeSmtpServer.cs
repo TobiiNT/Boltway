@@ -12,8 +12,8 @@ namespace Boltway.Notifications.Tests;
 /// </summary>
 /// <remarks>
 /// <para>
-/// It accepts exactly one connection, records the command lines the client sends before the message
-/// body, and keeps the body. With <c>offerStartTls</c> it advertises STARTTLS, upgrades the socket
+/// It accepts exactly one connection, records the command lines the client sends outside the message
+/// body (QUIT included), and keeps the body. With <c>offerStartTls</c> it advertises STARTTLS, upgrades the socket
 /// with a self-signed certificate, and offers AUTH only on the upgraded connection, as a server that
 /// requires TLS before it takes a credential does.
 /// </para>
