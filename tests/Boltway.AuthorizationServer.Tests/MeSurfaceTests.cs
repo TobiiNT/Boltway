@@ -1267,15 +1267,40 @@ public sealed partial class MeSurfaceTests
 
         var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
 
-        // The row shown carries the newest grant's id, whichever that is.
-        var shown = html.Contains("value=\"grant-2\"", StringComparison.Ordinal) ? "grant-2" : "grant-1";
+        // One row for the pair, and it carries the newest grant's id.
+        Assert.Contains("value=\"grant-2\"", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("value=\"grant-1\"", html, StringComparison.Ordinal);
 
-        _ = await SubmitAsync(fixture, "/me/sessions", [("grant", shown)]);
+        _ = await SubmitAsync(fixture, "/me/sessions", [("grant", "grant-2")]);
 
         Assert.True(await world.Stores.Grants.IsRevokedAsync("grant-1", CancellationToken.None));
         Assert.True(await world.Stores.Grants.IsRevokedAsync("grant-2", CancellationToken.None));
         Assert.False(await world.Stores.Grants.IsRevokedAsync("grant-other-client", CancellationToken.None));
         Assert.False(await world.Stores.Grants.IsRevokedAsync("grant-theirs", CancellationToken.None));
+    }
+
+    /// <summary>
+    /// A stale form for a grant that is already ended does not reach a live grant that looks like it.
+    /// </summary>
+    /// <remarks>
+    /// The twins are ended with the row only when this call ended the grant it names. Without that
+    /// condition a form left open in another tab, for a session ended since, would end the
+    /// identical-looking session the person is using now, and nothing on the page would say why.
+    /// </remarks>
+    [Fact]
+    public async Task A_stale_form_for_an_ended_grant_leaves_a_live_twin_alone()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+
+        await SeedGrantAsync(world, Mine, "client-a", "grant-old", age: TimeSpan.FromSeconds(3));
+        await SeedGrantAsync(world, Mine, "client-a", "grant-live", age: TimeSpan.FromSeconds(2));
+        _ = await world.Stores.Grants.RevokeAsync(
+            "grant-old", fixture.Clock.GetUtcNow(), CancellationToken.None);
+
+        _ = await SubmitAsync(fixture, "/me/sessions", [("grant", "grant-old")]);
+
+        Assert.False(await world.Stores.Grants.IsRevokedAsync("grant-live", CancellationToken.None));
     }
 
     // ────────────────────────────────────────────────────────────── /me/consents

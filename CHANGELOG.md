@@ -44,7 +44,28 @@ notice.
   `Exporter.OpenTelemetryProtocol` at 1.19.1), and the tests `coverlet.collector` 10.1.1, none of
   which is packed.
 
-- **`/me/sessions` draws a session only while it can still produce a token, and draws grants nobody could tell apart as one row.** Before, the page listed every grant that had not been revoked, and nothing but a revocation ends a grant, so a client that never asks for `offline_access` (and so has to run the whole flow again each time its access token expires) left one row per sign-in for ever, each reading as open. Now a grant with no refresh token is listed for `AuthorizationCodeLifetime` plus `AccessTokenLifetime` after it was written, and one with a refresh token for `RefreshTokenLifetime` after the newest one was issued. Both are read from the options the server is running with, not from the token's own expiry, so **a deployment that lowered `RefreshTokenLifetime` or `AccessTokenLifetime` since tokens were written can have a session that still works hidden from the page** (tokens written under 90 days and read under 30 stop being drawn at day 30 and work until day 90); raising it hides rows late. Grants equal in client, scope, resources and approving browser are one row, and ending it ends all of them. **Hiding is not revoking:** a hidden grant is still active in the store and is still ended by "None of this was me", by a password change that revokes sessions, and by `IGrantStore.RevokeAllForSubjectAsync`. After "None of this was me" the page says how many rows it was showing, not how many grants the store ended, so the sentence matches the list the person was reading. `GET /account/sessions` is unchanged and still returns one entry per active grant. `IGrantStore`, `SessionLine` and `SessionsPageModel` are unchanged, so a custom renderer or store needs nothing. Not changed: nothing sweeps old grants out of the store, so the table still grows with every sign-in; this is a view over it.
+- **`/me/sessions` draws a session only while it can still produce a token, and draws grants nobody could tell apart as one row.**
+  Before, the page listed every grant that had not been revoked, and nothing but a revocation ends
+  a grant, so a client that never asks for `offline_access` (and so has to run the whole flow again
+  each time its access token expires) left one row per sign-in for ever, each reading as open. Now a
+  grant with no refresh token is listed for `AuthorizationCodeLifetime` plus `AccessTokenLifetime`
+  after it was written, and one with a refresh token for `RefreshTokenLifetime` after the newest one
+  was issued. Both are read from the options the server is running with, not from the token's own
+  expiry, so **a deployment that lowered `RefreshTokenLifetime` or `AccessTokenLifetime` since
+  tokens were written can have a session that still works hidden from the page** (tokens written
+  under 90 days and read under 30 stop being drawn at day 30 and work until day 90); raising it
+  hides rows late. Grants equal in client, scope, resources and approving browser are one row, and
+  ending it ends all of them. **The browser is compared as the raw `User-Agent` string**, so two
+  devices that send the same one, and every grant that recorded none, are one row, and ending it
+  ends both. **Hiding is not revoking:** a hidden grant is still active in the store and is still
+  ended by "None of this was me", by a password change that revokes sessions, and by
+  `IGrantStore.RevokeAllForSubjectAsync`. After "None of this was me" the page says how many rows it
+  was showing, not how many grants the store ended, so the sentence matches the list the person
+  read; **`SessionsPageModel.EndedAll` now carries that number**, so a custom renderer that words it
+  as grants revoked should read it as rows. `GET /account/sessions` is unchanged and still returns
+  one entry per active grant. `IGrantStore`, `SessionLine` and the signature of `SessionsPageModel`
+  are unchanged, so a custom store needs nothing. Not changed: nothing sweeps old grants out of the
+  store, so the table still grows with every sign-in; this is a view over it.
 
 ### Security
 

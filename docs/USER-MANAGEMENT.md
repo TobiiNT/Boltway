@@ -565,8 +565,8 @@ no sanitising as a column value or a cache key.
 > revoked", and nothing but a revocation ends a grant, so an application that never asks for
 > `offline_access` left one row per sign-in that read as open after its only token was dead.
 > `/me/sessions` draws a grant only while it can still produce a token (`SessionListing.IsLive`) and
-> draws grants identical in client, scope, resources and approving browser as one row, which ending
-> ends together. Hiding is not revoking: a hidden grant is still active and every control that ends
+> draws grants identical in client, scope, resources and approving browser string as one row, which
+> ending ends together (two devices that send the same `User-Agent` are one row). Hiding is not revoking: a hidden grant is still active and every control that ends
 > everything reaches it. `/account/sessions` applies neither rule and keeps one entry per active
 > grant. Nothing sweeps old grants out of the store; the table still grows.
 >

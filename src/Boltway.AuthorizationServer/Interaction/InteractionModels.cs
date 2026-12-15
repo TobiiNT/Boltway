@@ -762,8 +762,11 @@ public sealed record SessionLine(
 /// Whether the reader has asked to end everything and is being asked whether they meant it.
 /// </param>
 /// <param name="EndedAll">
-/// How many were ended by the control that ends them all, or <see langword="null"/> when it has
-/// not just run. Zero is a real answer and is not <see langword="null"/>: somebody who pressed it
+/// How many of the rows the page was showing were ended by the control that ends them all, or
+/// <see langword="null"/> when it has not just run. The control ends every active grant, hidden
+/// ones and the twins of a merged row included, so this is the number the reader can check against
+/// the list they saw, not a count of grants revoked (it is the grants count only when the page
+/// showed no row). Zero is a real answer and is not <see langword="null"/>: somebody who pressed it
 /// on an account with nothing to cut has still had their question answered.
 /// </param>
 /// <remarks>

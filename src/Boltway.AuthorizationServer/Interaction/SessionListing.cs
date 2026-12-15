@@ -84,11 +84,14 @@ internal static class SessionListing
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The client, the scope, the resources and the approving browser. A second authorization of the
-    /// same client from another device is a different session and stays a different row; the
-    /// <c>/account/sessions</c> API keeps one entry per grant for that reason and still does. Two
-    /// grants equal on all four are two controls with identical labels whose effects the reader cannot
-    /// tell apart, so they are drawn once and ended together.
+    /// The client, the scope, the resources and the approving browser, as the raw <c>User-Agent</c>.
+    /// A second authorization of the same client from a browser that sends a different
+    /// <c>User-Agent</c> stays a different row. <b>Two devices that send the same string are one
+    /// row</b>, and so are all grants that recorded none: the same operating system and browser
+    /// version is common (a browser that reduces its <c>User-Agent</c> makes it commoner), and ending
+    /// the row ends both. The page draws the creation time and last renewal of the newest grant, so
+    /// the controls are not literally identical, but nothing on it says there are two. The
+    /// <c>/account/sessions</c> API keeps one entry per grant and still does.
     /// </para>
     /// <para>
     /// <b>The subject is not part of the key because every list this is applied to is one subject's.</b>
@@ -106,7 +109,7 @@ internal static class SessionListing
         var resources = grant.Resources.ToArray();
         Array.Sort(resources, StringComparer.Ordinal);
 
-        // A newline separates the parts. Only the last, which a client chose, could contain one, and
+        // A newline separates the parts. Only the last, which a browser sent, could contain one, and
         // being last it cannot move the boundary of any part before it.
         return string.Join(
             '\n',

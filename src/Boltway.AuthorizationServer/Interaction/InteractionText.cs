@@ -354,7 +354,7 @@ public static class InteractionText
     /// <summary>The way out of the confirmation without ending anything.</summary>
     public const string SessionsEndAllCancel = nameof(SessionsEndAllCancel);
 
-    /// <summary>What the page says afterwards. <c>{0}</c> is how many were ended.</summary>
+    /// <summary>What the page says afterwards. <c>{0}</c> is how many of the rows the page was showing were ended.</summary>
     public const string SessionsEndedAll = nameof(SessionsEndedAll);
 
     /// <summary>

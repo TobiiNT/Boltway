@@ -499,10 +499,6 @@ public static class MeEndpoints
 
             var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
 
-            // The set operation, not a loop over the listing. IGrantStore says why: the moment this
-            // is called is the moment somebody is responding to a compromise, and enumerate-then-
-            // revoke leaves a window in which a grant created in between survives. That window is
-            // exactly what an attacker holding a live session would land in.
             // What the page drew a moment ago, before the revocation below. This is the number the
             // person is told, because they read it against the page in front of them: the store's
             // count includes every grant the page had stopped listing, and "312 session(s) were
@@ -511,6 +507,10 @@ public static class MeEndpoints
             // that it is the page's own answer, not one computed over an already emptied store.
             var drawn = (await DrawnGrantsAsync(http, account.Subject, now, cancellationToken)).Rows.Count;
 
+            // The set operation, not a loop over the listing. IGrantStore says why: the moment this
+            // is called is the moment somebody is responding to a compromise, and enumerate-then-
+            // revoke leaves a window in which a grant created in between survives. That window is
+            // exactly what an attacker holding a live session would land in.
             var count = await grants.RevokeAllForSubjectAsync(account.Subject, now, cancellationToken);
 
             // And the browser sessions, which the grant store knows nothing about. Without this the
@@ -529,10 +529,11 @@ public static class MeEndpoints
             return await SessionsPageAsync(
                 http, account.Subject, ended: false, cancellationToken,
 
-                // The store's count is the whole answer only when the page hid nothing; when it hid
-                // everything there is no row to compare against, and the real count is the one that
-                // says the control did something.
-                endedAll: drawn > 0 ? drawn : count);
+                // The rows the page drew, but never more than this call ended (a second tab that
+                // ended everything first leaves this one with nothing to end, and it says so). When
+                // the page drew no row there is nothing to compare against and the store's count is
+                // the one that says the control did something.
+                endedAll: drawn > 0 ? Math.Min(drawn, count) : count);
         }
 
         if (!string.IsNullOrEmpty(grantId)
