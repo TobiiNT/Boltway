@@ -12,7 +12,7 @@ namespace Boltway.Notifications.Tests;
 /// </summary>
 /// <remarks>
 /// <para>
-/// It answers one connection at a time, records every line the client sends before the message
+/// It accepts exactly one connection, records the command lines the client sends before the message
 /// body, and keeps the body. With <c>offerStartTls</c> it advertises STARTTLS, upgrades the socket
 /// with a self-signed certificate, and offers AUTH only on the upgraded connection, as a server that
 /// requires TLS before it takes a credential does.
@@ -56,7 +56,10 @@ internal sealed class FakeSmtpServer : IAsyncDisposable
     /// <summary>The hash of the certificate the server presents, for a client that trusts exactly it.</summary>
     public string? CertificateHash => _certificate?.GetCertHashString();
 
-    /// <summary>Every line the client sent outside the message body, in order.</summary>
+    /// <summary>
+    /// Every command line the client sent outside the message body, in order. The continuation line
+    /// of an AUTH exchange is not one.
+    /// </summary>
     public IReadOnlyList<string> Commands
     {
         get
@@ -89,8 +92,8 @@ internal sealed class FakeSmtpServer : IAsyncDisposable
         catch (Exception ex) when (ex is TimeoutException or ObjectDisposedException or IOException or SocketException)
         {
             // The listener was stopped under it, which is how a test that did not connect ends. A
-            // timeout lands here too, when a client connected and never finished: the assertions
-            // on the recorded commands then fail on what is missing, which is where it shows.
+            // timeout lands here too, when a client connected and never finished; the assertions
+            // have run by then, inside the test's scope, and failed on what is missing.
         }
 
         _certificate?.Dispose();

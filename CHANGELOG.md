@@ -28,8 +28,9 @@ from how the assemblies are split, not built against a consumer project).
 
 ### Changed
 
-- **Breaking, for a consumer that pins `MailKit` below 5.1.0: `Boltway.Notifications.Smtp` now
-  requires MailKit 5.1.0, a major version, from 4.18.2.** The nuspec declares `MailKit` 5.1.0 and
+- **Breaking, for a consumer that pins `MailKit` below 5.1.0, references `MimeKit` 4.x itself, or
+  uses its cryptography types through this package: `Boltway.Notifications.Smtp` now requires
+  MailKit 5.1.0, a major version, from 4.18.2.** The nuspec declares `MailKit` 5.1.0 and
   `Boltway.Notifications` (read from a local pack, 2026-12-15); MailKit 5.1.0 brings `MimeKit.Core`
   5.1.0 and `System.Formats.Asn1` 10.0.0 for net10.0, in place of `MimeKit` 4.18.2. **The assembly
   `MimeKit` is no longer brought in:** `MimeKit.Core` declares the same message types (`MimeMessage`
