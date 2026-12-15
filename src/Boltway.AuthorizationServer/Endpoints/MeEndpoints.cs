@@ -1,5 +1,6 @@
 using System.Globalization;
 using Boltway.AuthorizationServer.Abstractions.Consent;
+using Boltway.AuthorizationServer.Abstractions.Grants;
 using Boltway.AuthorizationServer.Abstractions.Stores;
 using Boltway.AuthorizationServer.Abstractions.Users;
 using Boltway.AuthorizationServer.Administration;
@@ -502,6 +503,14 @@ public static class MeEndpoints
             // is called is the moment somebody is responding to a compromise, and enumerate-then-
             // revoke leaves a window in which a grant created in between survives. That window is
             // exactly what an attacker holding a live session would land in.
+            // What the page drew a moment ago, before the revocation below. This is the number the
+            // person is told, because they read it against the page in front of them: the store's
+            // count includes every grant the page had stopped listing, and "312 session(s) were
+            // ended" on an account that showed three rows reads as three hundred strangers rather
+            // than as three hundred sign-ins of the same few clients. Read before the revocation so
+            // that it is the page's own answer, not one computed over an already emptied store.
+            var drawn = (await DrawnGrantsAsync(http, account.Subject, now, cancellationToken)).Rows.Count;
+
             var count = await grants.RevokeAllForSubjectAsync(account.Subject, now, cancellationToken);
 
             // And the browser sessions, which the grant store knows nothing about. Without this the
@@ -518,7 +527,12 @@ public static class MeEndpoints
                 .StampSessionsAsync(account.Subject, now, cancellationToken);
 
             return await SessionsPageAsync(
-                http, account.Subject, ended: false, cancellationToken, endedAll: count);
+                http, account.Subject, ended: false, cancellationToken,
+
+                // The store's count is the whole answer only when the page hid nothing; when it hid
+                // everything there is no row to compare against, and the real count is the one that
+                // says the control did something.
+                endedAll: drawn > 0 ? drawn : count);
         }
 
         if (!string.IsNullOrEmpty(grantId)
@@ -581,35 +595,11 @@ public static class MeEndpoints
         bool confirming = false,
         int? endedAll = null)
     {
-        var active = await http.RequestServices
-            .GetRequiredService<IGrantStore>()
-            .ListForSubjectAsync(subject, cancellationToken);
-
-        // One call for the whole page rather than one per row. The list is already in hand, and a
-        // query per session is the shape that is invisible with three of them and is the page with
-        // thirty - which is whoever has the most, not whoever tested it.
-        var refreshed = await http.RequestServices
-            .GetRequiredService<IRefreshTokenStore>()
-            .LastIssuedForGrantsAsync([.. active.Select(g => g.GrantId)], cancellationToken);
-
         var options = http.RequestServices.GetRequiredService<AuthorizationServerOptions>();
         var tokens = InteractionEndpoints.AntiforgeryTokensFor(http);
         var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
 
-        // What a person is shown is the grants that can still produce a token, one row for each set
-        // that reads identically. The store answered "not revoked", which is the right question for
-        // ending things and the wrong one for a list: it never drops a grant on expiry, so every
-        // sign-in of a client with no refresh token stayed on this page for good. Hidden grants are
-        // still active, and every control that ends everything reaches them. SessionListing says why.
-        //
-        // Newest first, so the first of a set is the row drawn and the id its control carries.
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-
-        var grants = active
-            .Where(g => SessionListing.IsLive(
-                g, refreshed.TryGetValue(g.GrantId, out var last) ? last : null, options, now))
-            .Where(g => seen.Add(SessionListing.KeyOf(g)))
-            .ToList();
+        var (grants, refreshed) = await DrawnGrantsAsync(http, subject, now, cancellationToken);
 
         return Page(http, r => r.RenderSessions(new SessionsPageModel(
             [.. grants.Select(g => new SessionLine(
@@ -639,6 +629,50 @@ public static class MeEndpoints
             options.AccessTokenLifetime,
             confirming,
             endedAll)));
+    }
+
+    /// <summary>
+    /// The grants the sessions page draws for a person, one for each row, and the refresh times they
+    /// were chosen with.
+    /// </summary>
+    /// <remarks>
+    /// One place for the choice, because two things read it and must agree: the page, and the count
+    /// the page reports after it has ended everything, which is the number of rows the person was
+    /// looking at.
+    /// </remarks>
+    private static async Task<(List<GrantRecord> Rows, IReadOnlyDictionary<string, DateTimeOffset> Refreshed)>
+        DrawnGrantsAsync(
+            HttpContext http, SubjectId subject, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var active = await http.RequestServices
+            .GetRequiredService<IGrantStore>()
+            .ListForSubjectAsync(subject, cancellationToken);
+
+        // One call for the whole page rather than one per row. The list is already in hand, and a
+        // query per session is the shape that is invisible with three of them and is the page with
+        // thirty - which is whoever has the most, not whoever tested it.
+        var refreshed = await http.RequestServices
+            .GetRequiredService<IRefreshTokenStore>()
+            .LastIssuedForGrantsAsync([.. active.Select(g => g.GrantId)], cancellationToken);
+
+        var options = http.RequestServices.GetRequiredService<AuthorizationServerOptions>();
+
+        // What a person is shown is the grants that can still produce a token, one row for each set
+        // that reads identically. The store answered "not revoked", which is the right question for
+        // ending things and the wrong one for a list: it never drops a grant on expiry, so every
+        // sign-in of a client with no refresh token stayed on this page for good. Hidden grants are
+        // still active, and every control that ends everything reaches them. SessionListing says why.
+        //
+        // Newest first, so the first of a set is the row drawn and the id its control carries.
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        var rows = active
+            .Where(g => SessionListing.IsLive(
+                g, refreshed.TryGetValue(g.GrantId, out var last) ? last : null, options, now))
+            .Where(g => seen.Add(SessionListing.KeyOf(g)))
+            .ToList();
+
+        return (rows, refreshed);
     }
 
     // ─────────────────────────────────────────────────────────────────────────

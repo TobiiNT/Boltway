@@ -1046,6 +1046,12 @@ public sealed partial class MeSurfaceTests
 
     private static int Rows(string html) => html.Split("class=\"bw-grant\"").Length - 1;
 
+    // The lifetimes the page is hiding by are the server's options, so the tests read them there. A
+    // test that wrote "two hours" and "31 days" would go on passing for a default nobody was
+    // running and fail for one somebody changed, which is the wrong way round.
+    private static AuthorizationServerOptions OptionsOf(FlowFixture fixture)
+        => fixture.Services.GetRequiredService<AuthorizationServerOptions>();
+
     /// <summary>
     /// A grant with no refresh token whose last access token has expired is not a session.
     /// </summary>
@@ -1061,8 +1067,15 @@ public sealed partial class MeSurfaceTests
         var world = await StartAsync();
         await using var fixture = world.Fixture;
 
-        await SeedGrantAsync(world, Mine, "client-dead", "grant-dead", age: TimeSpan.FromHours(2));
-        await SeedGrantAsync(world, Mine, "client-live", "grant-live", age: TimeSpan.FromMinutes(10));
+        var options = OptionsOf(fixture);
+        var oneMinute = TimeSpan.FromMinutes(1);
+
+        await SeedGrantAsync(
+            world, Mine, "client-dead", "grant-dead",
+            age: options.AuthorizationCodeLifetime + options.AccessTokenLifetime + oneMinute);
+        await SeedGrantAsync(
+            world, Mine, "client-live", "grant-live",
+            age: options.AuthorizationCodeLifetime + options.AccessTokenLifetime - oneMinute);
 
         var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
 
@@ -1085,11 +1098,14 @@ public sealed partial class MeSurfaceTests
         await using var fixture = world.Fixture;
         var now = fixture.Clock.GetUtcNow();
 
-        await SeedGrantAsync(world, Mine, "client-renewed", "grant-renewed", age: TimeSpan.FromDays(80));
-        await SeedRefreshAsync(world, "grant-renewed", now.AddDays(-29), "rt-renewed");
+        var refreshLifetime = OptionsOf(fixture).RefreshTokenLifetime;
+        var oneDay = TimeSpan.FromDays(1);
 
-        await SeedGrantAsync(world, Mine, "client-lapsed", "grant-lapsed", age: TimeSpan.FromDays(80));
-        await SeedRefreshAsync(world, "grant-lapsed", now.AddDays(-31), "rt-lapsed");
+        await SeedGrantAsync(world, Mine, "client-renewed", "grant-renewed", age: refreshLifetime * 3);
+        await SeedRefreshAsync(world, "grant-renewed", now - refreshLifetime + oneDay, "rt-renewed");
+
+        await SeedGrantAsync(world, Mine, "client-lapsed", "grant-lapsed", age: refreshLifetime * 3);
+        await SeedRefreshAsync(world, "grant-lapsed", now - refreshLifetime - oneDay, "rt-lapsed");
 
         var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
 
@@ -1101,9 +1117,10 @@ public sealed partial class MeSurfaceTests
     /// Hiding is not revoking: "none of this was me" still ends a grant the page no longer draws.
     /// </summary>
     /// <remarks>
-    /// The page is a view. A lapsed grant that a deployment's resource server never checks against
-    /// the denylist keeps working until its token expires, and a person responding to a compromise
-    /// pressed the control that is supposed to end everything.
+    /// The page is a view, and a view can be wrong about a grant it hid: its idea of "lapsed" is an
+    /// estimate from the lifetimes the server runs with now (see <c>SessionListing.IsLive</c>). A
+    /// person responding to a compromise pressed the control that is supposed to end everything, and
+    /// it ends what the store holds, not what the page happened to draw.
     /// </remarks>
     [Fact]
     public async Task Ending_everything_still_ends_a_grant_the_page_no_longer_lists()
@@ -1118,6 +1135,66 @@ public sealed partial class MeSurfaceTests
 
         Assert.True(await world.Stores.Grants.IsRevokedAsync("grant-dead", CancellationToken.None));
         Assert.True(await world.Stores.Grants.IsRevokedAsync("grant-live", CancellationToken.None));
+    }
+
+    /// <summary>
+    /// After "none of this was me" the page says how many rows it was showing, not how many grants
+    /// the store ended.
+    /// </summary>
+    /// <remarks>
+    /// The person reads the sentence against the list in front of them. Three hundred sign-ins of two
+    /// clients are two rows, and "300 session(s) were ended" on a page that listed two reads as three
+    /// hundred strangers on the one page meant for spotting strangers. The store still ends all of
+    /// them: the sibling test above holds that.
+    /// </remarks>
+    [Fact]
+    public async Task Ending_everything_reports_the_rows_the_page_drew_not_the_grants_it_hid()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+        var options = OptionsOf(fixture);
+        var lapsed = options.AuthorizationCodeLifetime + options.AccessTokenLifetime + TimeSpan.FromHours(1);
+
+        await SeedGrantAsync(world, Mine, "client-a", "grant-live-a");
+        await SeedGrantAsync(world, Mine, "client-b", "grant-live-b");
+        await SeedGrantAsync(world, Mine, "client-a", "grant-dead-1", age: lapsed);
+        await SeedGrantAsync(world, Mine, "client-a", "grant-dead-2", age: lapsed + TimeSpan.FromMinutes(1));
+        await SeedGrantAsync(world, Mine, "client-a", "grant-dead-3", age: lapsed + TimeSpan.FromMinutes(2));
+
+        using var response = await SubmitAsync(fixture, "/me/sessions", [("all", "confirm")]);
+        var html = await response.Content.ReadAsStringAsync();
+
+        Assert.Contains("2 session(s) were ended.", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("5 session(s)", html, StringComparison.Ordinal);
+        Assert.True(await world.Stores.Grants.IsRevokedAsync("grant-dead-3", CancellationToken.None));
+    }
+
+    /// <summary>
+    /// When the page drew nothing, ending everything still says what it ended.
+    /// </summary>
+    /// <remarks>
+    /// Zero rows would read as "the control did nothing" to a person who pressed it on purpose, and
+    /// the store did end the hidden grants, so the sentence falls back to its count. The page itself
+    /// draws no such control when everything is hidden, so this is a form posted from a stale tab.
+    /// </remarks>
+    [Fact]
+    public async Task Ending_everything_with_every_grant_hidden_reports_the_grants_it_ended()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+        var options = OptionsOf(fixture);
+        var lapsed = options.AuthorizationCodeLifetime + options.AccessTokenLifetime + TimeSpan.FromHours(1);
+
+        await SeedGrantAsync(world, Mine, "client-a", "grant-dead-1", age: lapsed);
+        await SeedGrantAsync(world, Mine, "client-b", "grant-dead-2", age: lapsed);
+
+        // The page draws no control at all when it has no rows, so the token comes from another page.
+        // What this pins is a post that arrives anyway (a form left open in another tab).
+        using var response = await SubmitAsync(
+            fixture, "/me/sessions", [("all", "confirm")], tokenFrom: "/me/password");
+        var html = await response.Content.ReadAsStringAsync();
+
+        Assert.Contains("2 session(s) were ended.", html, StringComparison.Ordinal);
     }
 
     /// <summary>

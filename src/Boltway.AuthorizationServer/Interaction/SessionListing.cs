@@ -41,16 +41,20 @@ internal static class SessionListing
     /// own expiry is not read; it is taken as <paramref name="lastRefreshed"/> plus the configured
     /// <see cref="AuthorizationServerOptions.RefreshTokenLifetime"/>, because that is what the token
     /// endpoint stamps on every token it writes. A deployment that changed the option since will see a
-    /// row hidden slightly early or late for tokens written under the old value. Reading the real
-    /// expiry would need a second method on <c>IRefreshTokenStore</c>, and a custom store would have to
-    /// implement it for a cosmetic filter.
+    /// row hidden early or late for tokens written under the old value. <b>Lowering</b> the lifetime
+    /// is the direction that hides a session still usable: tokens written under 90 days and read
+    /// under 30 stop being drawn at day 30 and work until day 90. Hiding is not revoking, and every
+    /// control that ends everything still reaches them, but the person reading the page does not see
+    /// them. Reading the real expiry would need a second method on <c>IRefreshTokenStore</c>, and a
+    /// custom store would have to implement it.
     /// </para>
     /// <para>
     /// <b>A grant that never produced a refresh token is live for one code and one access token.</b>
     /// The code is redeemed at some point in <see cref="AuthorizationServerOptions.AuthorizationCodeLifetime"/>
     /// after the grant was written, and the access token it yields lasts
     /// <see cref="AuthorizationServerOptions.AccessTokenLifetime"/> from then. Using the sum is the
-    /// latest moment it can still work, so a grant still working is never hidden.
+    /// latest moment it can still work under today's options, so a grant is not hidden early unless
+    /// the options were lowered after its tokens were written (see above).
     /// </para>
     /// <para>
     /// <b>What "live" does not mean.</b> It says the grant <i>can</i> mint or still holds a token, not
@@ -73,8 +77,10 @@ internal static class SessionListing
     }
 
     /// <summary>
-    /// What makes two grants the same row on the page: everything the page shows a person to tell
-    /// them apart, and nothing it does not.
+    /// What makes two grants the same row on the page: the four things a person uses to tell them
+    /// apart. Not everything the page draws: the creation time and the last renewal are drawn too,
+    /// and are the newest grant's, and the browser is compared as the raw <c>User-Agent</c> where the
+    /// page shows the description of it.
     /// </summary>
     /// <remarks>
     /// <para>
