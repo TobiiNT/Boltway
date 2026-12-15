@@ -401,7 +401,13 @@ public sealed class ClientAuthenticator(
                     ReasonCode.ClientCredentialsMissing,
                     OAuthErrorCode.InvalidClient,
                     "This client must authenticate with a client secret.",
-                    $"client_id={client.ClientId.Value}; used_header={usedHeader}"),
+                    // Whether a header arrived, not which method the client is registered for.
+                    // `usedHeader` is the registered method, and it still decides the challenge
+                    // below; logging it here read as "the header came" for a client registered
+                    // for client_secret_basic that sent its secret in the body, which sent an
+                    // operator looking for a wrong secret instead of a missing header (measured
+                    // 2026-12-07 on a live deployment).
+                    $"client_id={client.ClientId.Value}; used_header={usedHeader && presented}"),
                 usedHeader);
         }
 
