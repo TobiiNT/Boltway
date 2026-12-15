@@ -177,7 +177,7 @@ public sealed partial class MeSurfaceTests
     /// </remarks>
     private static async Task<GrantRecord> SeedGrantAsync(
         World world, string subject, string clientId, string grantId, string scope = "docs:read",
-        string? userAgent = null, TimeSpan? age = null)
+        string? userAgent = null, TimeSpan? age = null, string[]? resources = null)
     {
         var created = world.Fixture.Clock.GetUtcNow() - (age ?? TimeSpan.Zero);
 
@@ -186,7 +186,7 @@ public sealed partial class MeSurfaceTests
             SubjectId.FromStorage(subject),
             ClientIdentifier.ForPreRegistered(clientId),
             ScopeSet.FromStorage(scope),
-            ["https://api.example.com"],
+            resources ?? ["https://api.example.com"],
             created,
             created,
             RevokedAt: null,
@@ -1144,7 +1144,7 @@ public sealed partial class MeSurfaceTests
     /// <remarks>
     /// <c>ClientCredentialsGrant</c> keeps one grant for each (client, account) pair, dated at first
     /// use, and issues no refresh token, so by the arithmetic that lets an interactive grant lapse it
-    /// would be hidden an hour after the first token while it goes on minting them. Nothing on a
+    /// would be hidden one code and one access-token lifetime after the first token while it goes on minting them. Nothing on a
     /// grant says when it was last used, so it is always drawn. The grant beside it, made the way an
     /// interactive one is, is the control: it does lapse.
     /// </remarks>
@@ -1275,6 +1275,30 @@ public sealed partial class MeSurfaceTests
         var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
 
         Assert.Equal(4, Rows(html));
+    }
+
+    /// <summary>
+    /// The resources are part of what makes a row, and the order they were sent in is not.
+    /// </summary>
+    /// <remarks>
+    /// The fourth thing the siblings above do not vary. Two grants for the same client, scope and
+    /// browser that reach different resources are two rows; the same set in another order is one.
+    /// </remarks>
+    [Fact]
+    public async Task Resources_split_a_row_and_their_order_does_not()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+
+        await SeedGrantAsync(
+            world, Mine, "client-a", "grant-1", resources: ["https://a.example.com", "https://b.example.com"]);
+        await SeedGrantAsync(
+            world, Mine, "client-a", "grant-2", resources: ["https://b.example.com", "https://a.example.com"]);
+        await SeedGrantAsync(world, Mine, "client-a", "grant-3", resources: ["https://a.example.com"]);
+
+        var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
+
+        Assert.Equal(2, Rows(html));
     }
 
     /// <summary>

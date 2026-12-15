@@ -13,7 +13,9 @@ namespace Boltway.AuthorizationServer.Interaction;
 /// returns every grant that has not been revoked, because that is the set "end everything" acts on and
 /// a revocation must never miss one. This decides what is worth <i>showing</i>. A grant this hides is
 /// still active in the store and is still ended by the controls that end everything, so hiding one
-/// can never leave a session open that the page said it had closed.
+/// can never leave a session open that the page said it had closed. The page's own "None of this
+/// was me" button is drawn only while a row is, so a person whose every grant is hidden is not
+/// offered it there.
 /// </para>
 /// <para>
 /// <b>Why a view was needed at all.</b> Nothing ends a grant but a revocation, and every completed
@@ -61,7 +63,7 @@ internal static class SessionListing
     /// <b>A service account that acts as this person is always live.</b>
     /// <see cref="ClientCredentialsGrant"/> keeps one grant for each (client, account) pair, dated at
     /// first use, reuses it for every later token and never issues a refresh token, so the arithmetic
-    /// above would hide it an hour after its first token while it goes on minting them. Nothing
+    /// above would hide it one code and one access-token lifetime after its first token while it goes on minting them. Nothing
     /// recorded says when it was last used, so it is recognised by its derived id and always drawn:
     /// a credential holder still at work is what the page is for.
     /// </para>

@@ -847,9 +847,12 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
                 .Append(Text(InteractionText.SessionsRefreshedNote)).Append("</p>");
         }
 
-        // The control that ends all of them, and the confirmation it leads to. Only with something
-        // to end: on an empty list the button would offer to do nothing, and the reader most likely
+        // The control that ends all of them, and the confirmation it leads to. Only with a row to
+        // show: on an empty list the button would offer to do nothing, and the reader most likely
         // to press it is the one who arrived alarmed and will read any control as the response.
+        // The list is what the page chose to draw (SessionListing), not every active grant, so a
+        // person whose every grant is hidden is offered no button here; a password change that
+        // revokes sessions and RevokeAllForSubjectAsync still reach them.
         if (model.Sessions.Count > 0)
         {
             if (model.Confirming)

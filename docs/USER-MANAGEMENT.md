@@ -569,8 +569,9 @@ no sanitising as a column value or a cache key.
 > refresh token and one reused grant, is always drawn), and draws grants identical in client, scope,
 > resources and approving browser string as one row, which ending ends together (two devices that
 > send the same `User-Agent` are one row). Hiding is not revoking: a hidden grant is still active
-> and every control that ends everything reaches it. `/account/sessions` applies neither rule and keeps one entry per active
-> grant. Nothing sweeps old grants out of the store; the table still grows.
+> and every control that ends everything reaches it (the page's own "None of this was me" button is
+> drawn only while the page draws a row). `/account/sessions` applies neither rule and keeps one
+> entry per active grant. Nothing sweeps old grants out of the store; the table still grows.
 >
 > **What it reaches, exactly.** Refresh chains die immediately: the refresh handler loads the grant
 > and refuses when it is not active. Access tokens already issued **keep working until they

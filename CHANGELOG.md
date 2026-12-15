@@ -19,7 +19,7 @@ Three conventions, because a changelog nobody can rely on is worse than none:
 ## [0.9.0]
 
 0.9.0 rather than 0.8.1, because a consumer that pins one of the packages below under the floor
-these entries raise can be broken at restore (the entries marked Breaking below say which); no
+these entries raise can be broken at restore (the dependency entries marked Breaking below say which); no
 public signature changed or was added, so code compiled against 0.8.0 links unchanged. One page
 draws fewer rows than before, which a deployment that themed it or tested it by counting rows can
 notice.
@@ -61,8 +61,9 @@ notice.
   ending it ends all of them. **The browser is compared as the raw `User-Agent` string**, so two
   devices that send the same one, and every grant that recorded none, are one row, and ending it
   ends both. **Hiding is not revoking:** a hidden grant is still active in the store and is still
-  ended by "None of this was me", by a password change that revokes sessions, and by
-  `IGrantStore.RevokeAllForSubjectAsync`. After "None of this was me" the page says how many rows it
+  ended by "None of this was me" (a button the page draws only while it draws at
+  least one row, so a person whose every grant is hidden is not offered it there), by a password
+  change that revokes sessions, and by `IGrantStore.RevokeAllForSubjectAsync`. After "None of this was me" the page says how many rows it
   was showing, not how many grants the store ended, so the sentence matches the list the person
   read. **`SessionsPageModel.EndedAll` now carries that number**: its type is unchanged, so nothing
   fails at build time, and a custom renderer that words it as grants revoked now prints rows. `GET /account/sessions` is unchanged and still returns
