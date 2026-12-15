@@ -19,15 +19,29 @@ Three conventions, because a changelog nobody can rely on is worse than none:
 ## [0.9.0]
 
 0.9.0 rather than 0.8.1, because a consumer that pins one of the packages below under the floor
-these entries raise can be broken at restore (the two entries below say which); no public signature
-changed or was added, so code compiled against 0.8.0 links unchanged.
+these entries raise can be broken at restore (the entries marked Breaking below say which); no
+public signature changed or was added, so code compiled against 0.8.0 links unchanged.
 
 ### Changed
 
+- **Breaking, for a consumer that pins `MailKit` below 5.1.0: `Boltway.Notifications.Smtp` now
+  requires MailKit 5.1.0, a major version, from 4.18.2.** The nuspec declares `MailKit` 5.1.0 and
+  `Boltway.Notifications` (read from a local pack, 2026-12-15); MailKit 5.1.0 brings `MimeKit.Core`
+  5.1.0 and `System.Formats.Asn1` 10.0.0 for net10.0, in place of `MimeKit` 4.18.2. No Boltway
+  signature changed: `SmtpNotificationOptions.SocketOptions` still returns MailKit's
+  `SecureSocketOptions`, which the build compiles against unchanged. The sender's one call that
+  MailKit changed, `SmtpClient.SendAsync`, now takes a `SmtpSendRequest`. A consumer that pins
+  `MailKit` 4.x should expect a downgrade error (assumed from NuGet's documented behaviour, not
+  measured against a consumer project). **STARTTLS was not measured against a live server.**
+  MailKit's notes say SMTP now requires a fresh capability exchange after STARTTLS; a test against
+  a mail server inside the test process shows MailKit 5.1.0 upgrades before it offers the
+  credential and asks again afterwards (EHLO, STARTTLS, EHLO, AUTH), which says nothing about how a
+  provider answers, and a test of `SmtpNotificationSender` over STARTTLS is not possible because
+  the sender has no way to say which certificate to trust and should not gain one.
 - **Breaking, for a consumer that pins one of these below the new floor: dependency floors rise in
-  fifteen packages, with no public signature change.** The nuspecs of
-  0.9.0 declare `Microsoft.IdentityModel.Tokens` and `Microsoft.IdentityModel.JsonWebTokens` 8.25.0
-  (from 8.23.0) in fourteen packages and in `Boltway.OAuth.Net` the `Tokens` package alone;
+  fifteen packages, with no public signature change.** The nuspecs of 0.9.0 declare
+  `Microsoft.IdentityModel.Tokens` and `Microsoft.IdentityModel.JsonWebTokens` 8.25.0 (from 8.23.0)
+  in fourteen packages and in `Boltway.OAuth.Net` the `Tokens` package alone;
   `Boltway.Storage.EntityFrameworkCore`, `.Sqlite` and `.PostgreSql` also declare
   `Microsoft.EntityFrameworkCore` and `.Relational` 10.0.16 (from 10.0.10); `.Sqlite` declares
   `Microsoft.EntityFrameworkCore.Sqlite` 10.0.16 and the four `SQLitePCLRaw` packages 2.1.14 (from
@@ -35,12 +49,11 @@ changed or was added, so code compiled against 0.8.0 links unchanged.
   10.0.3). Measured by diffing the nuspecs of a pack with and without these bumps, 2026-12-15. A
   consumer that pins any of these below the new floor should expect a downgrade error; that is
   assumed from NuGet's documented behaviour and was not measured against a consumer project.
-  Not taken: `Npgsql` 11.0.0, a major version. The EF Core provider pinned here is 10.0.x and
-  pairing it with Npgsql 11 was not tried. The hosts take
-  `Microsoft.AspNetCore.Authentication.OpenIdConnect` 10.0.16, `OpenTelemetry.Extensions.Hosting` and
-  `OpenTelemetry.Instrumentation.Runtime` 1.21.0 (`Instrumentation.AspNetCore` stays at 1.19.0 and
-  `Exporter.OpenTelemetryProtocol` at 1.19.1), and the tests `coverlet.collector` 10.1.1, none of
-  which is packed.
+- Not packed, and not breaking: the hosts take `Microsoft.AspNetCore.Authentication.OpenIdConnect`
+  10.0.16, `OpenTelemetry.Extensions.Hosting` and `OpenTelemetry.Instrumentation.Runtime` 1.21.0
+  (`Instrumentation.AspNetCore` stays at 1.19.0 and `Exporter.OpenTelemetryProtocol` at 1.19.1), and
+  the tests `coverlet.collector` 10.1.1. Not taken: `Npgsql` 11.0.0, a major version; the EF Core
+  provider pinned here is 10.0.x and pairing it with Npgsql 11 was not tried.
 
 ### Security
 

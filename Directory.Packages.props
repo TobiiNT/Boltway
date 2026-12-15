@@ -76,9 +76,9 @@
       Transitive pin, not a direct dependency.
 
       Microsoft.IdentityModel.Tokens 8.23.0 and 8.25.0 both resolve Microsoft.Bcl.Cryptography
-      10.0.2 (8.25.0 read from its nuspec, 2026-12-15), which NuGet
-      audit reports as NU1903 (GHSA-jhxf-6qff-p2jg, high severity), and because
-      Directory.Build.props sets TreatWarningsAsErrors that fails the restore of every project
+      10.0.2 (8.25.0 read from its nuspec, 2026-12-15), which NuGet audit reports as NU1903
+      (GHSA-jhxf-6qff-p2jg, high severity), and because Directory.Build.props sets
+      TreatWarningsAsErrors that fails the restore of every project
       that reaches Microsoft.IdentityModel.Tokens, hosts and tests included (37 errors on main at
       092b296: a local build 2026-12-10, the CI logs read 2026-12-15).
       The advisory covers 10.0.0 through 10.0.15 (and 11.0.0), so 10.0.16 is the lowest fixed
@@ -92,13 +92,15 @@
     <!--
       SMTP submission. MIT, and it replaces System.Net.Mail.SmtpClient in
       Boltway.Notifications.Smtp - that client cannot do implicit TLS, and Cloudflare Email
-      Service offers 465 with implicit TLS and nothing else. MimeKit comes with it.
+      Service offers 465 with implicit TLS and nothing else. MimeKit.Core comes with it.
 
-      4.18.2 because its MimeKit takes System.Security.Cryptography.Pkcs to 10.0.13; 4.18.0
-      resolved 10.0.0, which NuGet audit reports as NU1902 and NU1903 (GHSA-2fmv-rv2c-59x7,
-      GHSA-846f-f764-76mx), and that fails the build here. Measured 2026-11-03.
+      5.1.0 since 2026-12-15. Its MimeKit.Core declares no System.Security.Cryptography.Pkcs for
+      net10.0 (read from the nuspec, 2026-12-15), so the advisories that made 4.18.2 the floor on
+      the 4.x line do not reach it: 4.18.0 resolved Pkcs 10.0.0, which NuGet audit reports as
+      NU1902 and NU1903 (GHSA-2fmv-rv2c-59x7, GHSA-846f-f764-76mx), and that fails the build
+      here (measured 2026-11-03). With audit on, this build restores with no report against 5.1.0.
     -->
-    <PackageVersion Include="MailKit" Version="4.18.2" />
+    <PackageVersion Include="MailKit" Version="5.1.0" />
   </ItemGroup>
 
   <ItemGroup Label="Hosting and federation">
