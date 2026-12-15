@@ -152,14 +152,15 @@ internal static class SessionListing
     /// One predicate, used by the list and by the control that ends a row, so that ending a row ends
     /// exactly the grants the page said it stood for. Measured from the head rather than chained
     /// from one grant to the next, so a long run of grants a few seconds apart cannot grow into a
-    /// row of unbounded span. A window of zero folds only grants written at the same instant.
+    /// row of unbounded span. A window of zero folds nothing, not even grants stamped with the same instant.
     /// </remarks>
     internal static bool IsTwin(GrantRecord head, GrantRecord other, TimeSpan window)
     {
         ArgumentNullException.ThrowIfNull(head);
         ArgumentNullException.ThrowIfNull(other);
 
-        return head.CreatedAt >= other.CreatedAt
+        return window > TimeSpan.Zero
+            && head.CreatedAt >= other.CreatedAt
             && head.CreatedAt - other.CreatedAt <= window
             && string.Equals(KeyOf(head), KeyOf(other), StringComparison.Ordinal);
     }

@@ -90,8 +90,7 @@ tested it by counting rows can notice.
   the tests `coverlet.collector` 10.1.1. Not taken: `Npgsql` 11.0.0, a major version; the EF Core
   provider pinned here is 10.0.x and pairing it with Npgsql 11 was not tried.
 
-- **Breaking, for a custom renderer that words `SessionsPageModel.EndedAll` as grants revoked:
-  `/me/sessions` draws a session only while it can still produce a token, and draws grants written
+- **`/me/sessions` draws a session only while it can still produce a token, and draws grants written
   seconds apart that read the same as one row.**
   Before, the page listed every grant that had not been revoked, and nothing but a revocation ends a
   grant, so a client that never asks for `offline_access` (and so has to run the whole flow again
@@ -110,7 +109,7 @@ tested it by counting rows can notice.
   the same when client, scope, resources and approving browser are equal, the browser being compared
   as the raw `User-Agent` string, which the client chooses; they fold when they were also written
   within the new `AuthorizationServerOptions.SessionMergeWindow` of each other (five seconds by
-  default, between zero and a minute, zero draws every grant; the container image does not expose
+  default, between zero and a minute, zero draws every grant, identical timestamps included; the container image does not expose
   it). Grants written minutes or days apart stay separate rows, so an older one that is still
   refreshing is not hidden behind a newer one, and a holder of a grant cannot fold it into somebody
   else's row by sending their browser string. A row that folds several draws the newest creation
@@ -120,19 +119,16 @@ tested it by counting rows can notice.
   `IGrantStore.RevokeAllForSubjectAsync`. The page draws that button whenever any grant is active,
   shown or hidden, so a person whose every grant is hidden is still offered it; its question says
   how many grants the page does not list (`InteractionText.SessionsEndAllQuestionHidden`). After it,
-  the page says how many rows it was showing, not how many grants the store ended, so the sentence
-  matches the list the person read: **`SessionsPageModel.EndedAll` now carries that number**. Its
-  type is unchanged, so nothing fails at build time, and a custom renderer that words it as grants
-  revoked now prints rows.
+  `SessionsPageModel.EndedAll` is, as before, the number of grants the store ended, so the sentence
+  matches the question the person answered.
   **Public surface added, nothing removed or re-signatured.** `SessionsPageModel.HiddenSessions`
   (active grants the page stopped listing as lapsed) and `SessionLine.Grants` (how many grants a row
   stands for) are `init` properties, so both constructors and `Deconstruct` are unchanged; a custom
   renderer should draw "None of this was me" when `HiddenSessions` is above zero as well as beside a
   row, and say what the hidden count and `Grants` mean. `InteractionText` gains
   `SessionsNoneListed`, `SessionsHiddenNote`, `SessionsFolded` and `SessionsEndAllQuestionHidden`,
-  each with one `{0}`; a deployment that replaces the page's texts sets them too. Velio.Ops's
-  translation table does not have them yet (defect E7GGD6GE, to be done after the release that
-  carries them). `GET /account/sessions` is unchanged and still returns one entry per active grant,
+  each with one `{0}`; a deployment that ships its own translations of the page's texts must add
+  these four, or the English shows in their place. `GET /account/sessions` is unchanged and still returns one entry per active grant,
   and `IGrantStore` is unchanged, so a custom store needs nothing.
   Not changed: nothing sweeps old grants out of the store, so the table still grows with every
   sign-in; this is a view over it.

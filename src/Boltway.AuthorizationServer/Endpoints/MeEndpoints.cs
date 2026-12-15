@@ -499,16 +499,6 @@ public static class MeEndpoints
 
             var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
 
-            // What the page draws for this account as of this request, before the revocation below
-            // (a grant made since the person loaded the page counts, one ended since does not). This
-            // is the number the person is told, because they read it against the page in front of
-            // them: the store's count includes every grant the page had stopped listing, and "312
-            // session(s) were ended" on an account that showed three rows reads as three hundred
-            // strangers rather than as three hundred sign-ins of the same few clients. Read before
-            // the revocation so that it is the page's own answer, not one computed over an already
-            // emptied store.
-            var drawn = (await DrawnGrantsAsync(http, account.Subject, now, cancellationToken)).Rows.Count;
-
             // The set operation, not a loop over the listing. IGrantStore says why: the moment this
             // is called is the moment somebody is responding to a compromise, and enumerate-then-
             // revoke leaves a window in which a grant created in between survives. That window is
@@ -531,11 +521,13 @@ public static class MeEndpoints
             return await SessionsPageAsync(
                 http, account.Subject, ended: false, cancellationToken,
 
-                // The rows the page drew, but never more than this call ended (a second tab that
-                // ended everything first leaves this one with nothing to end, and it says so). When
-                // the page drew no row there is nothing to compare against and the store's count is
-                // the one that says the control did something.
-                endedAll: drawn > 0 ? Math.Min(drawn, count) : count);
+                // What this call ended, which is what the store says it did. The question the person
+                // answered named what it would end (the rows above and, when there were any, the
+                // grants the page no longer lists), and a second tab that ended everything first
+                // leaves this one with nothing to end and it says so. A smaller number, such as the
+                // rows the page drew, would say less than was done to an account, and an
+                // irreversible action is reported at its full size.
+                endedAll: count);
         }
 
         if (!string.IsNullOrEmpty(grantId)
@@ -544,26 +536,28 @@ public static class MeEndpoints
         {
             var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
 
+            // The row the page drew for this grant, worked out before the revocation, from the same
+            // listing, the same lapse test and the same fold the page uses. Ending a row ends the
+            // grants that row stood for and no others: a grant that reads the same, was written in
+            // the window and has lapsed is counted in "not shown" and not in the row, so it is not
+            // this row's to end. A grant that heads no row (a stale form for one that has lapsed or
+            // was folded under another) is ended alone.
+            var row = (await DrawnGrantsAsync(http, account.Subject, now, cancellationToken))
+                .Rows.FirstOrDefault(r => string.Equals(r.Head.GrantId, grantId, StringComparison.Ordinal));
+
             ended = await grants.RevokeAsync(grantId, now, cancellationToken);
 
-            // The row stands for every grant folded into it (SessionListing.IsTwin), so ending it ends
-            // them all. Leaving a twin open would answer "end this session" with a session still
-            // running. Only when this call did end the grant: a stale form for one that was already
-            // ended must not reach into a different live grant that happens to look alike.
-            //
-            // Taken from the account's whole active list rather than from the rows the page drew, so
-            // what this ends does not depend on which twins happened to be drawn.
-            if (ended)
+            // The row stands for every grant folded into it, so ending it ends them all. Leaving one
+            // open would answer "end this session" with a session still running. Only when this call
+            // did end the grant: a stale form for one that was already ended must not reach into a
+            // different live grant that happens to look alike.
+            if (ended && row is not null)
             {
-                var window = http.RequestServices
-                    .GetRequiredService<AuthorizationServerOptions>().SessionMergeWindow;
-
-                foreach (var twin in await grants.ListForSubjectAsync(account.Subject, cancellationToken))
+                foreach (var folded in row.Grants)
                 {
-                    if (!string.Equals(twin.GrantId, grantId, StringComparison.Ordinal)
-                        && SessionListing.IsTwin(grant, twin, window))
+                    if (!string.Equals(folded.GrantId, grantId, StringComparison.Ordinal))
                     {
-                        _ = await grants.RevokeAsync(twin.GrantId, now, cancellationToken);
+                        _ = await grants.RevokeAsync(folded.GrantId, now, cancellationToken);
                     }
                 }
             }

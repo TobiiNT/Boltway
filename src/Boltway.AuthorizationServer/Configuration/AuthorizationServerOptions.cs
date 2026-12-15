@@ -391,9 +391,8 @@ public sealed class AuthorizationServerOptions
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>Why a window at all.</b> One sign-in can write two grants less than a second apart (two tabs,
-    /// a double redirect, a client that retries), and a page that lists both asks a person to tell
-    /// apart two rows nothing distinguishes. Two sign-ins minutes or days apart are two things a
+    /// <b>Why a window at all.</b> One sign-in was seen to write two grants less than a second apart
+    /// (below), and a page that lists both asks a person to tell apart two rows nothing distinguishes. Two sign-ins minutes or days apart are two things a
     /// person may want to end separately, and folding them would hide the older one's activity.
     /// The comparison also includes the browser's <c>User-Agent</c>, which the client chooses, so
     /// without a window a holder of a grant could send a victim's string and fold their own grant
@@ -402,10 +401,12 @@ public sealed class AuthorizationServerOptions
     /// grants it stands for and shows the latest renewal of any of them.
     /// </para>
     /// <para>
-    /// Measured on the deployment this was written for: grants less than a second apart. Five
-    /// seconds leaves room for a slow redirect and is short enough that a person approving twice by
-    /// hand gets two rows. Between zero and one minute; ending a folded row ends every grant folded
-    /// into it.
+    /// Measured on one deployment on 2026-12-09: the duplicate grants were less than a second apart.
+    /// Why they were written was not established; two tabs, a double redirect and a client that
+    /// retries are possible causes, none confirmed. Five seconds leaves room for a slow redirect and
+    /// is short enough that a person approving twice by hand gets two rows. Between zero and one
+    /// minute; ending a folded row ends every grant folded into it. Zero folds nothing, grants
+    /// stamped with the same instant included.
     /// </para>
     /// </remarks>
     public TimeSpan SessionMergeWindow { get; set; } = TimeSpan.FromSeconds(5);

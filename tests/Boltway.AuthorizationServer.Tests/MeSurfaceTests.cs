@@ -1169,17 +1169,16 @@ public sealed partial class MeSurfaceTests
     }
 
     /// <summary>
-    /// After "none of this was me" the page says how many rows it was showing, not how many grants
-    /// the store ended.
+    /// After "none of this was me" the page says how many grants the store ended, hidden ones
+    /// included.
     /// </summary>
     /// <remarks>
-    /// The person reads the sentence against the list in front of them. Three hundred sign-ins of two
-    /// clients are two rows, and "300 session(s) were ended" on a page that listed two reads as three
-    /// hundred strangers on the one page meant for spotting strangers. The store still ends all of
-    /// them: the sibling test above holds that.
+    /// The question the person answered says "including the 3 this page no longer lists", so a result
+    /// that said "2 session(s) were ended" would contradict it and understate an irreversible action.
+    /// The number is the store's: two rows shown and three hidden is five.
     /// </remarks>
     [Fact]
-    public async Task Ending_everything_reports_the_rows_the_page_drew_not_the_grants_it_hid()
+    public async Task Ending_everything_reports_every_grant_ended_the_hidden_ones_included()
     {
         var world = await StartAsync();
         await using var fixture = world.Fixture;
@@ -1195,8 +1194,8 @@ public sealed partial class MeSurfaceTests
         using var response = await SubmitAsync(fixture, "/me/sessions", [("all", "confirm")]);
         var html = await response.Content.ReadAsStringAsync();
 
-        Assert.Contains("2 session(s) were ended.", html, StringComparison.Ordinal);
-        Assert.DoesNotContain("5 session(s)", html, StringComparison.Ordinal);
+        Assert.Contains("5 session(s) were ended.", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("2 session(s)", html, StringComparison.Ordinal);
         Assert.True(await world.Stores.Grants.IsRevokedAsync("grant-dead-3", CancellationToken.None));
     }
 
@@ -1205,9 +1204,9 @@ public sealed partial class MeSurfaceTests
     /// </summary>
     /// <remarks>
     /// Zero rows would read as "the control did nothing" to a person who pressed it on purpose, and
-    /// the store did end the hidden grants, so the sentence falls back to its count. The page does
-    /// draw the control when everything is hidden (see the test above), and this one pins what the
-    /// sentence says when the posting form comes from somewhere else, such as a stale tab.
+    /// the store did end the hidden grants, so the sentence says its count. The page does draw the
+    /// control when everything is hidden (see the test above), and this one pins what the sentence
+    /// says when the posting form comes from somewhere else, such as a stale tab.
     /// </remarks>
     [Fact]
     public async Task Ending_everything_with_every_grant_hidden_reports_the_grants_it_ended()
@@ -1322,6 +1321,35 @@ public sealed partial class MeSurfaceTests
         Assert.Equal(1, Rows(html));
         Assert.Contains(Stamp(now.AddMinutes(-10)), html, StringComparison.Ordinal);
         Assert.Contains("stands for 2 authorizations", html, StringComparison.Ordinal);
+
+        // Folding is not hiding: nothing was dropped as lapsed, so the page does not say it was.
+        Assert.DoesNotContain("not shown", html, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A folded row and a lapsed grant beside it: the page counts only the lapsed one as not shown.
+    /// </summary>
+    /// <remarks>
+    /// The number is the grants dropped as lapsed, not the grants minus the rows. Counted the second
+    /// way the two grants behind the folded row would be called "not shown" while they are on the
+    /// page, and this says two where one was dropped.
+    /// </remarks>
+    [Fact]
+    public async Task A_folded_row_is_not_counted_among_the_grants_the_page_does_not_show()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+        var options = OptionsOf(fixture);
+        var lapsed = options.AuthorizationCodeLifetime + options.AccessTokenLifetime + TimeSpan.FromHours(1);
+
+        await SeedGrantAsync(world, Mine, "client-a", "grant-older", age: TimeSpan.FromSeconds(3));
+        await SeedGrantAsync(world, Mine, "client-a", "grant-newer", age: TimeSpan.FromSeconds(1));
+        await SeedGrantAsync(world, Mine, "client-b", "grant-dead", age: lapsed);
+
+        var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
+
+        Assert.Equal(1, Rows(html));
+        Assert.Contains("1 older session(s) are not shown", html, StringComparison.Ordinal);
     }
 
     /// <summary>A row that stands for one grant does not say so.</summary>
@@ -1396,6 +1424,56 @@ public sealed partial class MeSurfaceTests
         var left = await world.Stores.Grants.ListForSubjectAsync(SubjectId.FromStorage(Mine), CancellationToken.None);
 
         Assert.Equal(["grant-far"], left.Select(g => g.GrantId).ToArray());
+    }
+
+    /// <summary>
+    /// A grant that reads the same, was written within the window and has lapsed is not part of the
+    /// row, so ending the row leaves it.
+    /// </summary>
+    /// <remarks>
+    /// The page counts such a grant under "not shown" and not in the row's "stands for", so ending the
+    /// row must not end it as well: what a row ends is what the row said it stood for. Red against the
+    /// version that ended every twin in the store's list, lapsed or not.
+    /// </remarks>
+    [Fact]
+    public async Task Ending_a_row_leaves_a_lapsed_grant_written_inside_the_window_alone()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+        var now = fixture.Clock.GetUtcNow();
+
+        // The twin was written three seconds before the head and last renewed forty days ago, past the
+        // refresh-token lifetime, so the page does not list it.
+        await SeedGrantAsync(world, Mine, "client-a", "grant-lapsed-twin", userAgent: "UA", age: TimeSpan.FromSeconds(3));
+        await SeedRefreshAsync(world, "grant-lapsed-twin", now.AddDays(-40));
+        await SeedGrantAsync(world, Mine, "client-a", "grant-head", userAgent: "UA");
+
+        var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
+        Assert.Equal(1, Rows(html));
+        Assert.DoesNotContain("stands for", html, StringComparison.Ordinal);
+
+        using var response = await SubmitAsync(fixture, "/me/sessions", [("grant", "grant-head")]);
+        Assert.True(response.IsSuccessStatusCode);
+
+        var left = await world.Stores.Grants.ListForSubjectAsync(SubjectId.FromStorage(Mine), CancellationToken.None);
+
+        Assert.Equal(["grant-lapsed-twin"], left.Select(g => g.GrantId).ToArray());
+    }
+
+    /// <summary>With a window of zero every grant is its own row, identical timestamps included.</summary>
+    [Fact]
+    public async Task A_window_of_zero_draws_grants_stamped_with_the_same_instant_as_two_rows()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+        OptionsOf(fixture).SessionMergeWindow = TimeSpan.Zero;
+
+        await SeedGrantAsync(world, Mine, "client-a", "grant-1", userAgent: "UA");
+        await SeedGrantAsync(world, Mine, "client-a", "grant-2", userAgent: "UA");
+
+        var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
+
+        Assert.Equal(2, Rows(html));
     }
 
     /// <summary>

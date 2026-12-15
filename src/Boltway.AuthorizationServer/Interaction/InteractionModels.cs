@@ -777,11 +777,10 @@ public sealed record SessionLine(
 /// Whether the reader has asked to end everything and is being asked whether they meant it.
 /// </param>
 /// <param name="EndedAll">
-/// How many of the rows the page was showing were ended by the control that ends them all, or
-/// <see langword="null"/> when it has not just run. The control ends every active grant, hidden
-/// ones and the twins of a merged row included, so this is the number the reader can check against
-/// the list they saw, not a count of grants revoked (it is the grants count only when the page
-/// showed no row). Zero is a real answer and is not <see langword="null"/>: somebody who pressed it
+/// How many grants the control that ends them all ended, or <see langword="null"/> when it has not
+/// just run. The control ends every active grant, hidden ones and the twins of a merged row
+/// included, so this can be more than the rows the page showed; the question the page asked says
+/// how many it does not list. Zero is a real answer and is not <see langword="null"/>: somebody who pressed it
 /// on an account with nothing to cut has still had their question answered.
 /// </param>
 /// <remarks>
@@ -828,9 +827,10 @@ public sealed record SessionsPageModel(
     /// draws it only beside a row leaves a person whose every grant is hidden, and who has the most
     /// reason to doubt an empty list, with nothing to press. A renderer must also say the hidden ones
     /// are ended too when it asks the question (<see cref="InteractionText.SessionsEndAllQuestionHidden"/>),
-    /// and that they exist when it lists rows beside them (<see cref="InteractionText.SessionsHiddenNote"/>). An <see langword="init"/> property
-    /// rather than a constructor parameter, so the constructor and <c>Deconstruct</c> a compiled
-    /// renderer or test already calls are unchanged. Zero when nothing is hidden, which is also what
+    /// and that they exist when it lists rows beside them
+    /// (<see cref="InteractionText.SessionsHiddenNote"/>). An <see langword="init"/> property rather
+    /// than a constructor parameter, so the constructor and <c>Deconstruct</c> a compiled renderer or
+    /// test already calls are unchanged. Zero when nothing is hidden, which is also what
     /// code that builds the model without setting it says.
     /// </remarks>
     public int HiddenSessions { get; init; }

@@ -679,7 +679,7 @@ public static class InteractionText
             "{0} older session(s) are not shown, because by the lifetimes this server is set to they "
             + "should have expired. They are still on record, and ending every session ends them too.",
         [SessionsFolded] =
-            "This row stands for {0} authorizations that read the same and were written seconds apart. "
+            "This row stands for {0} authorizations that read the same and were written close together. "
             + "Ending it ends all of them.",
         [SessionsStarted] = "Authorized {0}",
         [SessionsDevice] = "Approved from {0}",
