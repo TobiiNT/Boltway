@@ -22,11 +22,51 @@ Three conventions, because a changelog nobody can rely on is worse than none:
 these entries raise can be broken at restore (the entries marked Breaking below say which); no
 Boltway public signature was removed or changed, so code that uses only Boltway types links
 unchanged (`SessionsPageModel` and `SessionLine` gain a property each, `InteractionText` four
-constants and `AuthorizationServerOptions` one option); code compiled against 0.8.0 that also used
-MimeKit or MailKit types through this package's transitive references needs a rebuild and may need
-changes (see the first entry; assumed from how the assemblies are split, not built against a
-consumer project). One page draws fewer rows than before, which a deployment that themed it or
-tested it by counting rows can notice.
+constants, `AuthorizationServerOptions` one option and `InteractionRendererContract` six public
+test methods); code compiled against 0.8.0 that also used MimeKit or MailKit types through this
+package's transitive references needs a rebuild and may need changes (see the first entry; assumed
+from how the assemblies are split, not built against a consumer project). One page draws fewer rows
+than before, which a deployment that themed it or tested it by counting rows can notice. A
+deployment that runs `InteractionRendererContract` against a `RenderSessions` of its own can see its
+suite fail on upgrading to 0.9.0, because the contract now holds that page to the two properties
+it gained, `HiddenSessions` and `Grants` (first entry under Added).
+
+### Added
+
+- **`InteractionRendererContract` holds a renderer to the `/me/sessions` additions of this release:
+  six new checks, for a deployment that replaced `RenderSessions`.**
+  The contract had no case for `RenderSessions` at all, so a custom renderer was asserted on every
+  other page and not on this one, and `SessionsPageModel.HiddenSessions` and `SessionLine.Grants`
+  were checked only against `DefaultInteractionRenderer`. A renderer written against the 0.8.0
+  model compiles unchanged and draws a page that looks complete while it leaves out how many grants
+  it does not list and which row ends several. The checks are
+  `Sessions_offer_to_end_everything_when_no_row_is_drawn_but_grants_are_hidden`,
+  `Sessions_offer_nothing_to_end_when_nothing_is_listed_and_nothing_is_hidden`,
+  `Sessions_with_no_row_say_how_many_grants_are_not_listed`,
+  `Sessions_confirmation_says_how_many_hidden_grants_it_also_ends`,
+  `Sessions_row_says_how_many_grants_it_stands_for` and
+  `Sessions_with_rows_say_that_other_grants_are_not_listed`. Like the rest of the contract they
+  assert no wording: each compares two renders that differ in one field, the counts are looked for
+  as whole runs of digits, and the one name and value asserted (`all`, `ask`) are what `POST
+  /me/sessions` reads. **What they cannot ask is whether a sentence beside a count is true:** a
+  renderer that tells somebody whose every grant is hidden that no application has access, and then
+  prints the count, passes. A check that refused it without reading the words would also refuse a
+  neutral "nothing is listed" with the count beside it, which is correct.
+  **Public surface added, nothing removed or re-signatured:** the six methods above on
+  `InteractionRendererContract`. The version does not move for it: 0.9.0 is not on the feed
+  (`https://api.nuget.org/v3-flatcontainer/boltway.interaction.testing/index.json` lists up to
+  0.8.0, read 2026-12-15), and the baseline stays 0.8.0, against which the change is additions only.
+  **A deployment that derives `InteractionRendererContract` and writes its own `RenderSessions` can
+  see these fail after it upgrades, and `VERSIONING.md` says that is the package working rather than
+  a break;** each failure names the property the page left out. One that does not write it inherits
+  the library's page, which passes, because `RenderSessions` is a default member.
+  Measured here, 2026-12-15: `DefaultInteractionRenderer` and its themed form pass all six, and
+  `ContractCatchesDefectsTests` runs each against a renderer written to break exactly one of them
+  (an end-everything control only beside a row, one drawn with nothing to end, the hidden count
+  dropped from the empty page, from the confirmation and from the note beside the rows, and
+  `SessionLine.Grants` ignored) and requires that it fail; a renderer with a neutral "nothing is
+  listed" and the count beside it is the control that passes. Not measured: any deployment's own
+  renderer, or how many deployments have one.
 
 ### Changed
 
