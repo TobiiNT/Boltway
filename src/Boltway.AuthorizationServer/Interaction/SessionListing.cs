@@ -149,10 +149,11 @@ internal static class SessionListing
     /// than <paramref name="window"/> before it.
     /// </summary>
     /// <remarks>
-    /// One predicate, used by the list and by the control that ends a row, so that ending a row ends
-    /// exactly the grants the page said it stood for. Measured from the head rather than chained
-    /// from one grant to the next, so a long run of grants a few seconds apart cannot grow into a
-    /// row of unbounded span. A window of zero folds nothing, not even grants stamped with the same instant.
+    /// One predicate, used by <see cref="Fold"/> alone. The control that ends a row reads the rows
+    /// <see cref="Fold"/> returns, so ending a row ends exactly the grants the page said it stood
+    /// for. Measured from the head rather than chained from one grant to the next, so a long run of
+    /// grants a few seconds apart cannot grow into a row of unbounded span. A window of zero folds
+    /// nothing, not even grants stamped with the same instant.
     /// </remarks>
     internal static bool IsTwin(GrantRecord head, GrantRecord other, TimeSpan window)
     {

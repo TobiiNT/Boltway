@@ -1443,7 +1443,9 @@ public sealed partial class MeSurfaceTests
         var now = fixture.Clock.GetUtcNow();
 
         // The twin was written three seconds before the head and last renewed forty days ago, past the
-        // refresh-token lifetime, so the page does not list it.
+        // refresh-token lifetime, so the page does not list it. A real grant renewed forty days ago
+        // was written longer ago than that; the fixture is shaped this way because moving the grant
+        // forty days back would leave the merge window, and the lapse test reads only the renewal.
         await SeedGrantAsync(world, Mine, "client-a", "grant-lapsed-twin", userAgent: "UA", age: TimeSpan.FromSeconds(3));
         await SeedRefreshAsync(world, "grant-lapsed-twin", now.AddDays(-40));
         await SeedGrantAsync(world, Mine, "client-a", "grant-head", userAgent: "UA");

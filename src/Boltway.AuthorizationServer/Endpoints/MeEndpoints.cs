@@ -649,9 +649,10 @@ public static class MeEndpoints
     /// were chosen with.
     /// </summary>
     /// <remarks>
-    /// One place for the choice, because two things read it and must agree: the page, and the count
-    /// the page reports after it has ended everything, which is the number of rows the person was
-    /// looking at.
+    /// One place for the choice, because two things read it and must agree: the page, and the control
+    /// that ends one row, which ends the grants the row was drawn from and so must read the same
+    /// listing, lapse test and fold. The control that ends everything does not read it: it ends every
+    /// active grant and reports the store's count.
     /// </remarks>
     private static async Task<(List<SessionListing.Row> Rows, IReadOnlyDictionary<string, DateTimeOffset> Refreshed, int Hidden)>
         DrawnGrantsAsync(

@@ -109,11 +109,12 @@ tested it by counting rows can notice.
   the same when client, scope, resources and approving browser are equal, the browser being compared
   as the raw `User-Agent` string, which the client chooses; they fold when they were also written
   within the new `AuthorizationServerOptions.SessionMergeWindow` of each other (five seconds by
-  default, between zero and a minute, zero draws every grant, identical timestamps included; the container image does not expose
-  it). Grants written minutes or days apart stay separate rows, so an older one that is still
-  refreshing is not hidden behind a newer one, and a holder of a grant cannot fold it into somebody
-  else's row by sending their browser string. A row that folds several draws the newest creation
-  time, the latest renewal of any of them and how many it stands for; ending it ends all of them.
+  default, between zero and a minute, zero draws every grant, identical timestamps included; the
+  container image does not expose it). Grants written minutes or days apart stay separate rows, so
+  an older one that is still refreshing is not hidden behind a newer one, and a holder of a grant
+  cannot fold it into somebody else's row by sending their browser string. A row that folds
+  several draws the newest creation time, the latest renewal of any of them and how many it stands
+  for; ending it ends all of them.
   **Hiding is not revoking:** a hidden grant is still active in the store and is still ended by
   "None of this was me", by a password change that revokes sessions, and by
   `IGrantStore.RevokeAllForSubjectAsync`. The page draws that button whenever any grant is active,
@@ -128,8 +129,9 @@ tested it by counting rows can notice.
   row, and say what the hidden count and `Grants` mean. `InteractionText` gains
   `SessionsNoneListed`, `SessionsHiddenNote`, `SessionsFolded` and `SessionsEndAllQuestionHidden`,
   each with one `{0}`; a deployment that ships its own translations of the page's texts must add
-  these four, or the English shows in their place. `GET /account/sessions` is unchanged and still returns one entry per active grant,
-  and `IGrantStore` is unchanged, so a custom store needs nothing.
+  these four, or the English shows in their place. `GET /account/sessions` is unchanged and still
+  returns one entry per active grant, and `IGrantStore` is unchanged, so a custom store needs
+  nothing.
   Not changed: nothing sweeps old grants out of the store, so the table still grows with every
   sign-in; this is a view over it.
 
