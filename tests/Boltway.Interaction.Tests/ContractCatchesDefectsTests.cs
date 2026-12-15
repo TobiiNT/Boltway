@@ -57,6 +57,39 @@ public enum Defect
     /// offers a reset - a deployment with recovery configured that nobody in a browser can reach.
     /// </summary>
     DropForgotLink = 1 << 11,
+
+    /// <summary>
+    /// The end-everything control is drawn beside a row and nowhere else, so an account whose every
+    /// grant is hidden has an empty list and nothing to press.
+    /// </summary>
+    EndAllOnlyBesideRows = 1 << 12,
+
+    /// <summary>
+    /// The end-everything control is drawn on every page, including one with nothing to end.
+    /// </summary>
+    EndAllWithNothingToEnd = 1 << 13,
+
+    /// <summary>
+    /// <see cref="SessionsPageModel.HiddenSessions"/> is ignored when no row is drawn, so an account
+    /// whose grants are all hidden gets the page for an account with none: no count, and a sentence
+    /// saying no application has access.
+    /// </summary>
+    SaysNoneWhenHidden = 1 << 14,
+
+    /// <summary>
+    /// The empty page for hidden grants is a neutral sentence with no count, so it is not the page
+    /// for no grants and it does not say how many it is not listing.
+    /// </summary>
+    DropHiddenFromEmptyPage = 1 << 15,
+
+    /// <summary>The confirmation asks about "every session above" and does not mention the hidden ones.</summary>
+    DropHiddenFromQuestion = 1 << 16,
+
+    /// <summary>The note beside the rows, that other grants exist and are not listed, is not drawn.</summary>
+    DropHiddenNote = 1 << 17,
+
+    /// <summary><see cref="SessionLine.Grants"/> is ignored, so a row that ends several says nothing of it.</summary>
+    DropGrantsCount = 1 << 18,
 }
 
 /// <summary>
@@ -90,6 +123,13 @@ public sealed class ContractCatchesDefectsTests
     [InlineData(Defect.WrongDecisionField, nameof(InteractionRendererContract.Consent_names_the_decision_field_the_way_the_endpoint_reads_it))]
     [InlineData(Defect.IgnoreLogoutState, nameof(InteractionRendererContract.Logout_draws_the_two_states_differently))]
     [InlineData(Defect.DropForgotLink, nameof(InteractionRendererContract.Login_offers_password_recovery_only_when_the_deployment_has_it))]
+    [InlineData(Defect.EndAllOnlyBesideRows, nameof(InteractionRendererContract.Sessions_offer_to_end_everything_when_no_row_is_drawn_but_grants_are_hidden))]
+    [InlineData(Defect.EndAllWithNothingToEnd, nameof(InteractionRendererContract.Sessions_offer_nothing_to_end_when_nothing_is_listed_and_nothing_is_hidden))]
+    [InlineData(Defect.SaysNoneWhenHidden, nameof(InteractionRendererContract.Sessions_with_no_row_say_how_many_grants_are_not_listed))]
+    [InlineData(Defect.DropHiddenFromEmptyPage, nameof(InteractionRendererContract.Sessions_with_no_row_say_how_many_grants_are_not_listed))]
+    [InlineData(Defect.DropHiddenFromQuestion, nameof(InteractionRendererContract.Sessions_confirmation_says_how_many_hidden_grants_it_also_ends))]
+    [InlineData(Defect.DropHiddenNote, nameof(InteractionRendererContract.Sessions_with_rows_say_that_other_grants_are_not_listed))]
+    [InlineData(Defect.DropGrantsCount, nameof(InteractionRendererContract.Sessions_row_says_how_many_grants_it_stands_for))]
     public void A_defect_fails_the_guard_that_covers_it(Defect defect, string guard)
     {
         var probe = new Probe(new SabotagedRenderer(defect));
@@ -131,7 +171,7 @@ public sealed class ContractCatchesDefectsTests
         // reflection above ever stops matching - a renamed attribute, a contract test that grows a
         // parameter - this is what says so instead of quietly asserting over an empty list. The
         // number is the count of parameterless [Fact]s on the contract; raise it when one is added.
-        Assert.Equal(35, tests.Count);
+        Assert.Equal(41, tests.Count);
 
         foreach (var test in tests)
         {
@@ -148,6 +188,25 @@ public sealed class ContractCatchesDefectsTests
             probe.Pages_render_within_the_policy_the_server_sends(login: false, nonce);
             probe.Pages_render_within_the_policy_the_server_sends(login: true, nonce);
         }
+    }
+
+    /// <summary>
+    /// The control for the empty-page checks: a neutral sentence beside the count is not a defect.
+    /// </summary>
+    /// <remarks>
+    /// An earlier version of the contract asked that some block of the page for an account with
+    /// nothing on record be absent from the page for hidden grants, which refused a renderer that
+    /// keeps a true "nothing is listed" and adds the count. The undamaged renderer's empty page is
+    /// exactly that shape, so this runs the checks that touch it and pins that it passes them.
+    /// </remarks>
+    [Fact]
+    public void A_neutral_sentence_beside_the_count_passes_the_empty_page_checks()
+    {
+        var probe = new Probe(new SabotagedRenderer(Defect.None));
+
+        probe.Sessions_offer_to_end_everything_when_no_row_is_drawn_but_grants_are_hidden();
+        probe.Sessions_offer_nothing_to_end_when_nothing_is_listed_and_nothing_is_hidden();
+        probe.Sessions_with_no_row_say_how_many_grants_are_not_listed();
     }
 
     /// <summary>Reflection wraps what the test threw; the wrapper is not the finding.</summary>
@@ -307,6 +366,81 @@ public sealed class ContractCatchesDefectsTests
             }
 
             return Page(confirm ? "Sign out" : "Signed out", body.ToString());
+        }
+
+        /// <summary>
+        /// Written out here for the reason <see cref="RenderLogout"/> gives, and the defects are the
+        /// ones a renderer written against the model before 0.9.0 makes without knowing it: it draws
+        /// every row it is given and the end-everything control beside them, which was the whole page.
+        /// </summary>
+        /// <remarks>
+        /// The sentences are this stand-in's own and shorter than the library's, as with the pages
+        /// above, so that a pass here is a pass on the property rather than on the shipped wording.
+        /// </remarks>
+        public string RenderSessions(SessionsPageModel model)
+        {
+            var body = new StringBuilder("<h1>Where you are signed in</h1>");
+
+            if (model.Sessions.Count == 0)
+            {
+                var hiddenOnly = model.HiddenSessions > 0 && !defect.HasFlag(Defect.SaysNoneWhenHidden);
+
+                body.Append(
+                    !hiddenOnly ? "<p>No application currently has access to your account.</p>"
+                    : defect.HasFlag(Defect.DropHiddenFromEmptyPage) ? "<p>No session is listed.</p>"
+                    // A neutral sentence and the count, in two blocks: the shape the empty-page
+                    // checks must accept, because it says nothing false about the hidden grants.
+                    : $"<p>No session is listed.</p><p>{model.HiddenSessions} older session(s) are not shown. They are still on record.</p>");
+            }
+            else
+            {
+                body.Append("<ul>");
+
+                foreach (var session in model.Sessions)
+                {
+                    body.Append("<li><p>").Append(E(session.ClientHost)).Append("</p><p>Authorized ")
+                        .Append(session.CreatedAt.ToString("u", System.Globalization.CultureInfo.InvariantCulture))
+                        .Append("</p>");
+
+                    if (session.Grants > 1 && !defect.HasFlag(Defect.DropGrantsCount))
+                    {
+                        body.Append("<p>This row stands for ").Append(session.Grants)
+                            .Append(" authorizations that read the same. Ending it ends all of them.</p>");
+                    }
+
+                    body.Append("<form method=\"post\" action=\"").Append(AuthorizationServerPaths.MeSessions).Append("\">")
+                        .Append(Hidden(model.AntiforgeryFieldName, model.AntiforgeryToken))
+                        .Append(Hidden("grant", session.Id))
+                        .Append("<button type=\"submit\">End this session</button></form></li>");
+                }
+
+                body.Append("</ul>");
+
+                if (model.HiddenSessions > 0 && !defect.HasFlag(Defect.DropHiddenNote))
+                {
+                    body.Append("<p>").Append(model.HiddenSessions)
+                        .Append(" older session(s) are not shown. They are still on record, and ending every session ends them too.</p>");
+                }
+            }
+
+            var listed = model.Sessions.Count > 0
+                || (model.HiddenSessions > 0 && !defect.HasFlag(Defect.EndAllOnlyBesideRows));
+
+            if (listed || defect.HasFlag(Defect.EndAllWithNothingToEnd))
+            {
+                var question = model.HiddenSessions > 0 && !defect.HasFlag(Defect.DropHiddenFromQuestion)
+                    ? $"End every session, including the {model.HiddenSessions} this page no longer lists?"
+                    : "End every session above?";
+
+                body.Append(model.Confirming ? "<p>" + question + "</p>" : string.Empty)
+                    .Append("<form method=\"post\" action=\"").Append(AuthorizationServerPaths.MeSessions).Append("\">")
+                    .Append(Hidden(model.AntiforgeryFieldName, model.AntiforgeryToken))
+                    .Append("<button type=\"submit\" name=\"all\" value=\"")
+                    .Append(model.Confirming ? "confirm" : "ask")
+                    .Append("\">None of this was me</button></form>");
+            }
+
+            return Page("Where you are signed in", body.ToString());
         }
 
         private string E(string? value) => defect switch
