@@ -16,6 +16,30 @@ Three conventions, because a changelog nobody can rely on is worse than none:
   method announces itself at the consumer's next build; a renamed class in the rendered markup and
   a changed default in the container never do, so they carry the same marker.
 
+## [0.9.0]
+
+0.9.0 rather than 0.8.1, because one group of consumers can be broken at restore (the entry
+below says which); no public signature changed or was added, so code compiled against 0.8.0
+links unchanged.
+
+### Security
+
+- **Breaking, for a consumer that pins `Microsoft.Bcl.Cryptography` below 10.0.16: fifteen packages
+  now require 10.0.16 or later.** `Microsoft.IdentityModel.Tokens` 8.23.0 resolved
+  `Microsoft.Bcl.Cryptography` 10.0.2, which NuGet audit reports as a high-severity vulnerability
+  (GHSA-jhxf-6qff-p2jg, `NU1903`; the advisory covers 10.0.0 through 10.0.15 and 11.0.0). This
+  repository treats audit warnings as errors, so its own restore of 0.8.0 failed (measured
+  2026-12-15, 37 errors). The central transitive pin in `Directory.Packages.props` is 10.0.16, the
+  lowest fixed version on the 10.0 line (measured 2026-12-10 against the audit data NuGet serves),
+  and a pinned transitive version is written into each package's nuspec as a dependency (checked in
+  the nuspecs, 2026-12-15). What this means for a consumer was **assumed from NuGet's documented
+  behaviour and not measured against a consumer project (2026-12-15)**: that a consumer's restore
+  resolves the fixed version without pinning it, that a consumer that pins
+  `Microsoft.Bcl.Cryptography` below 10.0.16 should expect a downgrade error (`NU1109` with central
+  package management, `NU1605` without) until it raises that pin, which is the point, and that
+  whether a consumer's own restore reported the vulnerability depends on its `NuGetAuditMode`.
+  NuGet audit stays on here and nothing was added to `NoWarn`.
+
 ## [0.8.0] - 2026-12-08
 
 0.8.0 rather than 0.7.2, for two reasons either of which would be enough: a service account that
