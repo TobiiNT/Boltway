@@ -564,10 +564,12 @@ no sanitising as a column value or a cache key.
 > **The page is a narrower view than the API, on purpose.** `ListForSubjectAsync` answers "not
 > revoked", and nothing but a revocation ends a grant, so an application that never asks for
 > `offline_access` left one row per sign-in that read as open after its only token was dead.
-> `/me/sessions` draws a grant only while it can still produce a token (`SessionListing.IsLive`) and
-> draws grants identical in client, scope, resources and approving browser string as one row, which
-> ending ends together (two devices that send the same `User-Agent` are one row). Hiding is not revoking: a hidden grant is still active and every control that ends
-> everything reaches it. `/account/sessions` applies neither rule and keeps one entry per active
+> `/me/sessions` draws a grant only while it can still produce a token, by an estimate from the
+> option lifetimes (`SessionListing.IsLive`; a service account acting as the person, which has no
+> refresh token and one reused grant, is always drawn), and draws grants identical in client, scope,
+> resources and approving browser string as one row, which ending ends together (two devices that
+> send the same `User-Agent` are one row). Hiding is not revoking: a hidden grant is still active
+> and every control that ends everything reaches it. `/account/sessions` applies neither rule and keeps one entry per active
 > grant. Nothing sweeps old grants out of the store; the table still grows.
 >
 > **What it reaches, exactly.** Refresh chains die immediately: the refresh handler loads the grant

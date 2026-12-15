@@ -134,7 +134,8 @@ every one of the three, which is `A-14` and is decided in one function rather th
 
 The two pages answer different questions and the difference is the point. `/me/consents` is what you
 agreed to: withdrawing means the client has to ask again, and it does **not** end access already
-granted. `/me/sessions` is what is currently granted, and ending one stops new tokens being issued.
+granted. `/me/sessions` is what is currently granted (sessions that can still produce a token, one row for
+each set that reads alike), and ending one stops new tokens being issued.
 Each page says so and links to the other.
 
 ### `PASSWORD_RECOVERY` needs somewhere for the mail to go, and is refused without it

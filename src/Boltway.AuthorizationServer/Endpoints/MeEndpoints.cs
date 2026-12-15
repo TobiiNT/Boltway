@@ -499,7 +499,9 @@ public static class MeEndpoints
 
             var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
 
-            // What the page drew a moment ago, before the revocation below. This is the number the
+            // What the page draws for this account as of this request, before the revocation below
+            // (a grant made since the person loaded the page counts, one ended since does not). This
+            // is the number the
             // person is told, because they read it against the page in front of them: the store's
             // count includes every grant the page had stopped listing, and "312 session(s) were
             // ended" on an account that showed three rows reads as three hundred strangers rather

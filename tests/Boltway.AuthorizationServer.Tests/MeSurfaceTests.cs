@@ -6,6 +6,7 @@ using Boltway.AuthorizationServer.Abstractions.Grants;
 using Boltway.AuthorizationServer.Abstractions.Users;
 using Boltway.AuthorizationServer.Configuration;
 using Boltway.AuthorizationServer.Interaction;
+using Boltway.AuthorizationServer.Token;
 using Boltway.Identity.Passwords;
 using Boltway.Notifications;
 using Boltway.Identity.Subjects;
@@ -1135,6 +1136,36 @@ public sealed partial class MeSurfaceTests
 
         Assert.True(await world.Stores.Grants.IsRevokedAsync("grant-dead", CancellationToken.None));
         Assert.True(await world.Stores.Grants.IsRevokedAsync("grant-live", CancellationToken.None));
+    }
+
+    /// <summary>
+    /// A service account that acts as a person stays on that person's page however old its grant is.
+    /// </summary>
+    /// <remarks>
+    /// <c>ClientCredentialsGrant</c> keeps one grant for each (client, account) pair, dated at first
+    /// use, and issues no refresh token, so by the arithmetic that lets an interactive grant lapse it
+    /// would be hidden an hour after the first token while it goes on minting them. Nothing on a
+    /// grant says when it was last used, so it is always drawn. The grant beside it, made the way an
+    /// interactive one is, is the control: it does lapse.
+    /// </remarks>
+    [Fact]
+    public async Task A_client_credentials_grant_is_listed_however_old_it_is()
+    {
+        var world = await StartAsync();
+        await using var fixture = world.Fixture;
+        var options = OptionsOf(fixture);
+        var old = options.AuthorizationCodeLifetime + options.AccessTokenLifetime + TimeSpan.FromDays(30);
+
+        var serviceGrantId = ClientCredentialsGrant.DeriveGrantId(
+            ClientIdentifier.ForPreRegistered("client-service"), SubjectId.FromStorage(Mine));
+
+        await SeedGrantAsync(world, Mine, "client-service", serviceGrantId, age: old);
+        await SeedGrantAsync(world, Mine, "client-interactive", "grant-interactive", age: old);
+
+        var html = await fixture.Client.GetStringAsync(new Uri("/me/sessions", UriKind.Relative));
+
+        Assert.Contains("client-service", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("client-interactive", html, StringComparison.Ordinal);
     }
 
     /// <summary>

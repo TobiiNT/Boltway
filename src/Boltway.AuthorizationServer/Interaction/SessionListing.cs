@@ -1,5 +1,6 @@
 using Boltway.AuthorizationServer.Abstractions.Grants;
 using Boltway.AuthorizationServer.Configuration;
+using Boltway.AuthorizationServer.Token;
 
 namespace Boltway.AuthorizationServer.Interaction;
 
@@ -57,6 +58,14 @@ internal static class SessionListing
     /// the options were lowered after its tokens were written (see above).
     /// </para>
     /// <para>
+    /// <b>A service account that acts as this person is always live.</b>
+    /// <see cref="ClientCredentialsGrant"/> keeps one grant for each (client, account) pair, dated at
+    /// first use, reuses it for every later token and never issues a refresh token, so the arithmetic
+    /// above would hide it an hour after its first token while it goes on minting them. Nothing
+    /// recorded says when it was last used, so it is recognised by its derived id and always drawn:
+    /// a credential holder still at work is what the page is for.
+    /// </para>
+    /// <para>
     /// <b>What "live" does not mean.</b> It says the grant <i>can</i> mint or still holds a token, not
     /// that anyone is using it. <see cref="GrantRecord.RevokedAt"/> is the store's to filter and is not
     /// read here.
@@ -70,6 +79,14 @@ internal static class SessionListing
     {
         ArgumentNullException.ThrowIfNull(grant);
         ArgumentNullException.ThrowIfNull(options);
+
+        if (string.Equals(
+            grant.GrantId,
+            ClientCredentialsGrant.DeriveGrantId(grant.ClientId, grant.Subject),
+            StringComparison.Ordinal))
+        {
+            return true;
+        }
 
         return lastRefreshed is { } refreshed
             ? now < refreshed + options.RefreshTokenLifetime
