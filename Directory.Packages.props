@@ -26,11 +26,11 @@
   </PropertyGroup>
 
   <ItemGroup Label="Persistence — provider-agnostic by design (SQLite dev/test, PostgreSQL prod)">
-    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.10" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.10" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.10" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.10" />
-    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
+    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
 
     <!--
       Npgsql itself, because Boltway.Storage.PostgreSql references it directly: recognising a
@@ -38,7 +38,7 @@
       rather than in the EF provider above. Same version as the EF provider resolves transitively, so
       pinning it changes nothing today and makes the next bump one decision instead of two.
     -->
-    <PackageVersion Include="Npgsql" Version="10.0.3" />
+    <PackageVersion Include="Npgsql" Version="10.0.4" />
 
     <!--
       Transitive pin, not a direct dependency.
@@ -48,24 +48,26 @@
       because Directory.Build.props sets TreatWarningsAsErrors, it fails the build rather than
       scrolling past in restore output - which is the entire reason that property is set.
 
-      2.1.12 is the fix and it is the *only* one available: lib.e_sqlite3 has a 3.x line, but
-      bundle_e_sqlite3 and core stop at 3.0.5, so the four packages cannot be moved to 3.x
-      together. Measured 2026-08-04: 2.1.12 restores and builds clean on net10.0.
+      2.1.12 was the fix and the only one available when this was written: lib.e_sqlite3 has a 3.x
+      line, but bundle_e_sqlite3 and core stop at 3.0.5, so the four packages cannot be moved to 3.x
+      together. Measured 2026-08-04: 2.1.12 restores and builds clean on net10.0. The pin is 2.1.14
+      since 2026-12-15 (dependabot's choice): restore with NuGet audit on reports nothing against it,
+      and the build and suite pass on net10.0.
 
       All four move together. Pinning the bundle alone leaves the others at 2.1.11 and the
       advisory stands.
     -->
-    <PackageVersion Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.12" />
-    <PackageVersion Include="SQLitePCLRaw.core" Version="2.1.12" />
-    <PackageVersion Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.12" />
-    <PackageVersion Include="SQLitePCLRaw.provider.e_sqlite3" Version="2.1.12" />
+    <PackageVersion Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
+    <PackageVersion Include="SQLitePCLRaw.core" Version="2.1.14" />
+    <PackageVersion Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.14" />
+    <PackageVersion Include="SQLitePCLRaw.provider.e_sqlite3" Version="2.1.14" />
   </ItemGroup>
 
   <ItemGroup Label="Tokens and crypto">
     <!-- JWT creation and validation. Note: ValidTypes and ValidAlgorithms are
          UNSET by default in this library, which is why N-09 exists. -->
-    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
-    <PackageVersion Include="Microsoft.IdentityModel.Tokens" Version="8.23.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.Tokens" Version="8.25.0" />
     <!--
       Transitive pin, not a direct dependency.
 
@@ -94,15 +96,15 @@
   </ItemGroup>
 
   <ItemGroup Label="Hosting and federation">
-    <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.12" />
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
     <PackageVersion Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" Version="10.0.10" />
     <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.10" />
   </ItemGroup>
 
   <ItemGroup Label="Diagnostics — the field report says undiagnosable failure is what kills deployments">
-    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.19.1" />
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.19.0" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.19.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.19.1" />
   </ItemGroup>
 
@@ -115,7 +117,7 @@
   </ItemGroup>
 
   <ItemGroup Label="Test">
-    <PackageVersion Include="coverlet.collector" Version="10.1.0" />
+    <PackageVersion Include="coverlet.collector" Version="10.1.1" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />

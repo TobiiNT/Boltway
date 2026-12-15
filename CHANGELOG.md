@@ -40,6 +40,23 @@ links unchanged.
   whether a consumer's own restore reported the vulnerability depends on its `NuGetAuditMode`.
   NuGet audit stays on here and nothing was added to `NoWarn`.
 
+### Changed
+
+- **Dependency floors rise in fifteen packages, with no public signature change.** The nuspecs of
+  0.9.0 declare `Microsoft.IdentityModel.Tokens` and `Microsoft.IdentityModel.JsonWebTokens` 8.25.0
+  (from 8.23.0) in fourteen packages and in `Boltway.OAuth.Net` the `Tokens` package alone;
+  `Boltway.Storage.EntityFrameworkCore`, `.Sqlite` and `.PostgreSql` also declare
+  `Microsoft.EntityFrameworkCore` and `.Relational` 10.0.16 (from 10.0.10); `.Sqlite` declares
+  `Microsoft.EntityFrameworkCore.Sqlite` 10.0.16 and the four `SQLitePCLRaw` packages 2.1.14 (from
+  2.1.12); `.PostgreSql` declares `Npgsql.EntityFrameworkCore.PostgreSQL` and `Npgsql` 10.0.4 (from
+  10.0.3). Measured by diffing the nuspecs of a pack with and without these bumps, 2026-12-15. A
+  consumer that pins any of these below the new floor should expect a downgrade error; that is
+  assumed from NuGet's documented behaviour and was not measured against a consumer project.
+  Not taken: `Npgsql` 11.0.0, a major version. The EF Core provider pinned here is 10.0.x and
+  pairing it with Npgsql 11 was not tried. The hosts take
+  `Microsoft.AspNetCore.Authentication.OpenIdConnect` 10.0.16 and `OpenTelemetry` 1.21.0, and the
+  tests `coverlet.collector` 10.1.1, none of which is packed.
+
 ## [0.8.0] - 2026-12-08
 
 0.8.0 rather than 0.7.2, for two reasons either of which would be enough: a service account that
