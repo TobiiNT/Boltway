@@ -51,7 +51,7 @@ from how the assemblies are split, not built against a consumer project).
   (read from MailKit 5.1.0's XML documentation, 2026-12-15, and from a compile error in this
   repository's sender, which has no such `using`). The sender's one change is `SendAsync(new
   SmtpSendRequest(mail), ...)`.
-  **A mailbox address with no domain is now refused when it is parsed.** MimeKit.Core 5.1.0's
+  **A mailbox address with no domain is, by MimeKit.Core's release notes, now refused when it is parsed (stated there; measured only on 5.1.0).** MimeKit.Core 5.1.0's
   release notes say bare mailbox addresses without a domain are rejected by default; measured
   2026-12-15 against the 5.1.0 packages, `MailboxAddress.Parse("someone")`, which the sender uses
   for the recipient, throws `ParseException` while `someone@localhost` parses, and `new
@@ -68,7 +68,7 @@ from how the assemblies are split, not built against a consumer project).
   too; the in-process test in `SmtpSendTests` was not run against 4.18.2). That test, against a
   mail server inside the test process, pins that MailKit 5.1.0 upgrades before it offers the
   credential and asks again afterwards (EHLO, STARTTLS, EHLO, AUTH), which says nothing about how
-  a provider answers. A test of `SmtpNotificationSender` over STARTTLS is not possible, because
+  a provider answers. A test of `SmtpNotificationSender` over STARTTLS was not written, because
   the sender has no way to say which certificate to trust and should not gain one.
 - **Breaking, for a consumer that pins one of these below the new floor: dependency floors rise in
   fifteen packages, with no public signature change.** The nuspecs of 0.9.0 declare

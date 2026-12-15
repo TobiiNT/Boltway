@@ -13,8 +13,8 @@ namespace Boltway.Notifications.Tests;
 /// <remarks>
 /// <para>
 /// It accepts exactly one connection, records the command lines the client sends outside the message
-/// body (QUIT included), and keeps the body. With <c>offerStartTls</c> it advertises STARTTLS, upgrades the socket
-/// with a self-signed certificate, and offers AUTH only on the upgraded connection, as a server that
+/// body (QUIT included), and keeps the body. With <c>offerStartTls</c> it advertises STARTTLS,
+/// upgrades the socket with a self-signed certificate, and offers AUTH only on the upgraded connection, as a server that
 /// requires TLS before it takes a credential does.
 /// </para>
 /// <para>
@@ -74,12 +74,6 @@ internal sealed class FakeSmtpServer : IAsyncDisposable
     /// <summary>The message as received, or null when no DATA arrived.</summary>
     public string? Data { get; private set; }
 
-    /// <summary>True when the client sent AUTH on a connection that was not yet TLS.</summary>
-    public bool AuthSeenBeforeTls { get; private set; }
-
-    /// <summary>True when the client sent MAIL, RCPT or DATA straight after TLS, with no new EHLO.</summary>
-    public bool TransactionBeforeFreshEhlo { get; private set; }
-
     /// <summary>Waits for the conversation to end, then stops listening.</summary>
     public async ValueTask DisposeAsync()
     {
@@ -104,7 +98,6 @@ internal sealed class FakeSmtpServer : IAsyncDisposable
         using var client = await _listener.AcceptTcpClientAsync();
         Stream stream = client.GetStream();
         var tls = false;
-        var ehloSinceTls = true;
 
         var reader = new StreamReader(stream, Encoding.UTF8);
         var writer = new StreamWriter(stream, new UTF8Encoding(false)) { NewLine = "\r\n", AutoFlush = true };
@@ -124,7 +117,6 @@ internal sealed class FakeSmtpServer : IAsyncDisposable
             {
                 case "EHLO":
                 case "HELO":
-                    ehloSinceTls = true;
                     await writer.WriteLineAsync("250-fake.example");
 
                     if (_offerStartTls && !tls)
@@ -148,12 +140,10 @@ internal sealed class FakeSmtpServer : IAsyncDisposable
                     reader = new StreamReader(stream, Encoding.UTF8);
                     writer = new StreamWriter(stream, new UTF8Encoding(false)) { NewLine = "\r\n", AutoFlush = true };
                     tls = true;
-                    ehloSinceTls = false;
                     break;
 
                 case "AUTH":
                     // PLAIN only: LOGIN would need a second 334 round, which this does not answer.
-                    AuthSeenBeforeTls |= _offerStartTls && !tls;
 
                     if (line.Split(' ').Length < 3)
                     {
@@ -166,12 +156,10 @@ internal sealed class FakeSmtpServer : IAsyncDisposable
 
                 case "MAIL":
                 case "RCPT":
-                    TransactionBeforeFreshEhlo |= !ehloSinceTls;
                     await writer.WriteLineAsync("250 OK");
                     break;
 
                 case "DATA":
-                    TransactionBeforeFreshEhlo |= !ehloSinceTls;
                     await writer.WriteLineAsync("354 End data with <CR><LF>.<CR><LF>");
                     var body = new StringBuilder();
 
