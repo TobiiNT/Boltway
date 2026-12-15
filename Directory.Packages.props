@@ -79,8 +79,8 @@
       10.0.2 (8.25.0 read from its nuspec, 2026-12-15), which NuGet
       audit reports as NU1903 (GHSA-jhxf-6qff-p2jg, high severity), and because
       Directory.Build.props sets TreatWarningsAsErrors that fails the restore of every project
-      that reaches Microsoft.IdentityModel.Tokens, hosts and tests included (37 errors, one build of
-      main at 092b296, 2026-12-10).
+      that reaches Microsoft.IdentityModel.Tokens, hosts and tests included (37 errors on main at
+      092b296: a local build 2026-12-10, the CI logs read 2026-12-15).
       The advisory covers 10.0.0 through 10.0.15 (and 11.0.0), so 10.0.16 is the lowest fixed
       version on the 10.0 line. Measured 2026-12-10 against the audit data NuGet serves
       (https://api.nuget.org/v3/vulnerabilities/index.json). Raise this pin, do not turn the audit
