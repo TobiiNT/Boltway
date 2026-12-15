@@ -273,6 +273,31 @@ public static class InteractionText
     /// <summary>What the page says when there are none.</summary>
     public const string SessionsNone = nameof(SessionsNone);
 
+    /// <summary>
+    /// What the page says when it lists no row but grants are still on record. <c>{0}</c> is how many.
+    /// </summary>
+    /// <remarks>
+    /// Not <see cref="SessionsNone"/>, which says no application has access: those grants have not
+    /// been revoked, and the list stops showing one by an estimate from the configured lifetimes, so
+    /// the page cannot say flatly that nothing works. It says what it did instead, and the control
+    /// that ends everything is drawn beside it.
+    /// </remarks>
+    public const string SessionsNoneListed = nameof(SessionsNoneListed);
+
+    /// <summary>
+    /// What the page says beside its rows when other grants are still on record. <c>{0}</c> is how many.
+    /// </summary>
+    public const string SessionsHiddenNote = nameof(SessionsHiddenNote);
+
+    /// <summary>
+    /// What a row says when it stands for several grants. <c>{0}</c> is how many.
+    /// </summary>
+    /// <remarks>
+    /// Ending the row ends all of them, and nothing else on it would tell a person that. Its creation
+    /// time is the newest grant's and its renewal the latest of any.
+    /// </remarks>
+    public const string SessionsFolded = nameof(SessionsFolded);
+
     /// <summary>The label beside when a session started. <c>{0}</c> is the timestamp.</summary>
     public const string SessionsStarted = nameof(SessionsStarted);
 
@@ -348,13 +373,24 @@ public static class InteractionText
     /// <summary>What the page asks before ending them all.</summary>
     public const string SessionsEndAllQuestion = nameof(SessionsEndAllQuestion);
 
+    /// <summary>
+    /// What the page asks before ending them all when it has stopped listing some. <c>{0}</c> is how
+    /// many it does not list.
+    /// </summary>
+    /// <remarks>
+    /// Used instead of <see cref="SessionsEndAllQuestion"/>, which speaks of the sessions above and
+    /// is false with no row above it and says less than the button does when grants are hidden. The
+    /// confirmation for an irreversible action has to match its scope.
+    /// </remarks>
+    public const string SessionsEndAllQuestionHidden = nameof(SessionsEndAllQuestionHidden);
+
     /// <summary>The control that confirms it.</summary>
     public const string SessionsEndAllConfirm = nameof(SessionsEndAllConfirm);
 
     /// <summary>The way out of the confirmation without ending anything.</summary>
     public const string SessionsEndAllCancel = nameof(SessionsEndAllCancel);
 
-    /// <summary>What the page says afterwards. <c>{0}</c> is how many were ended.</summary>
+    /// <summary>What the page says afterwards. <c>{0}</c> is how many of the rows the page was showing were ended.</summary>
     public const string SessionsEndedAll = nameof(SessionsEndedAll);
 
     /// <summary>
@@ -635,6 +671,16 @@ public static class InteractionText
 
         [SessionsTitle] = "Where you are signed in",
         [SessionsNone] = "No application currently has access to your account.",
+        [SessionsNoneListed] =
+            "No session is listed. {0} older session(s) are not shown, because by the lifetimes this "
+            + "server is set to they should have expired. They are still on record, and ending every "
+            + "session ends them too.",
+        [SessionsHiddenNote] =
+            "{0} older session(s) are not shown, because by the lifetimes this server is set to they "
+            + "should have expired. They are still on record, and ending every session ends them too.",
+        [SessionsFolded] =
+            "This row stands for {0} authorizations that read the same and were written close together. "
+            + "Ending it ends all of them.",
         [SessionsStarted] = "Authorized {0}",
         [SessionsDevice] = "Approved from {0}",
         [SessionsRefreshed] = "Access last renewed {0}",
@@ -648,6 +694,10 @@ public static class InteractionText
             "End every session above? Every application listed loses access, including the one you "
             + "are reading this in, and each will have to be approved again. You will be signed out "
             + "here as well, on every browser including this one.",
+        [SessionsEndAllQuestionHidden] =
+            "End every session, including the {0} this page no longer lists? Every application with "
+            + "access loses it, including the one you are reading this in, and each will have to be "
+            + "approved again. You will be signed out here as well, on every browser including this one.",
         [SessionsEndAllConfirm] = "End all of them",
         [SessionsEndAllCancel] = "Leave them alone",
         [SessionsEndedAll] = "{0} session(s) were ended.",

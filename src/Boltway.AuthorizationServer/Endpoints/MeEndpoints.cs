@@ -1,5 +1,6 @@
 using System.Globalization;
 using Boltway.AuthorizationServer.Abstractions.Consent;
+using Boltway.AuthorizationServer.Abstractions.Grants;
 using Boltway.AuthorizationServer.Abstractions.Stores;
 using Boltway.AuthorizationServer.Abstractions.Users;
 using Boltway.AuthorizationServer.Administration;
@@ -518,16 +519,48 @@ public static class MeEndpoints
                 .StampSessionsAsync(account.Subject, now, cancellationToken);
 
             return await SessionsPageAsync(
-                http, account.Subject, ended: false, cancellationToken, endedAll: count);
+                http, account.Subject, ended: false, cancellationToken,
+
+                // What this call ended, which is what the store says it did. The question the person
+                // answered named what it would end (the rows above and, when there were any, the
+                // grants the page no longer lists), and a second tab that ended everything first
+                // leaves this one with nothing to end and it says so. A smaller number, such as the
+                // rows the page drew, would say less than was done to an account, and an
+                // irreversible action is reported at its full size.
+                endedAll: count);
         }
 
         if (!string.IsNullOrEmpty(grantId)
             && await grants.FindAsync(grantId, cancellationToken) is { } grant
             && grant.Subject == account.Subject)
         {
-            var clock = http.RequestServices.GetRequiredService<TimeProvider>();
+            var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
 
-            ended = await grants.RevokeAsync(grantId, clock.GetUtcNow(), cancellationToken);
+            // The row the page drew for this grant, worked out before the revocation, from the same
+            // listing, the same lapse test and the same fold the page uses. Ending a row ends the
+            // grants that row stood for and no others: a grant that reads the same, was written in
+            // the window and has lapsed is counted in "not shown" and not in the row, so it is not
+            // this row's to end. A grant that heads no row (a stale form for one that has lapsed or
+            // was folded under another) is ended alone.
+            var row = (await DrawnGrantsAsync(http, account.Subject, now, cancellationToken))
+                .Rows.FirstOrDefault(r => string.Equals(r.Head.GrantId, grantId, StringComparison.Ordinal));
+
+            ended = await grants.RevokeAsync(grantId, now, cancellationToken);
+
+            // The row stands for every grant folded into it, so ending it ends them all. Leaving one
+            // open would answer "end this session" with a session still running. Only when this call
+            // did end the grant: a stale form for one that was already ended must not reach into a
+            // different live grant that happens to look alike.
+            if (ended && row is not null)
+            {
+                foreach (var folded in row.Grants)
+                {
+                    if (!string.Equals(folded.GrantId, grantId, StringComparison.Ordinal))
+                    {
+                        _ = await grants.RevokeAsync(folded.GrantId, now, cancellationToken);
+                    }
+                }
+            }
         }
 
         return await SessionsPageAsync(http, account.Subject, ended, cancellationToken);
@@ -537,12 +570,20 @@ public static class MeEndpoints
     /// Draw the sessions, in the same words the approvals page uses.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// <b>Not every active grant, and not one row per grant.</b> <see cref="SessionListing"/> says
+    /// which are drawn and which are drawn together. <c>GET /account/sessions</c> does not apply it
+    /// and keeps one entry per active grant, because an API consumer asks "what exists" and a person
+    /// reading a page asks "what is mine and still working".
+    /// </para>
+    /// <para>
     /// <b>Through <see cref="ConsentModelBuilder.Describe"/>, like <see cref="ConsentsPageAsync"/>
     /// and like the consent page.</b> This method used to pass <c>g.Scope.ToWireString()</c>, and
     /// what that produced on a deployment with descriptions configured was a page reading
     /// <c>email docs:read docs:write</c> one click away from a page reading them as sentences. Somebody
     /// deciding whether to end a session is making the same judgement they made when they approved
     /// it, so they get the same words.
+    /// </para>
     /// </remarks>
     private static async Task<IResult> SessionsPageAsync(
         HttpContext http,
@@ -552,36 +593,40 @@ public static class MeEndpoints
         bool confirming = false,
         int? endedAll = null)
     {
-        var grants = await http.RequestServices
-            .GetRequiredService<IGrantStore>()
-            .ListForSubjectAsync(subject, cancellationToken);
-
-        // One call for the whole page rather than one per row. The list is already in hand, and a
-        // query per session is the shape that is invisible with three of them and is the page with
-        // thirty - which is whoever has the most, not whoever tested it.
-        var refreshed = await http.RequestServices
-            .GetRequiredService<IRefreshTokenStore>()
-            .LastIssuedForGrantsAsync([.. grants.Select(g => g.GrantId)], cancellationToken);
-
         var options = http.RequestServices.GetRequiredService<AuthorizationServerOptions>();
         var tokens = InteractionEndpoints.AntiforgeryTokensFor(http);
+        var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+
+        var (rows, refreshed, hidden) = await DrawnGrantsAsync(http, subject, now, cancellationToken);
 
         return Page(http, r => r.RenderSessions(new SessionsPageModel(
-            [.. grants.Select(g => new SessionLine(
-                g.GrantId,
-                g.ClientId.Value,
-                ConsentModelBuilder.HostOf(g.ClientId.Value),
-                ConsentModelBuilder.Describe(g.Scope.Values, options),
-                g.Resources,
-                g.CreatedAt,
+            [.. rows.Select(row =>
+            {
+                var g = row.Head;
 
-                // Absent for a grant that has never rotated, which is every session younger than
-                // one access-token lifetime. TryGetValue rather than a default, so "never" stays
-                // distinguishable from a moment at the epoch.
-                refreshed.TryGetValue(g.GrantId, out var last) ? last : null,
+                return new SessionLine(
+                    g.GrantId,
+                    g.ClientId.Value,
+                    ConsentModelBuilder.HostOf(g.ClientId.Value),
+                    ConsentModelBuilder.Describe(g.Scope.Values, options),
+                    g.Resources,
+                    g.CreatedAt,
 
-                // Described here, not in the renderer, for the reason SessionsPageModel gives.
-                ApprovingDevice.Describe(g.UserAgent)))],
+                    // The latest renewal of any grant the row stands for, so an older one that is
+                    // still refreshing is not hidden behind a newer one that has not yet. Absent for
+                    // a row that has never rotated, which is every session younger than one
+                    // access-token lifetime: compared as a nullable, so "never" stays distinguishable
+                    // from a moment at the epoch.
+                    row.Grants
+                        .Select(m => refreshed.TryGetValue(m.GrantId, out var at) ? at : (DateTimeOffset?)null)
+                        .Max(),
+
+                    // Described here, not in the renderer, for the reason SessionsPageModel gives.
+                    ApprovingDevice.Describe(g.UserAgent))
+                {
+                    Grants = row.Grants.Count,
+                };
+            })],
             ended,
             tokens.FormFieldName,
             tokens.RequestToken!,
@@ -593,7 +638,55 @@ public static class MeEndpoints
             // already.
             options.AccessTokenLifetime,
             confirming,
-            endedAll)));
+            endedAll)
+        {
+            HiddenSessions = hidden,
+        }));
+    }
+
+    /// <summary>
+    /// The grants the sessions page draws for a person, one for each row, and the refresh times they
+    /// were chosen with.
+    /// </summary>
+    /// <remarks>
+    /// One place for the choice, because two things read it and must agree: the page, and the control
+    /// that ends one row, which ends the grants the row was drawn from and so must read the same
+    /// listing, lapse test and fold. The control that ends everything does not read it: it ends every
+    /// active grant and reports the store's count.
+    /// </remarks>
+    private static async Task<(List<SessionListing.Row> Rows, IReadOnlyDictionary<string, DateTimeOffset> Refreshed, int Hidden)>
+        DrawnGrantsAsync(
+            HttpContext http, SubjectId subject, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var active = await http.RequestServices
+            .GetRequiredService<IGrantStore>()
+            .ListForSubjectAsync(subject, cancellationToken);
+
+        // One call for the whole page rather than one per row. The list is already in hand, and a
+        // query per session is the shape that is invisible with three of them and is the page with
+        // thirty - which is whoever has the most, not whoever tested it.
+        var refreshed = await http.RequestServices
+            .GetRequiredService<IRefreshTokenStore>()
+            .LastIssuedForGrantsAsync([.. active.Select(g => g.GrantId)], cancellationToken);
+
+        var options = http.RequestServices.GetRequiredService<AuthorizationServerOptions>();
+
+        // What a person is shown is the grants that can still produce a token, one row for each set
+        // of grants that read the same and were written within the merge window of each other. The
+        // store answered "not revoked", which is the right question for ending things and the wrong
+        // one for a list: it never drops a grant on expiry, so every sign-in of a client with no
+        // refresh token stayed on this page for good. Hidden grants are still active, and every
+        // control that ends everything reaches them. SessionListing says why.
+        var live = active
+            .Where(g => SessionListing.IsLive(
+                g, refreshed.TryGetValue(g.GrantId, out var last) ? last : null, options, now))
+            .ToList();
+
+        var rows = SessionListing.Fold(live, options.SessionMergeWindow);
+
+        // The grants the page stopped listing because they have lapsed. A grant folded into another
+        // row is not hidden: that row says how many it stands for.
+        return (rows, refreshed, active.Count - live.Count);
     }
 
     // ─────────────────────────────────────────────────────────────────────────

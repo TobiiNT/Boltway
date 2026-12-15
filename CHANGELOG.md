@@ -20,10 +20,13 @@ Three conventions, because a changelog nobody can rely on is worse than none:
 
 0.9.0 rather than 0.8.1, because a consumer that pins one of the packages below under the floor
 these entries raise can be broken at restore (the entries marked Breaking below say which); no
-Boltway public signature changed or was added, so code that uses only Boltway types links
-unchanged; code compiled against 0.8.0 that also used MimeKit or MailKit types through this
-package's transitive references needs a rebuild and may need changes (see the first entry; assumed
-from how the assemblies are split, not built against a consumer project).
+Boltway public signature was removed or changed, so code that uses only Boltway types links
+unchanged (`SessionsPageModel` and `SessionLine` gain a property each, `InteractionText` four
+constants and `AuthorizationServerOptions` one option); code compiled against 0.8.0 that also used
+MimeKit or MailKit types through this package's transitive references needs a rebuild and may need
+changes (see the first entry; assumed from how the assemblies are split, not built against a
+consumer project). One page draws fewer rows than before, which a deployment that themed it or
+tested it by counting rows can notice.
 
 ### Changed
 
@@ -86,6 +89,51 @@ from how the assemblies are split, not built against a consumer project).
   (`Instrumentation.AspNetCore` stays at 1.19.0 and `Exporter.OpenTelemetryProtocol` at 1.19.1), and
   the tests `coverlet.collector` 10.1.1. Not taken: `Npgsql` 11.0.0, a major version; the EF Core
   provider pinned here is 10.0.x and pairing it with Npgsql 11 was not tried.
+
+- **`/me/sessions` draws a session only while it can still produce a token, and draws grants written
+  seconds apart that read the same as one row.**
+  Before, the page listed every grant that had not been revoked, and nothing but a revocation ends a
+  grant, so a client that never asks for `offline_access` (and so has to run the whole flow again
+  each time its access token expires) left one row per sign-in for ever, each reading as open.
+  **Lapsed grants are not drawn.** A grant with no refresh token is listed for
+  `AuthorizationCodeLifetime` plus `AccessTokenLifetime` after it was written, and one with a
+  refresh token for `RefreshTokenLifetime` after the newest one was issued; a service account that
+  acts as the person (`client_credentials`, one reused grant, no refresh token) is always drawn.
+  Both are read from the options the server is running with, not from the token's own expiry, so **a
+  deployment that lowered one of those lifetimes since tokens were written can have a session that
+  still works hidden from the page**: tokens written under 90 days and read under 30 stop being
+  drawn at day 30 and work until day 90. A session is hidden for at most the difference between the
+  old value and the new one, and none is hidden for longer than the old value after the change.
+  Raising a lifetime hides rows late. The three options say so in their documentation.
+  **Grants that read the same are one row only when they were written close together.** They read
+  the same when client, scope, resources and approving browser are equal, the browser being compared
+  as the raw `User-Agent` string, which the client chooses; they fold when they were also written
+  within the new `AuthorizationServerOptions.SessionMergeWindow` of each other (five seconds by
+  default, between zero and a minute, zero draws every grant, identical timestamps included; the
+  container image does not expose it). Grants written minutes or days apart stay separate rows, so
+  an older one that is still refreshing is not hidden behind a newer one, and a holder of a grant
+  cannot fold it into somebody else's row by sending their browser string. A row that folds
+  several draws the newest creation time, the latest renewal of any of them and how many it stands
+  for; ending it ends all of them.
+  **Hiding is not revoking:** a hidden grant is still active in the store and is still ended by
+  "None of this was me", by a password change that revokes sessions, and by
+  `IGrantStore.RevokeAllForSubjectAsync`. The page draws that button whenever any grant is active,
+  shown or hidden, so a person whose every grant is hidden is still offered it; its question says
+  how many grants the page does not list (`InteractionText.SessionsEndAllQuestionHidden`). After it,
+  `SessionsPageModel.EndedAll` is, as before, the number of grants the store ended, so the sentence
+  matches the question the person answered.
+  **Public surface added, nothing removed or re-signatured.** `SessionsPageModel.HiddenSessions`
+  (active grants the page stopped listing as lapsed) and `SessionLine.Grants` (how many grants a row
+  stands for) are `init` properties, so both constructors and `Deconstruct` are unchanged; a custom
+  renderer should draw "None of this was me" when `HiddenSessions` is above zero as well as beside a
+  row, and say what the hidden count and `Grants` mean. `InteractionText` gains
+  `SessionsNoneListed`, `SessionsHiddenNote`, `SessionsFolded` and `SessionsEndAllQuestionHidden`,
+  each with one `{0}`; a deployment that ships its own translations of the page's texts must add
+  these four, or the English shows in their place. `GET /account/sessions` is unchanged and still
+  returns one entry per active grant, and `IGrantStore` is unchanged, so a custom store needs
+  nothing.
+  Not changed: nothing sweeps old grants out of the store, so the table still grows with every
+  sign-in; this is a view over it.
 
 ### Security
 
