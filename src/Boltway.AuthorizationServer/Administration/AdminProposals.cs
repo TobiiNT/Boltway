@@ -27,6 +27,11 @@ public static class AdminProposalActions
     /// <summary>Create an account. Payload <c>{"email"?, "role"?, "kind"?: "person"|"service"}</c>.</summary>
     public const string AccountCreate = "account.create";
 
+    /// <summary>
+    /// Mark an account a person or a service. Payload <c>{"kind": "person"|"service"}</c>.
+    /// </summary>
+    public const string AccountKind = "account.kind";
+
     /// <summary>Generate a new password for an account. No payload.</summary>
     public const string PasswordReset = "password.reset";
 
@@ -36,7 +41,7 @@ public static class AdminProposalActions
     /// <summary>Every action, for validation.</summary>
     public static IReadOnlySet<string> All { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        RoleGrant, RoleRevoke, RolePermissions, ServiceAccountIssue, AccountCreate, PasswordReset, Anonymise,
+        RoleGrant, RoleRevoke, RolePermissions, ServiceAccountIssue, AccountCreate, AccountKind, PasswordReset, Anonymise,
     };
 }
 
@@ -398,6 +403,14 @@ public sealed class AdminProposals(
                 return new AdminProposalOutcome(AdminProposalDecision.Ok) { Password = created.Password };
             }
 
+            case AdminProposalActions.AccountKind:
+            {
+                var kind = Text(payload, "kind") is "service" ? AccountKind.Service : AccountKind.Person;
+                var result = await administration.SetKindAsync(actor, realm, handle, kind, cancellationToken).ConfigureAwait(false);
+
+                return Done(result.Status, handle);
+            }
+
             case AdminProposalActions.PasswordReset:
             {
                 var result = await administration.ResetPasswordAsync(actor, realm, handle, cancellationToken).ConfigureAwait(false);
@@ -486,7 +499,39 @@ public sealed class AdminProposals(
                     throw new AdminProposalException("invalid_request", "A service account names the scopes its tokens may carry.");
                 }
 
+                // The refusal the approval would meet, made here so nobody approves a request that was
+                // never going to work. Rotating a client the account already has is not refused: see
+                // UserAdministration.CreateServiceAccountAsync for why.
+                if (account.Kind is not AccountKind.Service
+                    && (clients is null
+                        || await clients.FindByOwnerAsync(account.Subject, cancellationToken).ConfigureAwait(false) is null))
+                {
+                    throw new AdminProposalException(
+                        "account_not_service",
+                        $"'{target}' is a person, and a service client is only issued to an account marked a service. "
+                        + "Propose its kind first (account.kind, or admin_propose_account_kind), have it approved, "
+                        + "then ask for the client.");
+                }
+
                 return;
+
+            case AdminProposalActions.AccountKind:
+            {
+                var kind = Text(payload, "kind")
+                    ?? throw new AdminProposalException("invalid_request", "A kind change names the kind: person or service.");
+
+                if (kind is not ("person" or "service"))
+                {
+                    throw new AdminProposalException("invalid_request", $"'{kind}' is not an account kind; use person or service.");
+                }
+
+                if ((kind is "service") == (account.Kind is AccountKind.Service))
+                {
+                    throw new AdminProposalException("no_change", $"'{target}' is already a {kind}.");
+                }
+
+                return;
+            }
         }
     }
 
@@ -545,6 +590,8 @@ public sealed class AdminProposals(
         AdministrationStatus.Ok => new AdminProposalOutcome(AdminProposalDecision.Ok),
         AdministrationStatus.NoSuchAccount => Failed($"No account has the handle '{handle}' any more."),
         AdministrationStatus.Gone => Failed($"The account '{handle}' was gone when the change ran."),
+        AdministrationStatus.NotAService => Failed(
+            $"'{handle}' is not marked a service, so it cannot be issued a service client; approve a kind change first."),
         _ => Failed($"The directory answered {status} for '{handle}'."),
     };
 

@@ -18,7 +18,7 @@ namespace Boltway.AuthorizationServer.Mcp;
 /// <para>
 /// <b>Nothing here carries a change out, and no tool here approves one.</b> A model reading this surface may
 /// be reading strangers' documents too, and these are the changes a planted sentence would want most: an
-/// administrative role, a role's permissions, a service account's secret, an account's password. Asking is
+/// administrative role, a role's permissions, a service account's secret, an account's kind, an account's password. Asking is
 /// all it can do; <see cref="AdminProposals"/> refuses an approval from the client that asked, and the
 /// approving response is the only place a minted credential ever appears.
 /// </para>
@@ -46,6 +46,9 @@ public sealed class AdministrationProposalTools(ConnectorCaller caller, IService
 
     /// <summary>The protocol name.</summary>
     public const string AccountCreate = "admin_propose_account_create";
+
+    /// <summary>The protocol name.</summary>
+    public const string AccountKind = "admin_propose_account_kind";
 
     /// <summary>The protocol name.</summary>
     public const string PasswordReset = "admin_propose_password_reset";
@@ -126,6 +129,18 @@ public sealed class AdministrationProposalTools(ConnectorCaller caller, IService
 
         return ProposeAsync(AccountCreate, AdminProposalActions.AccountCreate, handle, payload, cancellationToken);
     }
+
+    /// <summary>Ask for an account to be marked a person or a service.</summary>
+    [McpServerTool(Name = AccountKind, Destructive = false, OpenWorld = false, UseStructuredContent = true)]
+    [Description("Ask for an existing account to be marked a person or a service. The kind decides what every "
+        + "resource server provisions for the account, and a service client is only issued to an account marked a "
+        + "service; tokens already issued keep what they said until they expire." + Waits
+        + " Refused with not_found, invalid_request, or no_change when it already is that kind. Needs users:write.")]
+    public Task<ProposalView> ProposeAccountKindAsync(
+        [Description("The account's handle.")] string handle,
+        [Description("person or service, exactly.")] string kind,
+        CancellationToken cancellationToken = default) =>
+        ProposeAsync(AccountKind, AdminProposalActions.AccountKind, handle, new JsonObject { ["kind"] = kind }, cancellationToken);
 
     /// <summary>Ask for an account's password to be reset.</summary>
     [McpServerTool(Name = PasswordReset, Destructive = false, OpenWorld = false, UseStructuredContent = true)]

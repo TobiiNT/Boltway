@@ -49,6 +49,7 @@ public static class AdministrationToolScopes
             [AdministrationProposalTools.RolePermissions] = [AdminScopes.RolesWrite, AdminScopes.Write],
             [AdministrationProposalTools.ServiceAccountIssue] = [AdminScopes.Write],
             [AdministrationProposalTools.AccountCreate] = [AdminScopes.Write],
+            [AdministrationProposalTools.AccountKind] = [AdminScopes.Write],
             [AdministrationProposalTools.PasswordReset] = [AdminScopes.Write],
             [AdministrationProposalTools.Anonymise] = [AdminScopes.Write],
             [AdministrationProposalTools.List] = [AdminScopes.Read],

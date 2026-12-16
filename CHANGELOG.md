@@ -29,7 +29,9 @@ from how the assemblies are split, not built against a consumer project). One pa
 than before, which a deployment that themed it or tested it by counting rows can notice. A
 deployment that runs `InteractionRendererContract` against a `RenderSessions` of its own can see its
 suite fail on upgrading to 0.9.0, because the contract now holds that page to the two properties
-it gained, `HiddenSessions` and `Grants` (first entry under Added).
+it gained, `HiddenSessions` and `Grants` (first entry under Added). Creating a service client for an account that is not marked a
+service is now refused, which is a change of behaviour and not of signature: see the first entry under
+Changed.
 
 ### Added
 
@@ -83,7 +85,39 @@ it gained, `HiddenSessions` and `Grants` (first entry under Added).
   listed" and the count beside it is the control that passes. Not measured: any deployment's own
   renderer, or how many deployments have one.
 
+- **`admin_propose_account_kind` and the `account.kind` proposal: an administrator, or an agent asking
+  for one, can mark an existing account a person or a service, and a person approves it.**
+  `PATCH /admin/users/{handle}` already set the kind directly, but nothing on the admin MCP surface
+  or in the proposals the console decides could, which is the path an agent has. The payload is
+  `{"kind":"person"|"service"}` and the proposal is refused when made with `not_found`,
+  `invalid_request` (anything but exactly `person` or `service`) or `no_change`. Approving carries it
+  out through the same `UserAdministration.SetKindAsync`, so the audit line is the `user.kind` one.
+  Tokens already issued keep what they said until they expire. `AdminProposalActions.AccountKind`,
+  `AdministrationProposalTools.AccountKind` and `AdministrationStatus.NotAService` are the new
+  public names; a `switch` over `AdministrationStatus` with no default arm gets a warning for the
+  new member. Measured 2026-12-15 in `AdminSurfaceTests` and `ProposalToolsTests`: a proposal waits,
+  the client that asked cannot approve it, approving marks the account and audits it. Not measured:
+  the admin console against a real browser; it lists the action by name as it does every other.
+
 ### Changed
+
+- **Breaking, for a caller that creates a service client for an account that is not marked a service:
+  `POST /admin/users/{handle}/service-account`, `admin_propose_service_account_issue` and
+  `UserAdministration.CreateServiceAccountAsync` now refuse it.** The REST call answers `409`
+  with `account_not_service`, the proposal is refused when it is made with the same code, and the
+  library returns `AdministrationStatus.NotAService` and audits a refused `client.create`. Mark the
+  account a service first (`PATCH /admin/users/{handle}` with `"kind":"service"`, or
+  `admin_propose_account_kind`). Why: a token's `principal_kind` is read from its owner's kind, so a
+  client issued to a person's account obtained tokens that did not say they were a machine, and a
+  resource server that creates a profile on the first sight of a subject created an ordinary user
+  for it. Measured 2026-12-08 on a deployment: the account was created without a kind, its client
+  was accepted, and the first token it obtained was provisioned as a standard user. **Rotating a
+  client an account already holds is not refused**, whatever its owner's kind is now, so a leaked
+  secret can still be replaced; that is a choice, and the refusal is easy to extend to rotation if
+  it should be. This reverses the documented decision that issuing a client leaves its owner alone
+  in one direction only: it still never marks the owner, it just no longer issues for one that is
+  unmarked. Not measured: any deployment other than the one above that holds a client for a
+  person-kind account, which this change leaves working and cannot find.
 
 - **A service account authenticates at `/token` with its secret in the request body (`client_secret_post`) as well as in a Basic header, and the discovery document now says so.**
   `TokenEndpointAuthMethods` defaults to `none`, `client_secret_basic` and `client_secret_post`,
@@ -103,6 +137,7 @@ it gained, `HiddenSessions` and `Grants` (first entry under Added).
   unchanged, and a request carrying both a header and a body secret is judged as the header form,
   as before. Not measured: any caller other than the test host. A deployment that wants the header
   alone removes `ClientSecretPost` from the list, which also removes the claim.
+
 - **Breaking, for a consumer that pins `MailKit` below 5.1.0, references `MimeKit` 4.x itself,
   calls MailKit's own API through this package, uses through it the cryptography types `MimeKit`
   brought, or sends to an address with no domain: `Boltway.Notifications.Smtp` now requires
