@@ -785,7 +785,13 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
 
         if (model.Sessions.Count == 0)
         {
-            body.Append("<p class=\"bw-empty\">").Append(Text(InteractionText.SessionsNone)).Append("</p>");
+            // Not "no application has access" when grants are still on record: the page stopped
+            // listing them by an estimate, and the control below ends them.
+            body.Append("<p class=\"bw-empty\">")
+                .Append(model.HiddenSessions > 0
+                    ? Text(InteractionText.SessionsNoneListed, Count(model.HiddenSessions))
+                    : Text(InteractionText.SessionsNone))
+                .Append("</p>");
         }
         else
         {
@@ -800,6 +806,15 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
                 body.Append("<p class=\"bw-grant-meta\">")
                     .Append(Text(InteractionText.SessionsStarted, Stamp(session.CreatedAt)))
                     .Append("</p>");
+
+                // Said whenever the row is more than one grant: ending it ends them all, and nothing
+                // else on it tells a person that.
+                if (session.Grants > 1)
+                {
+                    body.Append("<p class=\"bw-grant-meta\">")
+                        .Append(Text(InteractionText.SessionsFolded, Count(session.Grants)))
+                        .Append("</p>");
+                }
 
                 // Only when one was recorded. Every grant older than the column has none, and a row
                 // reading "unknown device" says less than a row that does not mention one.
@@ -835,6 +850,15 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
             }
 
             body.Append("</ul>");
+
+            // Beside the rows too, not only in place of them: a person who reads three rows and is
+            // not told of the others is reading a list that says less than the button below it does.
+            if (model.HiddenSessions > 0)
+            {
+                body.Append("<p class=\"bw-footnote\">")
+                    .Append(Text(InteractionText.SessionsHiddenNote, Count(model.HiddenSessions)))
+                    .Append("</p>");
+            }
         }
 
         // Only when a renewal is actually shown above, unlike SessionsTokens below. This one
@@ -847,17 +871,23 @@ public sealed class DefaultInteractionRenderer : IInteractionRenderer
                 .Append(Text(InteractionText.SessionsRefreshedNote)).Append("</p>");
         }
 
-        // The control that ends all of them, and the confirmation it leads to. Only with something
-        // to end: on an empty list the button would offer to do nothing, and the reader most likely
-        // to press it is the one who arrived alarmed and will read any control as the response.
-        if (model.Sessions.Count > 0)
+        // The control that ends all of them, and the confirmation it leads to. Offered when there
+        // is anything for it to end: a row, or a grant the page stopped listing. On an account with
+        // neither the button would offer to do nothing, and the reader most likely to press it is the
+        // one who arrived alarmed and will read any control as the response. The list is what the
+        // page chose to draw (SessionListing), not every active grant, so the hidden count is what
+        // keeps a person whose every grant is hidden from facing an empty list with no way to cut it.
+        if (model.Sessions.Count > 0 || model.HiddenSessions > 0)
         {
             if (model.Confirming)
             {
                 // One box for the question, the button that answers it and the way out, so the three
                 // read as a single decision rather than as a sentence, a control and a stray link.
                 body.Append("<div class=\"bw-confirm\"><p>")
-                    .Append(Text(InteractionText.SessionsEndAllQuestion)).Append("</p>")
+                    .Append(model.HiddenSessions > 0
+                        ? Text(InteractionText.SessionsEndAllQuestionHidden, Count(model.HiddenSessions))
+                        : Text(InteractionText.SessionsEndAllQuestion))
+                    .Append("</p>")
                     .Append("<form method=\"post\" action=\"")
                     .Append(Encode(AuthorizationServerPaths.MeSessions)).Append("\">")
                     .Append(Hidden(model.AntiforgeryFieldName, model.AntiforgeryToken))

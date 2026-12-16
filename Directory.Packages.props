@@ -26,11 +26,11 @@
   </PropertyGroup>
 
   <ItemGroup Label="Persistence — provider-agnostic by design (SQLite dev/test, PostgreSQL prod)">
-    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.10" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.10" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.10" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.10" />
-    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
+    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
 
     <!--
       Npgsql itself, because Boltway.Storage.PostgreSql references it directly: recognising a
@@ -38,41 +38,49 @@
       rather than in the EF provider above. Same version as the EF provider resolves transitively, so
       pinning it changes nothing today and makes the next bump one decision instead of two.
     -->
-    <PackageVersion Include="Npgsql" Version="10.0.3" />
+    <PackageVersion Include="Npgsql" Version="10.0.4" />
 
     <!--
       Transitive pin, not a direct dependency.
 
-      Microsoft.EntityFrameworkCore.Sqlite 10.0.10 resolves SQLitePCLRaw 2.1.11, which carries a
+      Microsoft.EntityFrameworkCore.Sqlite 10.0.10 resolved SQLitePCLRaw 2.1.11, which carries a
       known high-severity advisory (GHSA-2m69-gcr7-jv3q). NuGet audit reports it as NU1903, and
       because Directory.Build.props sets TreatWarningsAsErrors, it fails the build rather than
       scrolling past in restore output - which is the entire reason that property is set.
 
-      2.1.12 is the fix and it is the *only* one available: lib.e_sqlite3 has a 3.x line, but
-      bundle_e_sqlite3 and core stop at 3.0.5, so the four packages cannot be moved to 3.x
+      2.1.12 was the fix and the only one available when this was written: lib.e_sqlite3 has a 3.x
+      line, but bundle_e_sqlite3 and core stop at 3.0.5, so the four packages cannot be moved to 3.x
       together. Measured 2026-08-04: 2.1.12 restores and builds clean on net10.0.
 
-      All four move together. Pinning the bundle alone leaves the others at 2.1.11 and the
-      advisory stands.
+      Since 2026-12-15 the pin is 2.1.14, and EF Core 10.0.16 declares bundle_e_sqlite3 and core at
+      2.1.14 itself (read from its nuspec, 2026-12-15), so the pin no longer lifts anything above
+      what EF Core resolves. It stays so that all four packages are named here, move together, and
+      cannot fall back to a vulnerable version if the EF Core pin is lowered. Restore with NuGet
+      audit on reports nothing against 2.1.14, and the build and suite pass on net10.0.
+
+      All four move together. Pinning the bundle alone leaves the others where EF Core resolves
+      them, which was 2.1.11 and the advisory stood.
     -->
-    <PackageVersion Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.12" />
-    <PackageVersion Include="SQLitePCLRaw.core" Version="2.1.12" />
-    <PackageVersion Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.12" />
-    <PackageVersion Include="SQLitePCLRaw.provider.e_sqlite3" Version="2.1.12" />
+    <PackageVersion Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
+    <PackageVersion Include="SQLitePCLRaw.core" Version="2.1.14" />
+    <PackageVersion Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.14" />
+    <PackageVersion Include="SQLitePCLRaw.provider.e_sqlite3" Version="2.1.14" />
   </ItemGroup>
 
   <ItemGroup Label="Tokens and crypto">
     <!-- JWT creation and validation. Note: ValidTypes and ValidAlgorithms are
          UNSET by default in this library, which is why N-09 exists. -->
-    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
-    <PackageVersion Include="Microsoft.IdentityModel.Tokens" Version="8.23.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.Tokens" Version="8.25.0" />
     <!--
       Transitive pin, not a direct dependency.
 
-      Microsoft.IdentityModel.Tokens 8.23.0 resolves Microsoft.Bcl.Cryptography 10.0.2, which NuGet
+      Microsoft.IdentityModel.Tokens 8.23.0 and 8.25.0 both resolve Microsoft.Bcl.Cryptography
+      10.0.2 (8.25.0 read from its nuspec, 2026-12-15), which NuGet
       audit reports as NU1903 (GHSA-jhxf-6qff-p2jg, high severity), and because
       Directory.Build.props sets TreatWarningsAsErrors that fails the restore of every project
-      that reaches Microsoft.IdentityModel.Tokens, hosts and tests included (37 errors on one build).
+      that reaches Microsoft.IdentityModel.Tokens, hosts and tests included (37 errors on main at
+      092b296: a local build 2026-12-10, the CI logs read 2026-12-15).
       The advisory covers 10.0.0 through 10.0.15 (and 11.0.0), so 10.0.16 is the lowest fixed
       version on the 10.0 line. Measured 2026-12-10 against the audit data NuGet serves
       (https://api.nuget.org/v3/vulnerabilities/index.json). Raise this pin, do not turn the audit
@@ -84,25 +92,28 @@
     <!--
       SMTP submission. MIT, and it replaces System.Net.Mail.SmtpClient in
       Boltway.Notifications.Smtp - that client cannot do implicit TLS, and Cloudflare Email
-      Service offers 465 with implicit TLS and nothing else. MimeKit comes with it.
+      Service offers 465 with implicit TLS and nothing else. MimeKit.Core comes with it.
 
-      4.18.2 because its MimeKit takes System.Security.Cryptography.Pkcs to 10.0.13; 4.18.0
-      resolved 10.0.0, which NuGet audit reports as NU1902 and NU1903 (GHSA-2fmv-rv2c-59x7,
-      GHSA-846f-f764-76mx), and that fails the build here. Measured 2026-11-03.
+      5.1.0 since 2026-12-15. Its MimeKit.Core declares no System.Security.Cryptography.Pkcs for
+      net10.0 (read from the nuspec, 2026-12-15), so the advisories that made 4.18.2 the floor on
+      the 4.x line do not reach it: 4.18.0 resolved Pkcs 10.0.0, which NuGet audit reports as
+      NU1902 and NU1903 (GHSA-2fmv-rv2c-59x7, GHSA-846f-f764-76mx), and that fails the build
+      here (measured 2026-11-03). With NuGet audit on, a build of this repository restored with
+      no report against 5.1.0 (measured 2026-12-15, in the pull request that took it, #123).
     -->
-    <PackageVersion Include="MailKit" Version="4.18.2" />
+    <PackageVersion Include="MailKit" Version="5.1.0" />
   </ItemGroup>
 
   <ItemGroup Label="Hosting and federation">
-    <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.12" />
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
     <PackageVersion Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" Version="10.0.10" />
     <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.10" />
   </ItemGroup>
 
   <ItemGroup Label="Diagnostics — the field report says undiagnosable failure is what kills deployments">
-    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.19.1" />
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.19.0" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.19.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.19.1" />
   </ItemGroup>
 
@@ -115,7 +126,7 @@
   </ItemGroup>
 
   <ItemGroup Label="Test">
-    <PackageVersion Include="coverlet.collector" Version="10.1.0" />
+    <PackageVersion Include="coverlet.collector" Version="10.1.1" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />

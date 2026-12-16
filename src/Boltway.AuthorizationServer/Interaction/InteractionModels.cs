@@ -744,7 +744,22 @@ public sealed record SessionLine(
     IReadOnlyList<string> Resources,
     DateTimeOffset CreatedAt,
     DateTimeOffset? LastRefreshedAt = null,
-    string? Device = null);
+    string? Device = null)
+{
+    /// <summary>
+    /// How many grants this row stands for: one, or more when authorizations that read the same
+    /// were written within <c>AuthorizationServerOptions.SessionMergeWindow</c> of each other.
+    /// </summary>
+    /// <remarks>
+    /// <b>A row that stands for several says so</b> (<see cref="InteractionText.SessionsFolded"/>),
+    /// because ending it ends all of them and nothing else on the row would tell a person that.
+    /// <see cref="CreatedAt"/> is the newest of them and <see cref="LastRefreshedAt"/> is the latest
+    /// renewal of any, so an older one that is still refreshing is not hidden behind a newer one.
+    /// An <see langword="init"/> property, so the constructor and <c>Deconstruct</c> are unchanged.
+    /// One when not set.
+    /// </remarks>
+    public int Grants { get; init; } = 1;
+}
 
 /// <summary>
 /// The self-service session list.
@@ -762,8 +777,10 @@ public sealed record SessionLine(
 /// Whether the reader has asked to end everything and is being asked whether they meant it.
 /// </param>
 /// <param name="EndedAll">
-/// How many were ended by the control that ends them all, or <see langword="null"/> when it has
-/// not just run. Zero is a real answer and is not <see langword="null"/>: somebody who pressed it
+/// How many grants the control that ends them all ended, or <see langword="null"/> when it has not
+/// just run. The control ends every active grant, hidden ones and the twins of a merged row
+/// included, so this can be more than the rows the page showed; the question the page asked says
+/// how many it does not list. Zero is a real answer and is not <see langword="null"/>: somebody who pressed it
 /// on an account with nothing to cut has still had their question answered.
 /// </param>
 /// <remarks>
@@ -797,7 +814,27 @@ public sealed record SessionsPageModel(
     string? Nonce,
     TimeSpan AccessTokenLifetime,
     bool Confirming = false,
-    int? EndedAll = null);
+    int? EndedAll = null)
+{
+    /// <summary>
+    /// How many active grants the page stopped listing because by the configured lifetimes they should
+    /// have expired. A grant folded into another row is not counted: that row says how many it stands
+    /// for (<see cref="SessionLine.Grants"/>).
+    /// </summary>
+    /// <remarks>
+    /// They are still active in the store, so the control that ends everything reaches them.
+    /// <b>A page with no row and a non-zero count still offers that control.</b> A renderer that
+    /// draws it only beside a row leaves a person whose every grant is hidden, and who has the most
+    /// reason to doubt an empty list, with nothing to press. A renderer must also say the hidden ones
+    /// are ended too when it asks the question (<see cref="InteractionText.SessionsEndAllQuestionHidden"/>),
+    /// and that they exist when it lists rows beside them
+    /// (<see cref="InteractionText.SessionsHiddenNote"/>). An <see langword="init"/> property rather
+    /// than a constructor parameter, so the constructor and <c>Deconstruct</c> a compiled renderer or
+    /// test already calls are unchanged. Zero when nothing is hidden, which is also what
+    /// code that builds the model without setting it says.
+    /// </remarks>
+    public int HiddenSessions { get; init; }
+}
 
 /// <summary>One standing approval, as the page draws it.</summary>
 /// <param name="ClientId">Who was approved. Plain text; the renderer encodes.</param>

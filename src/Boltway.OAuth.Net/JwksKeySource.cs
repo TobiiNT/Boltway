@@ -59,6 +59,33 @@ public sealed class JwksKeySourceOptions
     /// is checked before its <c>jwks_uri</c> is read.
     /// </remarks>
     public string JwksUri { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Whether <c>AddJwksSigningKeys</c> refuses to start the host when its first fetch yields no
+    /// keys. On by default.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>On is the right answer for a host that does nothing but verify tokens.</b> With no keys
+    /// every request is a 401 that re-authenticating cannot fix, and a container that will not
+    /// start is restarted and shows up in the logs as what it is.
+    /// </para>
+    /// <para>
+    /// <b>Off is for a host that serves more than that.</b> A process that also receives webhooks
+    /// next to an MCP endpoint loses the webhooks when the authorization server is unreachable
+    /// at boot, and the webhooks never needed its keys. Off, the primer logs a warning with the
+    /// refresh outcome and the host starts. The key source is read-driven, so the next request that
+    /// finds it empty starts a refresh (bounded by <see cref="MinimumRefreshInterval"/>), and it
+    /// recovers without a restart; until then token validation answers 401, which is what a
+    /// resource server with no keys has to say. This option does not change that, and it does not
+    /// change <see cref="JwksKeySource.CurrentKeys"/>, which never throws either way.
+    /// </para>
+    /// <para>
+    /// Only the primer reads it. A <see cref="JwksKeySource"/> built by hand and refreshed by the
+    /// host's own startup code decides for itself what an empty <c>RefreshAsync</c> means.
+    /// </para>
+    /// </remarks>
+    public bool RequireKeysAtStartup { get; set; } = true;
 }
 
 /// <summary>What a refresh did.</summary>

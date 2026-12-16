@@ -306,6 +306,16 @@ public sealed class ClientAuthenticator(
         return registered switch
         {
             ClientAuthMethod.None => Public(client, basic, hasSecretInBody, hasAssertion),
+            // A service account is registered for the header and takes the body form too: it is the
+            // same secret over the same TLS, and a caller that holds only a client id and a secret
+            // (a proxy that exchanges them for a token on its own) sends them as form fields. Only
+            // when no header came, so a request that carries both is judged as the header form,
+            // exactly as before, and only where the deployment offers the method, so removing it
+            // from the list turns this off with the advertisement. Not widened to a client with no
+            // owner: that registration is an interactive client's, and says Basic.
+            ClientAuthMethod.ClientSecretBasic when !basic && hasSecretInBody
+                    && client.Owner is not null && _enabled.Contains(ClientAuthMethod.ClientSecretPost)
+                => await PostSecretAsync(client, context, hasSecretInBody, cancellationToken),
             ClientAuthMethod.ClientSecretBasic => await SecretAsync(client, basic, parsed.Secret, usedHeader: true, cancellationToken),
             ClientAuthMethod.ClientSecretPost => await PostSecretAsync(client, context, hasSecretInBody, cancellationToken),
 
@@ -401,7 +411,13 @@ public sealed class ClientAuthenticator(
                     ReasonCode.ClientCredentialsMissing,
                     OAuthErrorCode.InvalidClient,
                     "This client must authenticate with a client secret.",
-                    $"client_id={client.ClientId.Value}; used_header={usedHeader}"),
+                    // Whether a header arrived, not which method the client is registered for.
+                    // `usedHeader` is the registered method, and it still decides the challenge
+                    // below; logging it here read as "the header came" for a client registered
+                    // for client_secret_basic that sent its secret in the body, which sent an
+                    // operator looking for a wrong secret instead of a missing header (measured
+                    // 2026-12-07 on a live deployment).
+                    $"client_id={client.ClientId.Value}; used_header={usedHeader && presented}"),
                 usedHeader);
         }
 

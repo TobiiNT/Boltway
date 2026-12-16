@@ -1,3 +1,5 @@
+using System.Net;
+using System.Text.RegularExpressions;
 using Boltway.AuthorizationServer.Configuration;
 using Boltway.AuthorizationServer.Interaction;
 
@@ -697,6 +699,195 @@ public abstract class InteractionRendererContract
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // /me/sessions - grants the page does not draw as a row of their own
+    // ─────────────────────────────────────────────────────────────────────────
+    //
+    // `RenderSessions` is a default interface member, so a renderer that never wrote this page
+    // inherits the library's and passes everything below by construction. These checks are for the
+    // renderer that did write it: the page stopped listing every active grant in 0.9.0 (lapsed ones
+    // are hidden, ones written together are folded into one row), and a renderer written against
+    // the earlier model compiles unchanged and draws a page that reads as complete while two things
+    // are missing. Both are values the server put on the model (SessionsPageModel.HiddenSessions
+    // and SessionLine.Grants), so, as with the disabled-provider reason above, the number is
+    // asserted and the sentence around it is not.
+    //
+    // The numbers are small on purpose: 37 and 7 have no thousands separator for a locale to
+    // regroup, and they are looked for as whole digit runs so that a timestamp does not satisfy
+    // them. Every check is a difference between two renders that vary one field, which is what
+    // makes a count the page already shows for another reason (a date, a lifetime) irrelevant.
+
+    /// <summary>
+    /// A page with no row but hidden grants still offers to end everything.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The person with the most reason to doubt an empty list is the one whose every grant is hidden,
+    /// and a control drawn only beside a row leaves them nothing to press. The control reaches the
+    /// hidden grants (it revokes every active grant for the subject), so withholding it withholds the
+    /// only way to act on them from this page.
+    /// </para>
+    /// <para>
+    /// The field name and value are wire constants the endpoint reads (<c>all</c>, <c>ask</c>), not
+    /// wording, so they are asserted as such: a button named anything else posts a form the
+    /// endpoint takes for a single-grant request and ends nothing.
+    /// </para>
+    /// </remarks>
+    [Fact]
+    public void Sessions_offer_to_end_everything_when_no_row_is_drawn_but_grants_are_hidden()
+    {
+        var html = NewRenderer().RenderSessions(Sessions(rows: 0, hidden: HiddenGrants));
+
+        Assert.True(
+            EndAllField.IsMatch(html) && EndAllAsk.IsMatch(html),
+            $"{nameof(SessionsPageModel.HiddenSessions)} was {HiddenGrants}, the page lists no row, and "
+            + "it draws no control named all with the value ask. A person whose every grant is hidden "
+            + "has nothing to press, and the control is the only way to end them from this page.");
+    }
+
+    /// <summary>
+    /// The control beside it: nothing listed and nothing hidden offers nothing to end.
+    /// </summary>
+    /// <remarks>
+    /// Without this a renderer that always draws the control passes the case above, and a person
+    /// with no session at all is offered a button that does nothing, on the page they open when
+    /// they are already alarmed and will read any control as the response.
+    /// </remarks>
+    [Fact]
+    public void Sessions_offer_nothing_to_end_when_nothing_is_listed_and_nothing_is_hidden()
+    {
+        var html = NewRenderer().RenderSessions(Sessions(rows: 0, hidden: 0));
+
+        Assert.False(
+            EndAllField.IsMatch(html),
+            $"{nameof(SessionsPageModel.HiddenSessions)} was 0 and the page lists no row, and it still "
+            + "draws a control named all. There is nothing for it to end.");
+    }
+
+    /// <summary>With no row, the page says how many grants it is not listing.</summary>
+    /// <remarks>
+    /// <para>
+    /// Differential on the count, so the sentence is the renderer's to write in any language. A page
+    /// that says "none listed" and stops leaves somebody wondering whether the list failed to load
+    /// or whether they have nothing, and only the number answers that.
+    /// </para>
+    /// <para>
+    /// <b>What this cannot ask is whether the sentence beside the number is true.</b> The grants are
+    /// still active, so a page that says no application has access is wrong about the one thing the
+    /// reader came to learn, and a renderer that says it and then prints the count passes. A check
+    /// that tried to catch that without reading the words would also refuse a renderer that keeps a
+    /// neutral "nothing is listed" and adds the count, which is correct, so it is left to the
+    /// renderer's author and to <see cref="InteractionText.SessionsNoneListed"/>, which says what the
+    /// library's page says instead.
+    /// </para>
+    /// </remarks>
+    [Fact]
+    public void Sessions_with_no_row_say_how_many_grants_are_not_listed()
+    {
+        var renderer = NewRenderer();
+
+        var hidden = Markup.Text(renderer.RenderSessions(Sessions(rows: 0, hidden: HiddenGrants)));
+        var quiet = Markup.Text(renderer.RenderSessions(Sessions(rows: 0, hidden: 0)));
+
+        Assert.True(
+            Occurrences(hidden, HiddenGrants) > Occurrences(quiet, HiddenGrants),
+            $"{nameof(SessionsPageModel.HiddenSessions)} was {HiddenGrants} and the page does not "
+            + "contain that number. A page that lists nothing and does not say why reads as an account "
+            + "with nothing on it.");
+    }
+
+    /// <summary>
+    /// The question that asks whether to end everything counts the hidden grants it will also end.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The question asked of a reader is "end every session above?", and above is a list that
+    /// leaves some out. Answering yes ends them too, so a question that does not say so asks for
+    /// consent to less than it does, on the one control that ends the application the reader is
+    /// using.
+    /// </para>
+    /// <para>
+    /// Measured on the text blocks the page has when it is asking and did not have when it was
+    /// listing: one of them has to carry the count. Counting appearances instead would fail a
+    /// renderer that drops the note beside the rows while it asks (the question carries the count,
+    /// and the note is gone) and would pass one that prints the count on the button that opens the
+    /// question. What this accepts is any new block with the count, so a renderer that moves the
+    /// note to a different block when it asks passes without having changed the question.
+    /// </para>
+    /// </remarks>
+    [Fact]
+    public void Sessions_confirmation_says_how_many_hidden_grants_it_also_ends()
+    {
+        var renderer = NewRenderer();
+
+        var asking = TextBlocks(renderer.RenderSessions(
+            Sessions(rows: 1, hidden: HiddenGrants, confirming: true)));
+        var listing = TextBlocks(renderer.RenderSessions(
+            Sessions(rows: 1, hidden: HiddenGrants, confirming: false)));
+
+        Assert.True(
+            asking.Except(listing).Any(block => Occurrences(block, HiddenGrants) > 0),
+            $"{nameof(SessionsPageModel.HiddenSessions)} was {HiddenGrants} and nothing the page adds "
+            + "when it asks whether to end everything contains that number. Ending everything ends "
+            + "the hidden grants too, and the question has to say so.");
+    }
+
+    /// <summary>A row that stands for several grants says how many.</summary>
+    /// <remarks>
+    /// Grants written seconds apart that read the same are drawn as one row, and ending the row ends
+    /// all of them, which nothing else on the row would tell a person. The count is
+    /// <see cref="SessionLine.Grants"/>, so it is asserted; and the page has to have said something
+    /// beyond the digit, since a bare number beside a row is not a sentence about what it means.
+    /// </remarks>
+    [Fact]
+    public void Sessions_row_says_how_many_grants_it_stands_for()
+    {
+        var renderer = NewRenderer();
+
+        var folded = Markup.Text(renderer.RenderSessions(Sessions(rows: 1, hidden: 0, grants: FoldedGrants)));
+        var single = Markup.Text(renderer.RenderSessions(Sessions(rows: 1, hidden: 0, grants: 1)));
+
+        Assert.True(
+            Occurrences(folded, FoldedGrants) > Occurrences(single, FoldedGrants),
+            $"{nameof(SessionLine.Grants)} was {FoldedGrants} and the row does not contain that number. "
+            + "Ending the row ends every grant it stands for, and the reader has no other way to know.");
+
+        var added = folded.Length - single.Length;
+
+        Assert.True(
+            added >= Qualification,
+            $"{nameof(SessionLine.Grants)} of {FoldedGrants} changed the row by {added} characters. "
+            + "The count has to come with something saying what it means.");
+    }
+
+    /// <summary>
+    /// Beside its rows, the page says there are grants it does not list.
+    /// </summary>
+    /// <remarks>
+    /// A reader who sees three rows and is not told of the others is reading a list that says less
+    /// than the control below it does: "end every session" reaches grants the list never showed.
+    /// </remarks>
+    [Fact]
+    public void Sessions_with_rows_say_that_other_grants_are_not_listed()
+    {
+        var renderer = NewRenderer();
+
+        var hidden = Markup.Text(renderer.RenderSessions(Sessions(rows: 1, hidden: HiddenGrants)));
+        var quiet = Markup.Text(renderer.RenderSessions(Sessions(rows: 1, hidden: 0)));
+
+        Assert.True(
+            Occurrences(hidden, HiddenGrants) > Occurrences(quiet, HiddenGrants),
+            $"{nameof(SessionsPageModel.HiddenSessions)} was {HiddenGrants} and the page, which lists a "
+            + "row, does not contain that number.");
+
+        var added = hidden.Length - quiet.Length;
+
+        Assert.True(
+            added >= Qualification,
+            $"{nameof(SessionsPageModel.HiddenSessions)} changed the page by {added} characters. "
+            + "The number has to come with something saying what it counts.");
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Encoding
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -886,4 +1077,68 @@ public abstract class InteractionRendererContract
         EmailVerified = false,
         VerifyEmailUrl = AuthorizationServerPaths.MeEmailVerify,
     };
+
+    // Private, unlike the fixtures above, and that is the point of the difference: a name added to a
+    // shipped base class can collide with one a deployment already has on its derived test class,
+    // and a collision is a CS0108 warning in a build that treats warnings as errors. The sessions
+    // fixtures are this suite's own business; nothing a customer writes needs them.
+
+    /// <summary>How many hidden grants the fixture reports. Two digits, so no locale regroups it.</summary>
+    private const int HiddenGrants = 37;
+
+    /// <summary>How many grants the folded row stands for. One digit, for the same reason.</summary>
+    private const int FoldedGrants = 7;
+
+    /// <summary>The field the end-everything buttons carry, read by <c>POST /me/sessions</c>.</summary>
+    private static readonly Regex EndAllField = new(@"name\s*=\s*[""']all[""']");
+
+    /// <summary>The value that asks the question rather than answering it.</summary>
+    private static readonly Regex EndAllAsk = new(@"value\s*=\s*[""']ask[""']");
+
+    /// <summary>
+    /// The sessions page for an account with <paramref name="rows"/> drawn rows, each standing for
+    /// <paramref name="grants"/> grants, and <paramref name="hidden"/> more the page does not draw.
+    /// </summary>
+    private static SessionsPageModel Sessions(int rows, int hidden, int grants = 1, bool confirming = false) =>
+        new(
+            [
+                .. Enumerable.Range(0, rows).Select(i => new SessionLine(
+                    "grant-" + i,
+                    "client-" + i,
+                    "client.example",
+                    [new ConsentScope("docs:read", "Read the knowledge base", true)],
+                    ["https://mcp.example.com/mcp"],
+                    new DateTimeOffset(2026, 12, 2, 9, 30, 0, TimeSpan.Zero))
+                {
+                    Grants = grants,
+                }),
+            ],
+            Ended: false,
+            AntiforgeryFieldName: "__RequestVerificationToken",
+            AntiforgeryToken: "a-token-value",
+            Nonce: null,
+            AccessTokenLifetime: TimeSpan.FromMinutes(10),
+            Confirming: confirming)
+        {
+            HiddenSessions = hidden,
+        };
+
+    /// <summary>How many times <paramref name="number"/> appears as a whole run of digits.</summary>
+    /// <remarks>
+    /// Whole runs, so that 7 is not found inside 2026 or 37 inside a timestamp's fraction.
+    /// </remarks>
+    private static int Occurrences(string text, int number) =>
+        Regex.Count(text, $@"(?<!\d){number}(?!\d)");
+
+    /// <summary>The page's text split at its tags, so a sentence is one entry rather than part of a run.</summary>
+    /// <remarks>
+    /// <see cref="Markup.Text"/> joins everything with spaces, which is right for asking whether a
+    /// word appears and useless for asking whether a sentence was replaced.
+    /// </remarks>
+    private static HashSet<string> TextBlocks(string html) =>
+    [
+        .. Regex.Split(html, "<[^>]*>")
+            .Select(block => (WebUtility.HtmlDecode(block) ?? string.Empty).Trim())
+            .Where(block => block.Length > 0),
+    ];
 }

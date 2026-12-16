@@ -1203,8 +1203,10 @@ public sealed partial class AdminSurfaceTests
 
         foreach (var (handle, withService) in new[] { ("svc-one", true), ("plain", false), ("svc-two", true) })
         {
+            // A service client is only issued to an account marked a service.
             var created = await fixture.Client.PostAsJsonAsync(
-                new Uri("/admin/users", UriKind.Relative), new { handle, role = "operator" });
+                new Uri("/admin/users", UriKind.Relative),
+                new { handle, role = "operator", kind = withService ? "service" : "person" });
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
 
             if (withService)
@@ -1316,8 +1318,10 @@ public sealed partial class AdminSurfaceTests
 
         foreach (var (handle, role) in new[] { ("boss", "founder"), ("worker", "employee"), ("ops", "operator") })
         {
+            // ops holds a service client, which is only issued to an account marked a service.
             var created = await fixture.Client.PostAsJsonAsync(
-                new Uri("/admin/users", UriKind.Relative), new { handle, role });
+                new Uri("/admin/users", UriKind.Relative),
+                new { handle, role, kind = handle == "ops" ? "service" : "person" });
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         }
 
@@ -1490,6 +1494,12 @@ public sealed partial class AdminSurfaceTests
     {
         await using var fixture = await StartAsync();
         await SeedProtectedAsync(fixture);
+
+        // A service client is only issued to an account marked a service, and a proposal for one is
+        // refused when it is made, so the account is marked first.
+        SignedInAs("Bearer", AdminScopes.Write);
+        Assert.Equal(HttpStatusCode.OK, (await PatchAsync(fixture, "worker", new { kind = "service" })).StatusCode);
+
         var id = await ProposeAsync(fixture, AdminProposalActions.ServiceAccountIssue, "worker",
             new() { ["scopes"] = new System.Text.Json.Nodes.JsonArray(AdminScopes.Read) });
 

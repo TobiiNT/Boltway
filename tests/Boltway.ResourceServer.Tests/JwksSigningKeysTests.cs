@@ -3,6 +3,7 @@ using Boltway.OAuth.Net;
 using Boltway.OAuth.Primitives.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Xunit;
 using Boltway.ResourceServer.DependencyInjection;
@@ -55,14 +56,24 @@ public sealed class JwksSigningKeysTests
     /// a scripted one. The replacement is registered <i>before</i> the extension runs, so this also
     /// exercises the TryAdd: a deployment that brings its own transport keeps it.
     /// </summary>
-    private static IHost Host(FetchOutcome jwks, FetchOutcome? discovery = null)
+    private static IHost Host(
+        FetchOutcome jwks,
+        FetchOutcome? discovery = null,
+        Action<JwksKeySourceOptions>? configure = null,
+        ILoggerProvider? logs = null)
     {
         var services = new ServiceCollection();
-        services.AddLogging();
+        services.AddLogging(b =>
+        {
+            if (logs is not null)
+            {
+                b.AddProvider(logs);
+            }
+        });
         services.AddSingleton<IUpstreamEndpointClient>(
             new ScriptedUpstream(discovery ?? Json(Discovery()), jwks));
         services.AddSingleton<IHostLifetime, NoopLifetime>();
-        services.AddJwksSigningKeys(Issuer);
+        services.AddJwksSigningKeys(Issuer, configure);
 
         return new HostBuilder()
             .ConfigureServices((_, s) =>
@@ -130,6 +141,72 @@ public sealed class JwksSigningKeysTests
     }
 
     /// <summary>
+    /// Refusing to start is the default, and it stays the default: a host that never says anything
+    /// about the option gets the behaviour every other test in this class pins.
+    /// </summary>
+    [Fact]
+    public void Refusing_to_start_without_keys_is_the_default()
+    {
+        Assert.True(new JwksKeySourceOptions().RequireKeysAtStartup);
+    }
+
+    /// <summary>
+    /// A host that serves something besides the tokens this key set verifies (a webhook receiver
+    /// next to an MCP endpoint, say) can ask for the failure to be a warning, so an authorization
+    /// server that is down at boot does not take the other routes with it. The key source keeps
+    /// trying on the requests that find it empty, so it recovers without a restart.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(NothingUsable))]
+    public async Task A_key_set_with_nothing_usable_only_warns_when_keys_are_not_required(string body)
+    {
+        var logs = new CapturingLogs();
+        using var host = Host(Json(body), configure: o => o.RequireKeysAtStartup = false, logs: logs);
+
+        await host.StartAsync(CancellationToken.None);
+
+        var options = host.Services.GetRequiredService<IOptions<RsOptions>>().Value;
+        Assert.NotNull(options.SigningKeySource);
+        Assert.Empty(options.SigningKeySource!());
+        Assert.Contains(logs.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("Started without signing keys", StringComparison.Ordinal));
+
+        await host.StopAsync(CancellationToken.None);
+    }
+
+    /// <summary>Same for a fetch that failed outright, which is the case the option exists for.</summary>
+    [Fact]
+    public async Task A_failed_fetch_only_warns_when_keys_are_not_required()
+    {
+        var logs = new CapturingLogs();
+        using var host = Host(new FetchOutcome.NotOk(503), configure: o => o.RequireKeysAtStartup = false, logs: logs);
+
+        await host.StartAsync(CancellationToken.None);
+
+        Assert.Contains(logs.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("503", StringComparison.Ordinal));
+
+        await host.StopAsync(CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Control for the two above: turning the requirement off does not turn the keys off. A set
+    /// with a key in it still installs, and nothing is logged as a warning.
+    /// </summary>
+    [Fact]
+    public async Task Keys_that_are_there_still_install_when_keys_are_not_required()
+    {
+        var logs = new CapturingLogs();
+        using var host = Host(Json(GoodJwks()), configure: o => o.RequireKeysAtStartup = false, logs: logs);
+
+        await host.StartAsync(CancellationToken.None);
+
+        var options = host.Services.GetRequiredService<IOptions<RsOptions>>().Value;
+        Assert.Single(options.SigningKeySource!());
+        Assert.DoesNotContain(logs.Entries, e => e.Level >= LogLevel.Warning);
+
+        await host.StopAsync(CancellationToken.None);
+    }
+
+    /// <summary>
     /// The wiring resolves without anything else registered, and that is the regression this test
     /// exists for. Moving the fetch behind the guarded client made this extension depend on
     /// <see cref="IUpstreamEndpointClient"/>, which at the time only the federation package
@@ -180,6 +257,39 @@ public sealed class JwksSigningKeysTests
         // rather than answering plausibly, so a future caller that does POST is a failed test.
         public Task<FetchOutcome> PostFormAsync(UpstreamFormRequest request, CancellationToken cancellationToken) =>
             throw new NotSupportedException("The key source fetches documents only.");
+    }
+
+    /// <summary>Collects what the primer logs, so a test can tell a warning from silence.</summary>
+    private sealed class CapturingLogs : ILoggerProvider
+    {
+        public List<(LogLevel Level, string Message)> Entries { get; } = [];
+
+        public ILogger CreateLogger(string categoryName) => new Capture(Entries);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class Capture(List<(LogLevel Level, string Message)> entries) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(
+                LogLevel logLevel,
+                EventId eventId,
+                TState state,
+                Exception? exception,
+                Func<TState, Exception?, string> formatter)
+            {
+                lock (entries)
+                {
+                    entries.Add((logLevel, formatter(state, exception)));
+                }
+            }
+        }
     }
 
     /// <summary>Keeps <c>IHost.StartAsync</c> from waiting on a console lifetime.</summary>

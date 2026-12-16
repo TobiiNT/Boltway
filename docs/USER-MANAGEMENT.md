@@ -561,6 +561,23 @@ no sanitising as a column value or a cache key.
 > (`/account/sessions`), where a *view* is the requirement; it is `ListForSubjectAsync`, additive on
 > the same interface as predicted, and step 8 added it.
 >
+> **The page is a narrower view than the API, on purpose.** `ListForSubjectAsync` answers "not
+> revoked", and nothing but a revocation ends a grant, so an application that never asks for
+> `offline_access` left one row per sign-in that read as open after its only token was dead.
+> `/me/sessions` draws a grant only while it can still produce a token, by an estimate from the
+> option lifetimes (`SessionListing.IsLive`; a service account acting as the person, which has no
+> refresh token and one reused grant, is always drawn). Lowering a lifetime can hide a session that
+> still works, for at most the difference between the old value and the new one. Grants that read
+> the same (client, scope, resources, raw `User-Agent`) are one row only when they were also written
+> within `SessionMergeWindow` of each other (five seconds by default): the browser string is chosen
+> by the client, so without the window a holder of a grant could fold it into somebody else's row.
+> A folded row shows the latest renewal of any grant behind it and how many it stands for, and ending
+> it ends all of them. Hiding is not revoking: a hidden grant is still active and every control that
+> ends everything reaches it (the page's own "None of this was me" button is drawn whenever any grant
+> is active, shown or hidden, by `SessionsPageModel.HiddenSessions`). `/account/sessions` applies
+> neither rule and keeps one entry per active grant. Nothing sweeps old grants out of the store; the
+> table still grows.
+>
 > **What it reaches, exactly.** Refresh chains die immediately: the refresh handler loads the grant
 > and refuses when it is not active. Access tokens already issued **keep working until they
 > expire** - they are signed rather than looked up, and `IsRevokedAsync`, which exists for a

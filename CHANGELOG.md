@@ -18,19 +18,243 @@ Three conventions, because a changelog nobody can rely on is worse than none:
 
 ## [0.9.0]
 
-0.9.0 rather than 0.8.1, because one group of consumers can be broken at restore (the entry
-below says which); no public signature changed or was added, so code compiled against 0.8.0
-links unchanged.
+0.9.0 rather than 0.8.1, because a consumer that pins one of the packages below under the floor
+these entries raise can be broken at restore (the entries marked Breaking below say which); no
+Boltway public signature was removed or changed, so code that uses only Boltway types links
+unchanged (`SessionsPageModel` and `SessionLine` gain a property each, `InteractionText` four
+constants, `AuthorizationServerOptions` and `JwksKeySourceOptions` one option each and
+`InteractionRendererContract` six public test methods); code compiled against 0.8.0 that also used MimeKit or MailKit types through this
+package's transitive references needs a rebuild and may need changes (see the first entry; assumed
+from how the assemblies are split, not built against a consumer project). One page draws fewer rows
+than before, which a deployment that themed it or tested it by counting rows can notice. A
+deployment that runs `InteractionRendererContract` against a `RenderSessions` of its own can see its
+suite fail on upgrading to 0.9.0, because the contract now holds that page to the two properties
+it gained, `HiddenSessions` and `Grants` (first entry under Added). Creating a service client for an account that is not marked a
+service is now refused, which is a change of behaviour and not of signature: see the first entry under
+Changed.
+
+### Added
+
+- **`JwksKeySourceOptions.RequireKeysAtStartup`: `AddJwksSigningKeys` can start a host whose first
+  key fetch found no keys, with a warning instead of a startup failure.**
+  The primer that `AddJwksSigningKeys` always registers throws when the first fetch yields no
+  signing key, and there was no way to turn that off, so a host that serves webhooks next to an MCP
+  endpoint lost its webhooks whenever the authorization server was unreachable at boot (found
+  2026-12-15 on 0.5.1 by a consumer that had to re-register the key source, its fetch client and
+  the options hook by hand to get around it). Set it to `false` and the primer logs one warning
+  (event id 201, `JwksSigningKeysMissing`) carrying the refresh outcome, and the host starts. Token
+  validation answers 401 until a refresh finds keys, and the key source starts one on the next
+  request that finds it empty, bounded by `MinimumRefreshInterval`, so it recovers without a
+  restart. The default is `true`, the behaviour of every earlier version. Measured 2026-12-15 with
+  `JwksSigningKeysTests`: a key set that parses to nothing and a 503 both start with the option
+  off and throw with it on. Not measured: a host in production, or what a deployment's health check
+  should say in the window before the first refresh succeeds.
+
+- **`InteractionRendererContract` holds a renderer to the `/me/sessions` additions of this release:
+  six new checks, for a deployment that replaced `RenderSessions`.**
+  The contract had no case for `RenderSessions` at all, so a custom renderer was asserted on every
+  other page and not on this one, and `SessionsPageModel.HiddenSessions` and `SessionLine.Grants`
+  were checked only against `DefaultInteractionRenderer`. A renderer written against the 0.8.0
+  model compiles unchanged and draws a page that looks complete while it leaves out how many grants
+  it does not list and which row ends several. The checks are
+  `Sessions_offer_to_end_everything_when_no_row_is_drawn_but_grants_are_hidden`,
+  `Sessions_offer_nothing_to_end_when_nothing_is_listed_and_nothing_is_hidden`,
+  `Sessions_with_no_row_say_how_many_grants_are_not_listed`,
+  `Sessions_confirmation_says_how_many_hidden_grants_it_also_ends`,
+  `Sessions_row_says_how_many_grants_it_stands_for` and
+  `Sessions_with_rows_say_that_other_grants_are_not_listed`. Like the rest of the contract they
+  assert no wording: each compares two renders that differ in one field, the counts are looked for
+  as whole runs of digits, and the one name and value asserted (`all`, `ask`) are what `POST
+  /me/sessions` reads. **What they cannot ask is whether a sentence beside a count is true:** a
+  renderer that tells somebody whose every grant is hidden that no application has access, and then
+  prints the count, passes. A check that refused it without reading the words would also refuse a
+  neutral "nothing is listed" with the count beside it, which is correct.
+  **Public surface added, nothing removed or re-signatured:** the six methods above on
+  `InteractionRendererContract`. The version does not move for it: 0.9.0 is not on the feed
+  (`https://api.nuget.org/v3-flatcontainer/boltway.interaction.testing/index.json` lists up to
+  0.8.0, read 2026-12-15), and the baseline stays 0.8.0, against which the change is additions only.
+  **A deployment that derives `InteractionRendererContract` and writes its own `RenderSessions` can
+  see these fail after it upgrades, and `VERSIONING.md` says that is the package working rather than
+  a break;** each failure names the property the page left out. One that does not write it inherits
+  the library's page, which passes, because `RenderSessions` is a default member.
+  Measured here, 2026-12-15: `DefaultInteractionRenderer` and its themed form pass all six, and
+  `ContractCatchesDefectsTests` runs each against a renderer written to break exactly one of them
+  (an end-everything control only beside a row, one drawn with nothing to end, the hidden count
+  dropped from the empty page, from the confirmation and from the note beside the rows, and
+  `SessionLine.Grants` ignored) and requires that it fail; a renderer with a neutral "nothing is
+  listed" and the count beside it is the control that passes. Not measured: any deployment's own
+  renderer, or how many deployments have one.
+
+- **`admin_propose_account_kind` and the `account.kind` proposal: an administrator, or an agent asking
+  for one, can mark an existing account a person or a service, and a person approves it.**
+  `PATCH /admin/users/{handle}` already set the kind directly, but nothing on the admin MCP surface
+  or in the proposals the console decides could, which is the path an agent has. The payload is
+  `{"kind":"person"|"service"}` and the proposal is refused when made with `not_found`,
+  `invalid_request` (anything but exactly `person` or `service`) or `no_change`. Approving carries it
+  out through the same `UserAdministration.SetKindAsync`, so the audit line is the `user.kind` one.
+  Tokens already issued keep what they said until they expire. `AdminProposalActions.AccountKind`,
+  `AdministrationProposalTools.AccountKind` and `AdministrationStatus.NotAService` are the new
+  public names; a `switch` over `AdministrationStatus` with no default arm gets a warning for the
+  new member. Measured 2026-12-15 in `AdminSurfaceTests` and `ProposalToolsTests`: a proposal waits,
+  the client that asked cannot approve it, approving marks the account and audits it. Not measured:
+  the admin console against a real browser; it lists the action by name as it does every other.
+
+### Changed
+
+- **Breaking, for a caller that creates a service client for an account that is not marked a service:
+  `POST /admin/users/{handle}/service-account`, `admin_propose_service_account_issue` and
+  `UserAdministration.CreateServiceAccountAsync` now refuse it.** The REST call answers `409`
+  with `account_not_service`, the proposal is refused when it is made with the same code, and the
+  library returns `AdministrationStatus.NotAService` and audits a refused `client.create`. Mark the
+  account a service first (`PATCH /admin/users/{handle}` with `"kind":"service"`, or
+  `admin_propose_account_kind`). Why: a token's `principal_kind` is read from its owner's kind, so a
+  client issued to a person's account obtained tokens that did not say they were a machine, and a
+  resource server that creates a profile on the first sight of a subject created an ordinary user
+  for it. Measured 2026-12-08 on a deployment: the account was created without a kind, its client
+  was accepted, and the first token it obtained was provisioned as a standard user. **Rotating a
+  client an account already holds is not refused**, whatever its owner's kind is now, so a leaked
+  secret can still be replaced; that is a choice, and the refusal is easy to extend to rotation if
+  it should be. This reverses the documented decision that issuing a client leaves its owner alone
+  in one direction only: it still never marks the owner, it just no longer issues for one that is
+  unmarked. Not measured: any deployment other than the one above that holds a client for a
+  person-kind account, which this change leaves working and cannot find.
+
+- **A service account authenticates at `/token` with its secret in the request body (`client_secret_post`) as well as in a Basic header, and the discovery document now says so.**
+  `TokenEndpointAuthMethods` defaults to `none`, `client_secret_basic` and `client_secret_post`,
+  so `token_endpoint_auth_methods_supported` gains `client_secret_post` on a deployment that did
+  not set the list. Why: a client-credentials proxy that holds only a client id and a secret sends
+  them as form fields (measured 2026-12-07 on a deployment, where every request answered
+  `invalid_client` / `ClientCredentialsMissing` against an account registered for the header
+  alone), and RFC 6749 §2.3.1 and OAuth 2.1 §2.4.1 make the body form the one a server must
+  accept. The method was withheld from the default while no registration path could produce a client
+  that used it (N-06); this is that path, and the claim and the handler land together
+  (`ServiceAccountEndToEndTests`, `MetadataTests`).
+  **Scope is every service account, not a per-client choice**, and that is a choice: the stored
+  client record has no authentication-method column (`EfClientStore` derives the method from the
+  secret hash), so a per-client setting would be a migration in two storage providers and an admin
+  surface for a difference in where one secret travels, over the same TLS. A service account here is
+  a stored client with an owner; a client with no owner, a configured client and a CIMD client are
+  unchanged, and a request carrying both a header and a body secret is judged as the header form,
+  as before. Not measured: any caller other than the test host. A deployment that wants the header
+  alone removes `ClientSecretPost` from the list, which also removes the claim.
+
+- **Breaking, for a consumer that pins `MailKit` below 5.1.0, references `MimeKit` 4.x itself,
+  calls MailKit's own API through this package, uses through it the cryptography types `MimeKit`
+  brought, or sends to an address with no domain: `Boltway.Notifications.Smtp` now requires
+  MailKit 5.1.0, a major version, from 4.18.2.**
+  The nuspec declares `MailKit` 5.1.0 and `Boltway.Notifications` (read from a local pack,
+  2026-12-15). For net10.0, MailKit 5.1.0 declares `MimeKit.Core` 5.1.0 and `System.Formats.Asn1`
+  10.0.0 where 4.18.2 declared `MimeKit` 4.18.2 and `System.Formats.Asn1` 10.0.13, so that floor
+  goes down.
+  **The assembly `MimeKit` is no longer brought in**, and with it go the two packages it declared
+  for net10.0, `BouncyCastle.Cryptography` 2.7.0 and `System.Security.Cryptography.Pkcs` 10.0.13:
+  `MimeKit.Core` declares none. It carries the same message types (`MimeMessage` is in both) and
+  almost none of the S/MIME, PGP and DKIM types, which live in the `MimeKit.Cryptography` package
+  that the `MimeKit` meta-package brings (read from the nuspecs and the XML documentation in the
+  local package cache, 2026-12-15). A consumer that also references `MimeKit` 4.x directly should
+  expect duplicate types at compile time; one that used those cryptography types through this
+  package should reference `MimeKit.Cryptography`, or `MimeKit` 5.x, and the packages above
+  itself.
+  Code that calls MailKit's own API through this package's transitive reference meets MailKit 5's
+  changes: `SmtpClient.SendAsync` now takes an `ISendRequest` (such as `SmtpSendRequest`), and the
+  overloads that take a `MimeMessage` remain only as extension methods in
+  `MailKit.IMailTransportExtensions`, which need `using MailKit;` and are not binary compatible
+  (read from MailKit 5.1.0's XML documentation, 2026-12-15, and from a compile error in this
+  repository's sender, which has no such `using`). The sender's one change is `SendAsync(new
+  SmtpSendRequest(mail), ...)`.
+  **A mailbox address with no domain is, by MimeKit.Core's release notes, now refused when it is parsed (stated there; measured only on 5.1.0).** MimeKit.Core 5.1.0's
+  release notes say bare mailbox addresses without a domain are rejected by default; measured
+  2026-12-15 against the 5.1.0 packages, `MailboxAddress.Parse("someone")`, which the sender uses
+  for the recipient, throws `ParseException` while `someone@localhost` parses, and `new
+  MailboxAddress(name, "someone")`, which the sender uses for the sender, accepts it. Whether
+  4.18.2 accepted a bare recipient was not measured. A deployment that mails a recipient with no
+  domain, such as an internal relay that delivers to local names, should expect those sends to
+  fail.
+  No Boltway signature changed: `SmtpNotificationOptions.SocketOptions` still returns MailKit's
+  `SecureSocketOptions`, which the build compiles against unchanged. A consumer that pins
+  `MailKit` 4.x should expect a downgrade error (assumed from NuGet's documented behaviour). None
+  of the consumer effects above was built against a consumer project.
+  **STARTTLS was not measured against a live server.** MailKit's notes say SMTP now requires a
+  fresh capability exchange after STARTTLS (RFC 3207 already asks for one, so 4.x probably did it
+  too; the in-process test in `SmtpSendTests` was not run against 4.18.2). That test, against a
+  mail server inside the test process, pins that MailKit 5.1.0 upgrades before it offers the
+  credential and asks again afterwards (EHLO, STARTTLS, EHLO, AUTH), which says nothing about how
+  a provider answers. A test of `SmtpNotificationSender` over STARTTLS was not written, because
+  the sender has no way to say which certificate to trust and should not gain one.
+- **Breaking, for a consumer that pins one of these below the new floor: dependency floors rise in
+  fifteen packages, with no public signature change.** The nuspecs of 0.9.0 declare
+  `Microsoft.IdentityModel.Tokens` and `Microsoft.IdentityModel.JsonWebTokens` 8.25.0 (from 8.23.0)
+  in fourteen packages and in `Boltway.OAuth.Net` the `Tokens` package alone;
+  `Boltway.Storage.EntityFrameworkCore`, `.Sqlite` and `.PostgreSql` also declare
+  `Microsoft.EntityFrameworkCore` and `.Relational` 10.0.16 (from 10.0.10); `.Sqlite` declares
+  `Microsoft.EntityFrameworkCore.Sqlite` 10.0.16 and the four `SQLitePCLRaw` packages 2.1.14 (from
+  2.1.12); `.PostgreSql` declares `Npgsql.EntityFrameworkCore.PostgreSQL` and `Npgsql` 10.0.4 (from
+  10.0.3). Measured by diffing the nuspecs of a pack with and without these bumps, 2026-12-15. A
+  consumer that pins any of these below the new floor should expect a downgrade error; that is
+  assumed from NuGet's documented behaviour and was not measured against a consumer project.
+- Not packed, and not breaking: the hosts take `Microsoft.AspNetCore.Authentication.OpenIdConnect`
+  10.0.16, `OpenTelemetry.Extensions.Hosting` and `OpenTelemetry.Instrumentation.Runtime` 1.21.0
+  (`Instrumentation.AspNetCore` stays at 1.19.0 and `Exporter.OpenTelemetryProtocol` at 1.19.1), and
+  the tests `coverlet.collector` 10.1.1. Not taken: `Npgsql` 11.0.0, a major version; the EF Core
+  provider pinned here is 10.0.x and pairing it with Npgsql 11 was not tried.
+
+- **`/me/sessions` draws a session only while it can still produce a token, and draws grants written
+  seconds apart that read the same as one row.**
+  Before, the page listed every grant that had not been revoked, and nothing but a revocation ends a
+  grant, so a client that never asks for `offline_access` (and so has to run the whole flow again
+  each time its access token expires) left one row per sign-in for ever, each reading as open.
+  **Lapsed grants are not drawn.** A grant with no refresh token is listed for
+  `AuthorizationCodeLifetime` plus `AccessTokenLifetime` after it was written, and one with a
+  refresh token for `RefreshTokenLifetime` after the newest one was issued; a service account that
+  acts as the person (`client_credentials`, one reused grant, no refresh token) is always drawn.
+  Both are read from the options the server is running with, not from the token's own expiry, so **a
+  deployment that lowered one of those lifetimes since tokens were written can have a session that
+  still works hidden from the page**: tokens written under 90 days and read under 30 stop being
+  drawn at day 30 and work until day 90. A session is hidden for at most the difference between the
+  old value and the new one, and none is hidden for longer than the old value after the change.
+  Raising a lifetime hides rows late. The three options say so in their documentation.
+  **Grants that read the same are one row only when they were written close together.** They read
+  the same when client, scope, resources and approving browser are equal, the browser being compared
+  as the raw `User-Agent` string, which the client chooses; they fold when they were also written
+  within the new `AuthorizationServerOptions.SessionMergeWindow` of each other (five seconds by
+  default, between zero and a minute, zero draws every grant, identical timestamps included; the
+  container image does not expose it). Grants written minutes or days apart stay separate rows, so
+  an older one that is still refreshing is not hidden behind a newer one, and a holder of a grant
+  cannot fold it into somebody else's row by sending their browser string. A row that folds
+  several draws the newest creation time, the latest renewal of any of them and how many it stands
+  for; ending it ends all of them.
+  **Hiding is not revoking:** a hidden grant is still active in the store and is still ended by
+  "None of this was me", by a password change that revokes sessions, and by
+  `IGrantStore.RevokeAllForSubjectAsync`. The page draws that button whenever any grant is active,
+  shown or hidden, so a person whose every grant is hidden is still offered it; its question says
+  how many grants the page does not list (`InteractionText.SessionsEndAllQuestionHidden`). After it,
+  `SessionsPageModel.EndedAll` is, as before, the number of grants the store ended, so the sentence
+  matches the question the person answered.
+  **Public surface added, nothing removed or re-signatured.** `SessionsPageModel.HiddenSessions`
+  (active grants the page stopped listing as lapsed) and `SessionLine.Grants` (how many grants a row
+  stands for) are `init` properties, so both constructors and `Deconstruct` are unchanged; a custom
+  renderer should draw "None of this was me" when `HiddenSessions` is above zero as well as beside a
+  row, and say what the hidden count and `Grants` mean. `InteractionText` gains
+  `SessionsNoneListed`, `SessionsHiddenNote`, `SessionsFolded` and `SessionsEndAllQuestionHidden`,
+  each with one `{0}`; a deployment that ships its own translations of the page's texts must add
+  these four, or the English shows in their place. `GET /account/sessions` is unchanged and still
+  returns one entry per active grant, and `IGrantStore` is unchanged, so a custom store needs
+  nothing.
+  Not changed: nothing sweeps old grants out of the store, so the table still grows with every
+  sign-in; this is a view over it.
 
 ### Security
 
 - **Breaking, for a consumer that pins `Microsoft.Bcl.Cryptography` below 10.0.16: fifteen packages
-  now require 10.0.16 or later.** `Microsoft.IdentityModel.Tokens` 8.23.0 resolved
-  `Microsoft.Bcl.Cryptography` 10.0.2, which NuGet audit reports as a high-severity vulnerability
+  now require 10.0.16 or later.** Every package except `Boltway.Notifications`,
+  `Boltway.Notifications.Smtp`, `Boltway.OAuth.Primitives` and `Boltway.ResourceServer.Testing`
+  (read from the nuspecs of a local pack, 2026-12-15). `Microsoft.IdentityModel.Tokens` 8.23.0
+  resolved `Microsoft.Bcl.Cryptography` 10.0.2, which NuGet audit reports as a high-severity vulnerability
   (GHSA-jhxf-6qff-p2jg, `NU1903`; the advisory covers 10.0.0 through 10.0.15 and 11.0.0). This
-  repository treats audit warnings as errors, so its own restore of 0.8.0 failed (measured
-  2026-12-15, 37 errors). The central transitive pin in `Directory.Packages.props` is 10.0.16, the
-  lowest fixed version on the 10.0 line (measured 2026-12-10 against the audit data NuGet serves),
+  repository treats audit warnings as errors, so a build of this repository's source with
+  `<Version>` at 0.8.0 failed at restore with 37 errors (`main` at 092b296: a local build
+  2026-12-10 and the CI logs read 2026-12-15); the published 0.8.0 packages are not what failed.
+  The central transitive pin in `Directory.Packages.props` is 10.0.16, the lowest fixed version on the 10.0 line (measured 2026-12-10 against the audit data NuGet serves),
   and a pinned transitive version is written into each package's nuspec as a dependency (checked in
   the nuspecs, 2026-12-15). What this means for a consumer was **assumed from NuGet's documented
   behaviour and not measured against a consumer project (2026-12-15)**: that a consumer's restore

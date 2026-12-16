@@ -80,6 +80,17 @@ public enum AdministrationStatus
     /// does not exist.
     /// </remarks>
     NoPassword,
+
+    /// <summary>
+    /// The account is not marked a service, so it was refused a service client.
+    /// </summary>
+    /// <remarks>
+    /// Only <see cref="UserAdministration.CreateServiceAccountAsync"/> returns it, and only when it
+    /// would have created the account's first client. The way forward is
+    /// <see cref="UserAdministration.SetKindAsync"/>, which is why this is a status of its own
+    /// rather than <see cref="Gone"/> or an exception: the caller has something to do about it.
+    /// </remarks>
+    NotAService,
 }
 
 /// <summary>An account that was just created, and its password.</summary>
@@ -888,9 +899,15 @@ public sealed class UserAdministration(
     /// role change is.
     /// </para>
     /// <para>
-    /// <b>Creating a service account's client does not call this.</b> A client may act as a
-    /// person's own account - a credential for their own scripts - and changing what every token of
-    /// a person says as a side effect of issuing a secret would be a change nobody asked for.
+    /// <b>Creating a service account's client does not call this, and refuses an account that is
+    /// not marked a service.</b> A token's <c>principal_kind</c> comes from the owner's kind, and a
+    /// resource server that provisions on that claim sees an ordinary user where it should have seen
+    /// a machine - measured 2026-12-08, when a person-kind account was given a client and the first
+    /// token it obtained was provisioned as a standard user. Marking the account here as a side
+    /// effect of issuing a secret would change what every token of a person says without anybody
+    /// having asked, so the client is refused with <see cref="AdministrationStatus.NotAService"/>
+    /// and the administrator marks the account first, through this method or an
+    /// <see cref="AdminProposalActions.AccountKind"/> proposal.
     /// </para>
     /// <para>
     /// Tokens already issued keep what they said until they expire, as with a role.
@@ -1791,6 +1808,13 @@ public sealed class UserAdministration(
     /// So the caller names them, and whoever presses the button sees what they are granting.
     /// </para>
     /// <para>
+    /// <b>An account that is not marked a service is refused its first client</b> with
+    /// <see cref="AdministrationStatus.NotAService"/>, audited as a refused <c>client.create</c>.
+    /// Rotating a client that already exists is not refused, whatever its owner's kind is now: the
+    /// refusal is about issuing a credential nobody can provision correctly, and refusing the
+    /// rotation would leave a leaked secret with no remedy but deleting the client.
+    /// </para>
+    /// <para>
     /// <b>Calling it again rotates the secret rather than refusing.</b> The plaintext exists once,
     /// so "I lost it" has to have an answer, and the honest one is a new secret rather than an
     /// escrowed copy. The client id and the owner are unchanged, and the audit line says
@@ -1855,6 +1879,15 @@ public sealed class UserAdministration(
 
         var existing = await Clients.FindByOwnerAsync(account.Subject, cancellationToken)
             .ConfigureAwait(false);
+
+        if (existing is null && account.Kind is not AccountKind.Service)
+        {
+            await RecordAsync(actor, "client.create", realm, account.Subject, handle,
+                AdminAuditOutcome.Refused, "not_service " + KindDetail(account.Kind), cancellationToken)
+                .ConfigureAwait(false);
+
+            return new ServiceAccountResult(AdministrationStatus.NotAService);
+        }
 
         // Derived from the handle rather than random, so the id a person reads in a config file
         // says whose account it acts as. Reused on rotation, because the id is what a deployed

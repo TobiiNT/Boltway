@@ -134,7 +134,8 @@ every one of the three, which is `A-14` and is decided in one function rather th
 
 The two pages answer different questions and the difference is the point. `/me/consents` is what you
 agreed to: withdrawing means the client has to ask again, and it does **not** end access already
-granted. `/me/sessions` is what is currently granted, and ending one stops new tokens being issued.
+granted. `/me/sessions` is what is currently granted (sessions that can still produce a token, one row for
+each set that reads alike and was written within seconds), and ending one stops new tokens being issued.
 Each page says so and links to the other.
 
 ### `PASSWORD_RECOVERY` needs somewhere for the mail to go, and is refused without it
@@ -529,8 +530,10 @@ out rather than saying `"person"`. It is there so a resource server that creates
 first time it sees a subject knows whether it is looking at a process, without keeping its own list
 of client ids. It authorizes nothing: scope decides what the token may do, as for every other token.
 An account is marked with `"kind":"service"` on `POST /admin/users` or `PATCH /admin/users/{handle}`,
-audited as `user.kind`, and nothing else sets it - creating an account's client does not, because
-the account may be a person's own. Accounts that existed before the upgrade read as people until
+audited as `user.kind`, or by an approved `account.kind` proposal (`admin_propose_account_kind`), and nothing else sets
+it. Creating an account's client does not, and since 0.9.0 it is refused for an account that is not marked a
+service (`409 account_not_service`), because that client's tokens would carry no `principal_kind` and a resource
+server would provision an ordinary user for it; rotating a client the account already holds is not refused. Accounts that existed before the upgrade read as people until
 they are marked.
 
 None of this can restate a protocol claim. `JwtTokenMinter` refuses `sub`, `aud`, `scope` and the
