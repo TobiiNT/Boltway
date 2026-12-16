@@ -110,14 +110,20 @@ public static class JwksSigningKeysExtensions
             new ConfigureOptions<ProtectedResourceOptions>(o =>
                 o.SigningKeySource = sp.GetRequiredService<JwksKeySource>().CurrentKeys));
 
-        services.AddHostedService<JwksSigningKeyPrimer>();
+        // A factory rather than the type, because the one thing the primer needs from the options
+        // is a value read once at wiring time and the options object itself is not registered.
+        services.AddHostedService(sp => new JwksSigningKeyPrimer(
+            sp.GetRequiredService<JwksKeySource>(),
+            sp.GetRequiredService<ILogger<JwksSigningKeyPrimer>>(),
+            options.RequireKeysAtStartup));
 
         return services;
     }
 }
 
 /// <summary>
-/// Fetches once before the host serves traffic, and refuses to start without keys.
+/// Fetches once before the host serves traffic, and refuses to start without keys unless
+/// <see cref="JwksKeySourceOptions.RequireKeysAtStartup"/> says a warning is enough.
 /// </summary>
 /// <remarks>
 /// Nothing keeps fetching on a timer. <see cref="JwksKeySource.CurrentKeys"/> starts a background
@@ -128,7 +134,8 @@ public static class JwksSigningKeysExtensions
 /// </remarks>
 internal sealed partial class JwksSigningKeyPrimer(
     JwksKeySource source,
-    ILogger<JwksSigningKeyPrimer> logger) : IHostedService
+    ILogger<JwksSigningKeyPrimer> logger,
+    bool requireKeys) : IHostedService
 {
     /// <summary>
     /// Source-generated rather than a direct <c>LogInformation</c> call, because CA1873 is an error
@@ -144,6 +151,14 @@ internal sealed partial class JwksSigningKeyPrimer(
             Level = LogLevel.Information,
             Message = "Signing keys ready: {Count} trusted from the authorization server's JWKS.")]
         internal static partial void KeysReady(ILogger logger, int count);
+
+        [LoggerMessage(
+            EventId = 201,
+            EventName = "JwksSigningKeysMissing",
+            Level = LogLevel.Warning,
+            Message = "Started without signing keys, and every token is refused until a refresh "
+                + "finds some: {Reason}")]
+        internal static partial void KeysMissing(ILogger logger, string reason);
     }
 
     /// <inheritdoc />
@@ -154,11 +169,20 @@ internal sealed partial class JwksSigningKeyPrimer(
 
         if (count == 0)
         {
+            var reason = $"Refresh reported {refresh.Outcome}"
+                + (refresh.Detail is null ? "." : $": {refresh.Detail}");
+
+            if (!requireKeys)
+            {
+                Log.KeysMissing(logger, reason);
+
+                return;
+            }
+
             throw new InvalidOperationException(
                 "No signing keys could be fetched from the authorization server, so this connector "
                 + "would answer every request with a 401 that re-authenticating cannot fix. "
-                + $"Refresh reported {refresh.Outcome}"
-                + (refresh.Detail is null ? "." : $": {refresh.Detail}"));
+                + reason);
         }
 
         Log.KeysReady(logger, count);
