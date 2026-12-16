@@ -306,6 +306,16 @@ public sealed class ClientAuthenticator(
         return registered switch
         {
             ClientAuthMethod.None => Public(client, basic, hasSecretInBody, hasAssertion),
+            // A service account is registered for the header and takes the body form too: it is the
+            // same secret over the same TLS, and a caller that holds only a client id and a secret
+            // (a proxy that exchanges them for a token on its own) sends them as form fields. Only
+            // when no header came, so a request that carries both is judged as the header form,
+            // exactly as before, and only where the deployment offers the method, so removing it
+            // from the list turns this off with the advertisement. Not widened to a client with no
+            // owner: that registration is an interactive client's, and says Basic.
+            ClientAuthMethod.ClientSecretBasic when !basic && hasSecretInBody
+                    && client.Owner is not null && _enabled.Contains(ClientAuthMethod.ClientSecretPost)
+                => await PostSecretAsync(client, context, hasSecretInBody, cancellationToken),
             ClientAuthMethod.ClientSecretBasic => await SecretAsync(client, basic, parsed.Secret, usedHeader: true, cancellationToken),
             ClientAuthMethod.ClientSecretPost => await PostSecretAsync(client, context, hasSecretInBody, cancellationToken),
 
