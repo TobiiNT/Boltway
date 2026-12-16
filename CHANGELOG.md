@@ -22,8 +22,8 @@ Three conventions, because a changelog nobody can rely on is worse than none:
 these entries raise can be broken at restore (the entries marked Breaking below say which); no
 Boltway public signature was removed or changed, so code that uses only Boltway types links
 unchanged (`SessionsPageModel` and `SessionLine` gain a property each, `InteractionText` four
-constants, `AuthorizationServerOptions` one option and `InteractionRendererContract` six public
-test methods); code compiled against 0.8.0 that also used MimeKit or MailKit types through this
+constants, `AuthorizationServerOptions` and `JwksKeySourceOptions` one option each and
+`InteractionRendererContract` six public test methods); code compiled against 0.8.0 that also used MimeKit or MailKit types through this
 package's transitive references needs a rebuild and may need changes (see the first entry; assumed
 from how the assemblies are split, not built against a consumer project). One page draws fewer rows
 than before, which a deployment that themed it or tested it by counting rows can notice. A
@@ -34,6 +34,21 @@ service is now refused, which is a change of behaviour and not of signature: see
 Changed.
 
 ### Added
+
+- **`JwksKeySourceOptions.RequireKeysAtStartup`: `AddJwksSigningKeys` can start a host whose first
+  key fetch found no keys, with a warning instead of a startup failure.**
+  The primer that `AddJwksSigningKeys` always registers throws when the first fetch yields no
+  signing key, and there was no way to turn that off, so a host that serves webhooks next to an MCP
+  endpoint lost its webhooks whenever the authorization server was unreachable at boot (found
+  2026-12-15 on 0.5.1 by a consumer that had to re-register the key source, its fetch client and
+  the options hook by hand to get around it). Set it to `false` and the primer logs one warning
+  (event id 201, `JwksSigningKeysMissing`) carrying the refresh outcome, and the host starts. Token
+  validation answers 401 until a refresh finds keys, and the key source starts one on the next
+  request that finds it empty, bounded by `MinimumRefreshInterval`, so it recovers without a
+  restart. The default is `true`, the behaviour of every earlier version. Measured 2026-12-15 with
+  `JwksSigningKeysTests`: a key set that parses to nothing and a 503 both start with the option
+  off and throw with it on. Not measured: a host in production, or what a deployment's health check
+  should say in the window before the first refresh succeeds.
 
 - **`InteractionRendererContract` holds a renderer to the `/me/sessions` additions of this release:
   six new checks, for a deployment that replaced `RenderSessions`.**
@@ -103,6 +118,25 @@ Changed.
   in one direction only: it still never marks the owner, it just no longer issues for one that is
   unmarked. Not measured: any deployment other than the one above that holds a client for a
   person-kind account, which this change leaves working and cannot find.
+
+- **A service account authenticates at `/token` with its secret in the request body (`client_secret_post`) as well as in a Basic header, and the discovery document now says so.**
+  `TokenEndpointAuthMethods` defaults to `none`, `client_secret_basic` and `client_secret_post`,
+  so `token_endpoint_auth_methods_supported` gains `client_secret_post` on a deployment that did
+  not set the list. Why: a client-credentials proxy that holds only a client id and a secret sends
+  them as form fields (measured 2026-12-07 on a deployment, where every request answered
+  `invalid_client` / `ClientCredentialsMissing` against an account registered for the header
+  alone), and RFC 6749 §2.3.1 and OAuth 2.1 §2.4.1 make the body form the one a server must
+  accept. The method was withheld from the default while no registration path could produce a client
+  that used it (N-06); this is that path, and the claim and the handler land together
+  (`ServiceAccountEndToEndTests`, `MetadataTests`).
+  **Scope is every service account, not a per-client choice**, and that is a choice: the stored
+  client record has no authentication-method column (`EfClientStore` derives the method from the
+  secret hash), so a per-client setting would be a migration in two storage providers and an admin
+  surface for a difference in where one secret travels, over the same TLS. A service account here is
+  a stored client with an owner; a client with no owner, a configured client and a CIMD client are
+  unchanged, and a request carrying both a header and a body secret is judged as the header form,
+  as before. Not measured: any caller other than the test host. A deployment that wants the header
+  alone removes `ClientSecretPost` from the list, which also removes the claim.
 
 - **Breaking, for a consumer that pins `MailKit` below 5.1.0, references `MimeKit` 4.x itself,
   calls MailKit's own API through this package, uses through it the cryptography types `MimeKit`
