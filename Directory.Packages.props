@@ -141,7 +141,7 @@
     <!-- Reads .github/workflows/*.yml in the architecture tests, so a rule about what a workflow
          says can be a test rather than a comment. Test-only: nothing under src/ references it, and
          the architecture scan itself asserts that no shipped assembly does. -->
-    <PackageVersion Include="YamlDotNet" Version="18.1.0" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
 </Project>
