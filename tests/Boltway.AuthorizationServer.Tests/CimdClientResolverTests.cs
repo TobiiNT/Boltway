@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using Boltway.AuthorizationServer.Abstractions.Clients;
 using Boltway.AuthorizationServer.Authorize;
 using Boltway.AuthorizationServer.Clients;
@@ -1493,8 +1494,9 @@ public sealed class CimdClientResolverTests
     /// times.
     /// </para>
     /// <para>
-    /// The named file is the newest capture at the time of writing. It is asserted by name on
-    /// purpose: a glob that silently matched only the older one would satisfy a bare count.
+    /// Each capture is asserted by name on purpose: a glob that silently matched only the older ones
+    /// would satisfy a bare count. A new capture needs its own line here - this test only looks for
+    /// the names it lists, so it stays green about a file nobody added.
     /// </para>
     /// </remarks>
     [Fact]
@@ -1505,6 +1507,7 @@ public sealed class CimdClientResolverTests
         Assert.Contains("cimd-live-2026-08-03.json", names, StringComparer.Ordinal);
         Assert.Contains("cimd-live-2026-08-17.json", names, StringComparer.Ordinal);
         Assert.Contains("cimd-live-2026-12-04.json", names, StringComparer.Ordinal);
+        Assert.Contains("cimd-live-2026-12-23.json", names, StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -1676,6 +1679,34 @@ public sealed class CimdClientResolverTests
         var client = Assert.IsType<ClientRecord>(resolution.Client);
         Assert.Equal(["authorization_code", "refresh_token"], client.GrantTypes.Order(StringComparer.Ordinal));
         Assert.DoesNotContain(JwtBearer, client.GrantTypes, StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// By 2026-12-23 both ChatGPT documents name their egress ranges and Claude Code's declares
+    /// <c>application_type</c>, and all three still resolve to public clients. U-11.
+    /// </summary>
+    /// <remarks>
+    /// Both members appeared between the 2026-12-14 and 2026-12-17 runs of <c>vendor-cimd</c>. The
+    /// resolver reads neither, and this is the check that an unread member stays harmless on the
+    /// real bytes.
+    /// </remarks>
+    [Theory]
+    [InlineData("https://chatgpt.com/oauth/client.json", "client_ip_ranges_uri", "https://openai.com/chatgpt-connectors-oauth.json")]
+    [InlineData("https://chatgpt.com/oauth/mcp/client.json", "client_ip_ranges_uri", "https://openai.com/chatgpt-connectors-oauth.json")]
+    [InlineData("https://claude.ai/oauth/claude-code-client-metadata", "application_type", "native")]
+    public async Task The_members_that_appeared_by_2026_12_23_leave_the_client_public(
+        string clientId, string member, string value)
+    {
+        var (url, body) = ReadCapture("cimd-live-2026-12-23.json").Single(c => c.Url == clientId);
+
+        using var document = JsonDocument.Parse(body);
+        Assert.Equal(value, document.RootElement.GetProperty(member).GetString());
+
+        var resolution = await ResolveAsync(url, new StubFetcher().Serve(url, body));
+
+        var client = Assert.IsType<ClientRecord>(resolution.Client);
+        Assert.Equal(ClientAuthMethod.None, client.TokenEndpointAuthMethod);
+        Assert.Equal(ClientType.Public, client.ClientType);
     }
 
     /// <summary>

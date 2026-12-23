@@ -29,8 +29,9 @@
     this server cannot authenticate - sat in spec/ for a release copied nowhere and read by nothing,
     while the document it recorded was transcribed into a .cs file instead: exactly what the
     paragraph above says not to do, done because adding a capture needed an edit here and the edit
-    was missed. Now dropping a cimd-live-*.json into spec/ is the whole ritual, and
-    Every_capture_in_spec_is_read fails if one arrives that no test opens.
+    was missed. Now dropping a cimd-live-*.json into spec/ is enough for the theories to run it.
+    Every_capture_in_spec_is_read only looks for the names written in it, so add the new one there:
+    without that line it stays green, and nothing notices if the glob later stops copying the file.
   -->
   <ItemGroup>
     <Content Include="..\..\spec\cimd-live-*.json"
