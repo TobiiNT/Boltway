@@ -100,7 +100,7 @@ public readonly struct RegisteredRedirectUri : IEquatable<RegisteredRedirectUri>
         return new RegisteredRedirectUri(normalizedValue, parts.Value);
     }
 
-    /// <summary>The parameters OAuth 2.1 -17 §4.1.2 and §4.1.2.1 put in an authorization response.</summary>
+    /// <summary>The parameters OAuth 2.1 -18 §4.1.2 and §4.1.2.1 put in an authorization response.</summary>
     private static readonly string[] ResponseParameters = ["code", "state", "iss", "error", "error_description", "error_uri"];
 
     /// <summary>Whether the query names any of <see cref="ResponseParameters"/>, compared ordinally.</summary>

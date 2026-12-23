@@ -289,8 +289,9 @@ public sealed class OidcExternalProvider : IExternalIdentityProvider, IDisposabl
                     new("grant_type", "authorization_code"),
                     new("code", context.Code),
 
-                    // Byte for byte the value sent at the start. OAuth 2.1 §4.1.3 requires it, and
-                    // a mismatch here is one of the two things that make a stolen code useless.
+                    // Byte for byte the value sent at the start. RFC 6749 §4.1.3 requires it
+                    // (OAuth 2.1 §10.2 dropped the parameter), and a mismatch here is one of the two
+                    // things that make a stolen code useless.
                     new("redirect_uri", context.CallbackUrl),
 
                     new("code_verifier", context.CodeVerifier),

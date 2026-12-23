@@ -399,7 +399,7 @@ public sealed class DiscoveryEndpointTests : IAsyncLifetime
     /// <remarks>
     /// A preflight is answered where this server already writes
     /// <c>Access-Control-Allow-Origin</c>, and nowhere else. The host's own routes are the host's,
-    /// and <c>/authorize</c> in particular MUST have no CORS at all (OAuth 2.1 §3.2, RFC 9700
+    /// and <c>/authorize</c> in particular MUST have no CORS at all (OAuth 2.1 §3.1, RFC 9700
     /// §2.6) - a change that made every OPTIONS succeed would have taken that with it.
     /// </remarks>
     [Fact]
@@ -418,7 +418,7 @@ public sealed class DiscoveryEndpointTests : IAsyncLifetime
     /// The authorization endpoint has no CORS headers.
     /// </summary>
     /// <remarks>
-    /// OAuth 2.1 §3.2 and RFC 9700 §2.6: CORS MUST NOT be supported at the authorization endpoint.
+    /// OAuth 2.1 §3.1 and RFC 9700 §2.6: CORS MUST NOT be supported at the authorization endpoint.
     /// This is why the policy is applied per endpoint rather than by <c>app.UseCors(policy)</c> -
     /// and since <c>/authorize</c> is not yet routed, what this asserts today is that the CORS
     /// middleware in the pipeline does not add headers to a route that did not ask for them.

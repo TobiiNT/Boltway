@@ -87,7 +87,7 @@ public static class RedirectUriMatcher
             // The scheme as the client sent it, too. The parser lowercases the scheme before
             // classifying, so `HTTP://127.0.0.1:5000/cb` reached this branch looking like
             // `http://127.0.0.1/cb` and matched (measured 2026-11-03; a differently cased host was
-            // already refused, since the host comparison above reads the raw host). OAuth 2.1 -17
+            // already refused, since the host comparison above reads the raw host). OAuth 2.1 -18
             // §4.1.1 lets only the port vary - "a case-sensitive, character-by-character comparison
             // with no normalization applied" for everything else - and the registration is stored
             // lowercased, so the raw request has to begin with exactly its scheme and host.

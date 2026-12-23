@@ -31,8 +31,8 @@ public sealed record FederatedIdentity(string Issuer, string? Subject);
 /// <para>
 /// <b>Not a mode of <see cref="ClientAssertionAuthenticator"/>, though the wire is the same.</b>
 /// That type verifies a token the client signed as itself - <c>iss</c> and <c>sub</c> are the client
-/// id, the keys come from the client's own <c>jwks_uri</c>, and accepting two audience spellings is
-/// harmless because the client minted it for nobody else. Every one of those is wrong here: the
+/// id, the keys come from the client's own <c>jwks_uri</c>, and the client minted it to present
+/// here (which <c>aud</c> values it may carry is U-08). Every one of those is wrong here: the
 /// issuer is a third party, the keys are the deployment's choice, and the token was minted by a
 /// platform that mints the same shape for thousands of other subjects. Sharing a code path would
 /// mean each check had two meanings selected by a branch, and the branch is where a confusion

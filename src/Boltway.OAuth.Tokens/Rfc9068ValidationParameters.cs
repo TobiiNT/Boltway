@@ -330,7 +330,8 @@ public static class Rfc9068ValidationParameters
     /// because a <c>TokenValidationParameters</c> has no place to express it.
     /// </param>
     /// <param name="audiences">
-    /// Every value this server will accept in <c>aud</c>. See the caller for why there are two.
+    /// Every value this server will accept in <c>aud</c>. The caller passes two today; which of
+    /// them it should accept is open (U-08 in <c>spec/REQUIREMENTS.md</c>).
     /// </param>
     /// <param name="signingKeys">The client's own public keys, from its <c>jwks_uri</c>.</param>
     /// <param name="clockSkew">Clock tolerance.</param>
@@ -350,10 +351,12 @@ public static class Rfc9068ValidationParameters
     /// authorization server of its own, say, presented here as an assertion. §5 says clients
     /// "SHOULD include an explicit typ header parameter (recommended value:
     /// client-authentication+jwt ...)" and servers "SHOULD validate JWT types". Requiring one would
-    /// refuse every client that sets none - RFC 7523 registers no <c>typ</c>, and the libraries most
-    /// clients use write <c>JWT</c> or nothing - so the rule is: absent, <c>JWT</c> and
-    /// <c>client-authentication+jwt</c> pass, and any other declared type is a token minted for
-    /// something else. Case-insensitive, because <c>typ</c> is a media type (RFC 7515 §4.1.9).
+    /// refuse every client that sets none: RFC 10070 §4, which updates RFC 7523, says clients SHOULD
+    /// set it and that it is "NOT RECOMMENDED for servers to reject JWTs that do not have explicit
+    /// types", and the libraries most clients use write <c>JWT</c> or nothing. So the rule is:
+    /// absent, <c>JWT</c> and <c>client-authentication+jwt</c> pass, and any other declared type is a
+    /// token minted for something else. Case-insensitive, because <c>typ</c> is a media type
+    /// (RFC 7515 §4.1.9).
     /// Until 2026-11-03 this was unchecked entirely, on the reasoning that RFC 7523 asked for
     /// nothing; CIMD-03 is what changed it.
     /// </para>

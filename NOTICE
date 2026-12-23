@@ -11,7 +11,7 @@ Third-party material redistributed in this repository
 Two IETF Internet-Drafts are checked in under spec/ and are NOT covered by this
 repository's Apache-2.0 licence:
 
-  spec/draft-ietf-oauth-v2-1-17.txt
+  spec/draft-ietf-oauth-v2-1-18.txt
   spec/draft-ietf-oauth-client-id-metadata-document-03.txt
 
   Copyright (c) 2026 IETF Trust and the persons identified as the document
@@ -28,7 +28,7 @@ Why they are here rather than linked: requirement S-01 obliges this project to
 cite the exact draft revision it was written against, and U-15 turns that into
 pinning a copy. Each of these files says of itself that it "may be updated,
 replaced, or obsoleted by other documents at any time", and both carry an expiry
--- 3 September 2026 for OAuth 2.1, 7 January 2027 for CIMD. A URL at ietf.org
+-- 14 June 2027 for OAuth 2.1, 6 May 2027 for CIMD. A URL at ietf.org
 serves whatever revision is current, so a link is not a citation of the text the
 requirement ids were written against. The file here is.
 

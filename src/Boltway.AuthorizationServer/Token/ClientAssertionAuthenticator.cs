@@ -57,14 +57,13 @@ public sealed class ClientAssertionOptions
 /// the one it named first. LESSONS #8 is what happens when the plural is the only thing read.
 /// </para>
 /// <para>
-/// <b>Two audiences are accepted and the reason is interop, not laxity.</b> RFC 7523 §3 asks for a
-/// value identifying the authorization server; OIDC Core §9 says the token endpoint URL and notes
-/// that a server "MAY accept" its issuer identifier. Real clients send one or the other. Accepting
-/// both costs nothing here because there is exactly one endpoint that takes assertions - the
-/// cross-endpoint replay a broad audience would open needs a second one to replay to - and refusing
-/// one spelling produces a failure the client cannot diagnose from an <c>invalid_client</c>.
-/// <b>Which spelling ChatGPT actually sends has not been measured</b>; no assertion from it has been
-/// captured, and this is the honest reason both are accepted rather than a preference.
+/// <b>Two audiences are accepted, and the current specification allows one.</b> RFC 10070 §4
+/// requires the <c>aud</c> of a client authentication assertion to be the authorization server's
+/// issuer identifier as its sole value, says the token endpoint URL MUST NOT be used, and has the
+/// server reject an assertion without the issuer as its sole audience. This server does not yet
+/// apply that rule: it also accepts the token endpoint URL, which RFC 7523 allowed. Whether to stop
+/// accepting it is open (U-08): a client that sends it would be refused. <b>Which spelling ChatGPT
+/// actually sends has not been measured</b>; no assertion from it has been captured.
 /// </para>
 /// <para>
 /// <b>A <c>jti</c> is required, which is stricter than the RFC.</b> §3 makes it optional and the
@@ -211,7 +210,7 @@ public sealed class ClientAssertionAuthenticator(
         return new ClientAuthentication.Authenticated(client, ClientAuthMethod.PrivateKeyJwt);
     }
 
-    /// <summary>The two spellings of this server's identity an assertion may name.</summary>
+    /// <summary>The values an assertion's <c>aud</c> may name. See U-08.</summary>
     private TokenValidationParameters Parameters(
         ClientRecord client, IReadOnlyList<SecurityKey> signingKeys) =>
         Rfc9068ValidationParameters.ForClientAssertion(

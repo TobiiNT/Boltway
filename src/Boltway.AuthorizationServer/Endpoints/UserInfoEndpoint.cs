@@ -71,7 +71,7 @@ public static class UserInfoEndpoint
         endpoints.MapPost(AuthorizationServerPaths.UserInfo, GetAsync)
             .AllowAnonymous().WithName("boltway-userinfo-post");
 
-        // OAuth 2.1 -17 §3.2: endpoints a browser-based application may call "MUST also send the
+        // OAuth 2.1 -18 §3.2: endpoints a browser-based application may call "MUST also send the
         // CORS header fields to allow access", and a single-page client reads its user's claims
         // here. The preflight is needed because the request carries an Authorization header, which
         // no simple request may. Origin `*` with no Allow-Credentials, the same as /token: the

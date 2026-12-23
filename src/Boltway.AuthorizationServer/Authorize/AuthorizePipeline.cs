@@ -436,11 +436,10 @@ public sealed class AuthorizePipeline(
                 "parameter=code_challenge|code_challenge_method");
         }
 
-        // Required for every client, with no carve-out. OAuth 2.1 draft-17 §7.5.1.1 offers one
-        // for confidential clients using the OIDC nonce, and it is not taken: §4.1.3's final bullet
-        // makes a code issued under that carve-out unredeemable, so the draft contradicts itself
-        // there. Requiring it universally also removes the attacker-controllable flag that the
-        // downgrade attack targets.
+        // Required for every client, with no carve-out. OAuth 2.1 draft-18 §7.5.1.1 offers one
+        // for confidential clients using the OIDC nonce, and it is not taken (N-02): the PKCE
+        // downgrade of RFC 9700 §4.8 targets a flag the attacker controls, whether the request
+        // carried a code_challenge, and requiring one of every request removes the flag.
         if (string.IsNullOrEmpty(challenge))
         {
             return Redirect(
