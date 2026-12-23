@@ -668,7 +668,7 @@ OAuth 2.1, do not redirect in that case).
 | **`iss` in auth response** | MCP spec SHOULD | MCP spec SHOULD | Emit `iss`, advertise `authorization_response_iss_parameter_supported: true` |
 | **Token endpoint content type** | `application/x-www-form-urlencoded` required; `415` breaks it | same (standard) | Ensure form parsing on `/token`, JSON on `/register` |
 | **Timeouts** | 10 s discovery/register/token; 30 s refresh | **UNVERIFIED** | Keep p99 well under 10 s; no synchronous downstream calls in `/token` |
-| **Egress IPs** | `160.79.104.0/21`; AS host must also be reachable | **UNVERIFIED** | Don't WAF-block the AS host |
+| **Egress IPs** | `160.79.104.0/21`; AS host must also be reachable | ~~**UNVERIFIED**~~ Published at `https://openai.com/chatgpt-connectors-oauth.json` (2026-12-23); that the calls come from it is **UNVERIFIED** | Don't WAF-block the AS host |
 | **Consent screen** | Must show `client_id` URL **host**, warn on loopback-only | not documented | Render CIMD host, not `client_name` |
 | **Server-side tool contract** | n/a | `search` + `fetch` read-only tools for deep research / company knowledge | MCP server concern, not AS |
 
@@ -683,8 +683,10 @@ OAuth 2.1, do not redirect in that case).
 2. **ChatGPT refresh-token behavior** — lifetime expectations, proactive vs reactive refresh.
    **Partly resolved 2026-08-17:** it *does* request `offline_access` when the AS advertises it.
    Refresh timing and rotation expectations remain **UNVERIFIED**.
-3. **ChatGPT's OAuth timeouts and egress IP ranges.** Claude publishes both; OpenAI publishes
-   neither. **UNVERIFIED**
+3. **ChatGPT's OAuth timeouts and egress IP ranges.** ~~Claude publishes both; OpenAI publishes
+   neither. **UNVERIFIED**~~ **Partly resolved 2026-12-23:** both ChatGPT client documents name
+   `https://openai.com/chatgpt-connectors-oauth.json` in `client_ip_ranges_uri`. Timeouts are still
+   not published, and whether ChatGPT calls from those ranges remains **UNVERIFIED**.
 4. **Whether ChatGPT validates `iss` (RFC 9207) in the authorization response.** Not documented.
    Emitting it is harmless and MCP-spec-recommended. **UNVERIFIED**
 5. **The literal `{callback_id}`/`<id>` values** are per-connector and only appear in the OpenAI app

@@ -87,29 +87,35 @@ packages carry none of this material and their metadata is Apache-2.0 with nothi
 
 ## `cimd-live-*.json` are fixtures, not loose snapshots
 
-Three captures of the Client ID Metadata Documents that Claude, Claude Code and ChatGPT actually
-serve: `cimd-live-2026-08-03.json`, `cimd-live-2026-08-17.json` and `cimd-live-2026-12-04.json`. The date is in the filename
+Captures of the Client ID Metadata Documents that Claude, Claude Code and ChatGPT actually serve:
+`cimd-live-2026-08-03.json`, `cimd-live-2026-08-17.json`, `cimd-live-2026-12-04.json` and
+`cimd-live-2026-12-23.json`. The date is in the filename
 because `LESSONS.md` #8 is about a measurement encoded as a standing fact, and a fixture that fails
 when the world moves is the only place a dated observation belongs.
 
-**Despite the extension, neither is a JSON document.** Each is a capture log — a `// url` comment
+**Despite the extension, none of them is a JSON document.** Each is a capture log — a `// url` comment
 line followed by that URL's response body, repeated. The extension is there because the bodies are.
 The 08-17 file opens with three comment lines recording what changed: both ChatGPT documents grew
 `token_endpoint_auth_method`, the RFC 7591 singular, beside the RFC 8414 plural they already
 carried. The 12-04 file opens the same way: `chatgpt.com/oauth/client.json` added the
-jwt-bearer grant to `grant_types`, which `REQUIREMENTS.md` C-14 and C-32 were re-read against.
+jwt-bearer grant to `grant_types`, which `REQUIREMENTS.md` C-14 and C-32 were re-read against. So
+does the 12-23 file: `client_ip_ranges_uri` appeared on both ChatGPT documents (U-11) and
+`application_type` on Claude Code's.
 
-**They are wired in, and adding one takes no edit anywhere.**
+**A glob wires them in, and one line is still owed for each new one.**
 `tests/Boltway.AuthorizationServer.Tests` globs `spec/cimd-live-*.json` into its output directory as
 `Content`; `CimdClientResolverTests` enumerates whatever it finds and drives every captured document
 through the resolver, and `No_captured_vendor_document_asks_for_dpop` — the `D-02` tripwire — reads
 the same files for any `dpop`-prefixed member. `Every_capture_in_spec_is_read` asserts each by name,
-so a broken glob fails loudly instead of passing as a theory over an empty set.
+so a broken glob fails loudly instead of passing as a theory over an empty set. It only looks for the
+names written in it: a capture added without its line is still driven by those theories, and that
+test stays green about it (measured 2026-12-23). Add the name with the file.
 
 That test exists because the opposite happened. `cimd-live-2026-08-17.json` — the capture recording
 the change that made every ChatGPT connection resolve to a client this server could not
 authenticate — sat in this directory for a release read by nothing, while the document it recorded
-was transcribed into a `.cs` file instead. Dropping a new capture in here is now the whole ritual.
+was transcribed into a `.cs` file instead. Dropping a new capture in here now gets it driven through
+the theories; its name in `Every_capture_in_spec_is_read` is the other half.
 
 ## `research/`
 
