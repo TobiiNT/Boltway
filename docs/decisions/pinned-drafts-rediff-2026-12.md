@@ -47,8 +47,9 @@ Recorded so the next re-diff does not repeat the reading.
 
 - an access token is `token68` (§1.4): tokens are JWTs, and the resource server reads a bearer
   token with that grammar
-- no `http` URL except a loopback redirect URI (§1.5): the issuer, resource identifiers and the
-  other configured URLs must be `https`
+- `https` (§1.5) is required of the issuer, resource identifiers, JWKS URLs and upstream
+  endpoints, and the only `http` redirect URI accepted is a loopback one. The introspection endpoint
+  a resource server is configured with is not checked; see §4
 - the server decides whether to issue a refresh token (§3.2.3, now a MUST): only with
   `offline_access`
 - HTTP Basic as RFC 7617 (§2.4.1)
@@ -62,14 +63,20 @@ Recorded so the next re-diff does not repeat the reading.
   authorization grant (`S-41`, `D-06`)
 
 ## 4. Not acted on, and open
+
 1. **The `aud` of a client assertion (`U-08`).** RFC 10070 §4, which -18 §2.4 now cites, requires
    the issuer identifier as the sole value and says the token endpoint URL MUST NOT be used. This
-   server accepts the issuer identifier and also the token endpoint URL. The full scope of this
-   item is tracked separately. -15 and -17 already required following the draft that became RFC
-   10070, and the November record did not list it. Refusing the second spelling would stop a client
-   that sends it from authenticating, so it is the owner's decision.
-   `protocol-surface-gaps-2026-08.md` and `federated-client-credentials-2026-11.md` describe
-   accepting both and are left as written.
+   server does not yet apply that rule: it accepts the issuer identifier and also the token endpoint
+   URL. -15 and -17 already required following the draft that became RFC 10070, and the November
+   record did not list it. Refusing the second spelling would stop a client that sends it from
+   authenticating, so it is the owner's decision. `protocol-surface-gaps-2026-08.md` and
+   `federated-client-credentials-2026-11.md` describe accepting both and are left as written; the
+   reasons they give for it no longer hold.
+2. **The introspection endpoint a resource server calls (§1.5).** `AddIntrospectionRevocationCheck`
+   requires an absolute URL and does not check its scheme, so an `http` one is accepted. -17 already
+   required `https` here, and the November record did not list it. Refusing `http` would stop a
+   resource server that reaches its authorization server over an internal network, so it is the
+   owner's decision.
 
 Nothing in -18 was found to need a capability this server does not have. Nothing was sent to the
 draft's issue tracker.
