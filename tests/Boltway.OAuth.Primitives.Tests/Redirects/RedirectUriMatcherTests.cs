@@ -147,7 +147,7 @@ public sealed class RedirectUriMatcherTests
     // allowlist depend on the host's resolver.
     [InlineData("http://127.0.0.1/callback", "http://localhost:51004/callback")]
     [InlineData("http://localhost/callback", "http://127.0.0.1:51004/callback")]
-    // The scheme and host as sent, not as lowercased for classification. OAuth 2.1 -17 §4.1.1:
+    // The scheme and host as sent, not as lowercased for classification. OAuth 2.1 -18 §4.1.1:
     // only the port varies, and everything else is "a case-sensitive, character-by-character
     // comparison with no normalization applied". The two scheme rows matched until 2026-11-03;
     // the two host rows were already refused and are here so a change to the host comparison
@@ -276,7 +276,7 @@ public sealed class RedirectUriMatcherTests
     /// registration, and one whose query names anything else is not.
     /// </summary>
     /// <remarks>
-    /// OAuth 2.1 -17 §2.3: the query "MUST NOT include any parameters defined for use in the
+    /// OAuth 2.1 -18 §2.3: the query "MUST NOT include any parameters defined for use in the
     /// authorization response". Registered, such a URI made every response carry the parameter
     /// twice, and which copy the client read was its library's choice.
     /// </remarks>

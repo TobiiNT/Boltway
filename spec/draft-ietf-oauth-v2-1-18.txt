@@ -2,24 +2,24 @@
 
 
 
-OAuth Working Group                                             D. Hardt
-Internet-Draft                                                     Hellō
-Obsoletes: 6749, 6750 (if approved)                      A. Parecki, Ed.
-Intended status: Standards Track                                    Okta
-Expires: 4 May 2027                                       T. Lodderstedt
+OAuth Working Group                                      A. Parecki, Ed.
+Internet-Draft                                                      Okta
+Obsoletes: 6749, 6750 (if approved)                             D. Hardt
+Intended status: Standards Track                                   Hellō
+Expires: 14 June 2027                                     T. Lodderstedt
                                                                   SPRIND
-                                                         31 October 2026
+                                                        11 December 2026
 
 
                  The OAuth 2.1 Authorization Framework
-                        draft-ietf-oauth-v2-1-17
+                        draft-ietf-oauth-v2-1-18
 
 Abstract
 
    The OAuth 2.1 authorization framework enables an application to
    obtain limited access to a protected resource, either on behalf of a
    resource owner by orchestrating an approval interaction between the
-   resource owner and an authorization service, or by allowing the
+   resource owner and an authorization server, or by allowing the
    application to obtain access on its own behalf.  This specification
    replaces and obsoletes the OAuth 2.0 Authorization Framework
    described in RFC 6749 and the Bearer Token Usage in RFC 6750.
@@ -53,12 +53,12 @@ Status of This Memo
 
 
 
-Hardt, et al.              Expires 4 May 2027                   [Page 1]
+Parecki, et al.           Expires 14 June 2027                  [Page 1]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
-   This Internet-Draft will expire on 4 May 2027.
+   This Internet-Draft will expire on 14 June 2027.
 
 Copyright Notice
 
@@ -84,191 +84,191 @@ Table of Contents
        1.3.2.  Refresh Token . . . . . . . . . . . . . . . . . . . .  11
        1.3.3.  Client Credentials  . . . . . . . . . . . . . . . . .  13
      1.4.  Access Token  . . . . . . . . . . . . . . . . . . . . . .  13
-       1.4.1.  Access Token Scope  . . . . . . . . . . . . . . . . .  14
+       1.4.1.  Access Token Scope  . . . . . . . . . . . . . . . . .  15
        1.4.2.  Bearer Tokens . . . . . . . . . . . . . . . . . . . .  16
-       1.4.3.  Sender-Constrained Access Tokens  . . . . . . . . . .  16
+       1.4.3.  Sender-Constrained Access Tokens  . . . . . . . . . .  17
      1.5.  Communication Security  . . . . . . . . . . . . . . . . .  17
-     1.6.  HTTP Redirections . . . . . . . . . . . . . . . . . . . .  17
-     1.7.  Interoperability  . . . . . . . . . . . . . . . . . . . .  17
-       1.7.1.  Value Sizes . . . . . . . . . . . . . . . . . . . . .  18
+     1.6.  HTTP Redirections . . . . . . . . . . . . . . . . . . . .  18
+     1.7.  Interoperability  . . . . . . . . . . . . . . . . . . . .  18
+       1.7.1.  Value Sizes . . . . . . . . . . . . . . . . . . . . .  19
      1.8.  Compatibility with OAuth 2.0  . . . . . . . . . . . . . .  19
-     1.9.  Notational Conventions  . . . . . . . . . . . . . . . . .  19
+     1.9.  Notational Conventions  . . . . . . . . . . . . . . . . .  20
    2.  Client Registration . . . . . . . . . . . . . . . . . . . . .  20
-     2.1.  Client Types  . . . . . . . . . . . . . . . . . . . . . .  20
+     2.1.  Client Types  . . . . . . . . . . . . . . . . . . . . . .  21
      2.2.  Client Identifier . . . . . . . . . . . . . . . . . . . .  22
-     2.3.  Client Redirection Endpoint . . . . . . . . . . . . . . .  22
+     2.3.  Client Redirection Endpoint . . . . . . . . . . . . . . .  23
        2.3.1.  Registration Requirements . . . . . . . . . . . . . .  23
        2.3.2.  Multiple Redirect URIs  . . . . . . . . . . . . . . .  24
        2.3.3.  Preventing CSRF Attacks . . . . . . . . . . . . . . .  24
-       2.3.4.  Preventing Mix-Up Attacks . . . . . . . . . . . . . .  24
-       2.3.5.  Invalid Endpoint  . . . . . . . . . . . . . . . . . .  24
+       2.3.4.  Preventing Mix-Up Attacks . . . . . . . . . . . . . .  25
+       2.3.5.  Invalid Endpoint  . . . . . . . . . . . . . . . . . .  25
        2.3.6.  Endpoint Content  . . . . . . . . . . . . . . . . . .  25
      2.4.  Client Authentication . . . . . . . . . . . . . . . . . .  25
        2.4.1.  Client Secret . . . . . . . . . . . . . . . . . . . .  26
-       2.4.2.  Other Authentication Methods  . . . . . . . . . . . .  27
+       2.4.2.  Other Authentication Methods  . . . . . . . . . . . .  28
 
 
 
-Hardt, et al.              Expires 4 May 2027                   [Page 2]
+Parecki, et al.           Expires 14 June 2027                  [Page 2]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
      2.5.  Unregistered Clients  . . . . . . . . . . . . . . . . . .  28
    3.  Protocol Endpoints  . . . . . . . . . . . . . . . . . . . . .  28
-     3.1.  Authorization Endpoint  . . . . . . . . . . . . . . . . .  28
-     3.2.  Token Endpoint  . . . . . . . . . . . . . . . . . . . . .  29
-       3.2.1.  Client Authentication . . . . . . . . . . . . . . . .  30
+     3.1.  Authorization Endpoint  . . . . . . . . . . . . . . . . .  29
+     3.2.  Token Endpoint  . . . . . . . . . . . . . . . . . . . . .  30
+       3.2.1.  Client Authentication . . . . . . . . . . . . . . . .  31
        3.2.2.  Token Endpoint Request  . . . . . . . . . . . . . . .  31
        3.2.3.  Token Endpoint Response . . . . . . . . . . . . . . .  32
-       3.2.4.  Token Endpoint Error Response . . . . . . . . . . . .  33
+       3.2.4.  Token Endpoint Error Response . . . . . . . . . . . .  34
    4.  Grant Types . . . . . . . . . . . . . . . . . . . . . . . . .  35
-     4.1.  Authorization Code Grant  . . . . . . . . . . . . . . . .  35
+     4.1.  Authorization Code Grant  . . . . . . . . . . . . . . . .  36
        4.1.1.  Authorization Request . . . . . . . . . . . . . . . .  37
-       4.1.2.  Authorization Response  . . . . . . . . . . . . . . .  40
+       4.1.2.  Authorization Response  . . . . . . . . . . . . . . .  41
        4.1.3.  Token Endpoint Extension  . . . . . . . . . . . . . .  44
-     4.2.  Client Credentials Grant  . . . . . . . . . . . . . . . .  45
+     4.2.  Client Credentials Grant  . . . . . . . . . . . . . . . .  46
        4.2.1.  Token Endpoint Extension  . . . . . . . . . . . . . .  46
-     4.3.  Refresh Token Grant . . . . . . . . . . . . . . . . . . .  46
+     4.3.  Refresh Token Grant . . . . . . . . . . . . . . . . . . .  47
        4.3.1.  Token Endpoint Extension  . . . . . . . . . . . . . .  47
        4.3.2.  Refresh Token Response  . . . . . . . . . . . . . . .  49
        4.3.3.  Refresh Token Recommendations . . . . . . . . . . . .  49
-     4.4.  Extension Grants  . . . . . . . . . . . . . . . . . . . .  49
-   5.  Resource Requests . . . . . . . . . . . . . . . . . . . . . .  50
-     5.1.  Bearer Token Requests . . . . . . . . . . . . . . . . . .  50
+     4.4.  Extension Grants  . . . . . . . . . . . . . . . . . . . .  50
+   5.  Resource Requests . . . . . . . . . . . . . . . . . . . . . .  51
+     5.1.  Bearer Token Requests . . . . . . . . . . . . . . . . . .  51
        5.1.1.  Authorization Request Header Field  . . . . . . . . .  51
-       5.1.2.  Form-Encoded Content Parameter  . . . . . . . . . . .  51
-     5.2.  Access Token Validation . . . . . . . . . . . . . . . . .  52
+       5.1.2.  Form-Encoded Content Parameter  . . . . . . . . . . .  52
+     5.2.  Access Token Validation . . . . . . . . . . . . . . . . .  53
      5.3.  Error Response  . . . . . . . . . . . . . . . . . . . . .  53
-       5.3.1.  The WWW-Authenticate Response Header Field  . . . . .  53
-       5.3.2.  Error Codes . . . . . . . . . . . . . . . . . . . . .  54
-   6.  Extensibility . . . . . . . . . . . . . . . . . . . . . . . .  55
-     6.1.  Defining Access Token Types . . . . . . . . . . . . . . .  55
-       6.1.1.  Registered Access Token Types . . . . . . . . . . . .  55
-       6.1.2.  Vendor-Specific Access Token Types  . . . . . . . . .  56
-     6.2.  Defining New Endpoint Parameters  . . . . . . . . . . . .  56
-     6.3.  Defining New Authorization Grant Types  . . . . . . . . .  57
-     6.4.  Defining New Authorization Endpoint Response Types  . . .  57
-     6.5.  Defining Additional Error Codes . . . . . . . . . . . . .  57
-   7.  Security Considerations . . . . . . . . . . . . . . . . . . .  58
-     7.1.  Access Token Security Considerations  . . . . . . . . . .  58
-       7.1.1.  Security Threats  . . . . . . . . . . . . . . . . . .  58
-       7.1.2.  Threat Mitigation . . . . . . . . . . . . . . . . . .  59
-       7.1.3.  Summary of Recommendations  . . . . . . . . . . . . .  60
-       7.1.4.  Access Token Privilege Restriction  . . . . . . . . .  61
-     7.2.  Client Authentication . . . . . . . . . . . . . . . . . .  62
-     7.3.  Client Impersonation  . . . . . . . . . . . . . . . . . .  62
-       7.3.1.  Impersonation of Native Apps  . . . . . . . . . . . .  63
-       7.3.2.  Impersonation of Browser-Based Applications . . . . .  63
-     7.4.  Client Impersonating Resource Owner . . . . . . . . . . .  63
-     7.5.  Authorization Code Security Considerations  . . . . . . .  64
+       5.3.1.  The WWW-Authenticate Response Header Field  . . . . .  54
+       5.3.2.  Error Codes . . . . . . . . . . . . . . . . . . . . .  55
+   6.  Extensibility . . . . . . . . . . . . . . . . . . . . . . . .  56
+     6.1.  Defining Access Token Types . . . . . . . . . . . . . . .  56
+       6.1.1.  Registered Access Token Types . . . . . . . . . . . .  56
+       6.1.2.  Vendor-Specific Access Token Types  . . . . . . . . .  57
+     6.2.  Defining New Endpoint Parameters  . . . . . . . . . . . .  57
+     6.3.  Defining New Authorization Grant Types  . . . . . . . . .  58
+     6.4.  Defining New Authorization Endpoint Response Types  . . .  58
+     6.5.  Defining Additional Error Codes . . . . . . . . . . . . .  58
+   7.  Security Considerations . . . . . . . . . . . . . . . . . . .  59
+     7.1.  Access Token Security Considerations  . . . . . . . . . .  59
+       7.1.1.  Security Threats  . . . . . . . . . . . . . . . . . .  59
+       7.1.2.  Threat Mitigation . . . . . . . . . . . . . . . . . .  60
+       7.1.3.  Summary of Recommendations  . . . . . . . . . . . . .  61
+       7.1.4.  Access Token Privilege Restriction  . . . . . . . . .  62
+     7.2.  Client Authentication . . . . . . . . . . . . . . . . . .  63
+     7.3.  Client Impersonation  . . . . . . . . . . . . . . . . . .  63
+       7.3.1.  Impersonation of Native Apps  . . . . . . . . . . . .  64
+       7.3.2.  Impersonation of Browser-Based Applications . . . . .  64
+     7.4.  Client Impersonating Resource Owner . . . . . . . . . . .  64
+     7.5.  Authorization Code Security Considerations  . . . . . . .  65
 
 
 
-Hardt, et al.              Expires 4 May 2027                   [Page 3]
+Parecki, et al.           Expires 14 June 2027                  [Page 3]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
-       7.5.1.  Authorization Code Injection  . . . . . . . . . . . .  64
-       7.5.2.  PKCE "plain" Code Challenge Method  . . . . . . . . .  65
+       7.5.1.  Authorization Code Injection  . . . . . . . . . . . .  65
+       7.5.2.  PKCE "plain" Code Challenge Method  . . . . . . . . .  66
        7.5.3.  Reuse of Authorization Codes  . . . . . . . . . . . .  66
-       7.5.4.  307 (Temporary Redirect) Status Code  . . . . . . . .  66
-     7.6.  Ensuring Endpoint Authenticity  . . . . . . . . . . . . .  67
-     7.7.  Credentials-Guessing Attacks  . . . . . . . . . . . . . .  67
-     7.8.  Phishing Attacks  . . . . . . . . . . . . . . . . . . . .  67
-     7.9.  Consent Phishing  . . . . . . . . . . . . . . . . . . . .  68
-     7.10. Cross-Site Request Forgery  . . . . . . . . . . . . . . .  69
-     7.11. Clickjacking  . . . . . . . . . . . . . . . . . . . . . .  69
-     7.12. Injection and Input Validation  . . . . . . . . . . . . .  71
-     7.13. Open Redirection  . . . . . . . . . . . . . . . . . . . .  71
-       7.13.1.  Client as Open Redirector  . . . . . . . . . . . . .  71
-       7.13.2.  Authorization Server as Open Redirector  . . . . . .  71
-     7.14. Transport Security  . . . . . . . . . . . . . . . . . . .  73
-     7.15. Authorization Server Mix-Up Mitigation  . . . . . . . . .  73
-       7.15.1.  Mix-Up Defense via Issuer Identification . . . . . .  74
-       7.15.2.  Mix-Up Defense via Distinct Redirect URIs  . . . . .  74
-   8.  Native Applications . . . . . . . . . . . . . . . . . . . . .  75
-     8.1.  Client Authentication of Native Apps  . . . . . . . . . .  76
-       8.1.1.  Registration of Native App Clients  . . . . . . . . .  76
-       8.1.2.  Native App Attestation  . . . . . . . . . . . . . . .  76
+       7.5.4.  307 (Temporary Redirect) Status Code  . . . . . . . .  67
+     7.6.  Ensuring Endpoint Authenticity  . . . . . . . . . . . . .  68
+     7.7.  Credentials-Guessing Attacks  . . . . . . . . . . . . . .  68
+     7.8.  Phishing Attacks  . . . . . . . . . . . . . . . . . . . .  68
+     7.9.  Consent Phishing  . . . . . . . . . . . . . . . . . . . .  69
+     7.10. Cross-Site Request Forgery  . . . . . . . . . . . . . . .  70
+     7.11. Clickjacking  . . . . . . . . . . . . . . . . . . . . . .  70
+     7.12. Injection and Input Validation  . . . . . . . . . . . . .  72
+     7.13. Open Redirection  . . . . . . . . . . . . . . . . . . . .  72
+       7.13.1.  Client as Open Redirector  . . . . . . . . . . . . .  72
+       7.13.2.  Authorization Server as Open Redirector  . . . . . .  72
+     7.14. Transport Security  . . . . . . . . . . . . . . . . . . .  74
+     7.15. Authorization Server Mix-Up Mitigation  . . . . . . . . .  74
+       7.15.1.  Mix-Up Defense via Issuer Identification . . . . . .  75
+       7.15.2.  Mix-Up Defense via Distinct Redirect URIs  . . . . .  75
+   8.  Native Applications . . . . . . . . . . . . . . . . . . . . .  76
+     8.1.  Client Authentication of Native Apps  . . . . . . . . . .  77
+       8.1.1.  Registration of Native App Clients  . . . . . . . . .  77
+       8.1.2.  Native App Attestation  . . . . . . . . . . . . . . .  77
      8.2.  Using Inter-App URI Communication for OAuth in Native
-           Apps  . . . . . . . . . . . . . . . . . . . . . . . . . .  77
-     8.3.  Initiating the Authorization Request from a Native App  .  77
-     8.4.  Receiving the Authorization Response in a Native App  . .  78
-       8.4.1.  Claimed "https" Scheme URI Redirection  . . . . . . .  78
-       8.4.2.  Loopback Interface Redirection  . . . . . . . . . . .  79
-       8.4.3.  Private-Use URI Scheme Redirection  . . . . . . . . .  80
-     8.5.  Security Considerations in Native Apps  . . . . . . . . .  81
-       8.5.1.  Embedded User Agents in Native Apps . . . . . . . . .  81
-       8.5.2.  Fake External User Agents in Native Apps  . . . . . .  82
-       8.5.3.  Malicious External User Agents in Native Apps . . . .  82
-       8.5.4.  Loopback Redirect Considerations in Native Apps . . .  82
-   9.  Browser-Based Applications  . . . . . . . . . . . . . . . . .  83
-     9.1.  Backend for Frontend  . . . . . . . . . . . . . . . . . .  84
-     9.2.  Token-Mediating Backend . . . . . . . . . . . . . . . . .  84
-     9.3.  Browser-Based OAuth Clients . . . . . . . . . . . . . . .  84
+           Apps  . . . . . . . . . . . . . . . . . . . . . . . . . .  78
+     8.3.  Initiating the Authorization Request from a Native App  .  78
+     8.4.  Receiving the Authorization Response in a Native App  . .  79
+       8.4.1.  Claimed "https" Scheme URI Redirection  . . . . . . .  79
+       8.4.2.  Loopback Interface Redirection  . . . . . . . . . . .  80
+       8.4.3.  Private-Use URI Scheme Redirection  . . . . . . . . .  81
+     8.5.  Security Considerations in Native Apps  . . . . . . . . .  82
+       8.5.1.  Embedded User Agents in Native Apps . . . . . . . . .  82
+       8.5.2.  Fake External User Agents in Native Apps  . . . . . .  83
+       8.5.3.  Malicious External User Agents in Native Apps . . . .  83
+       8.5.4.  Loopback Redirect Considerations in Native Apps . . .  83
+   9.  Browser-Based Applications  . . . . . . . . . . . . . . . . .  84
+     9.1.  Backend for Frontend  . . . . . . . . . . . . . . . . . .  85
+     9.2.  Token-Mediating Backend . . . . . . . . . . . . . . . . .  85
+     9.3.  Browser-Based OAuth Clients . . . . . . . . . . . . . . .  85
        9.3.1.  Client Authentication of Browser-Based
-               Applications  . . . . . . . . . . . . . . . . . . . .  85
-       9.3.2.  Refresh Tokens for Browser-Based Applications . . . .  85
+               Applications  . . . . . . . . . . . . . . . . . . . .  86
+       9.3.2.  Refresh Tokens for Browser-Based Applications . . . .  86
        9.3.3.  In-Browser Communication in Browser-Based
-               Applications  . . . . . . . . . . . . . . . . . . . .  86
+               Applications  . . . . . . . . . . . . . . . . . . . .  87
        9.3.4.  Cross-Origin Requests in Browser-Based
-               Applications  . . . . . . . . . . . . . . . . . . . .  86
-     9.4.  Token Storage in Browser-Based Applications . . . . . . .  86
-     9.5.  Security Considerations in Browser-Based Applications . .  87
+               Applications  . . . . . . . . . . . . . . . . . . . .  87
+     9.4.  Token Storage in Browser-Based Applications . . . . . . .  87
+     9.5.  Security Considerations in Browser-Based Applications . .  88
 
 
 
 
-Hardt, et al.              Expires 4 May 2027                   [Page 4]
+Parecki, et al.           Expires 14 June 2027                  [Page 4]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
        9.5.1.  Sender-Constrained Tokens in Browser-Based
-               Applications  . . . . . . . . . . . . . . . . . . . .  87
+               Applications  . . . . . . . . . . . . . . . . . . . .  88
        9.5.2.  Reducing the Authority of Tokens in Browser-Based
-               Applications  . . . . . . . . . . . . . . . . . . . .  87
-       9.5.3.  Isolating Browser-Based Applications Using Origins  .  87
+               Applications  . . . . . . . . . . . . . . . . . . . .  88
+       9.5.3.  Isolating Browser-Based Applications Using Origins  .  88
        9.5.4.  Authorization Server Mix-Up in Browser-Based
-               Applications  . . . . . . . . . . . . . . . . . . . .  87
-   10. Differences from OAuth 2.0  . . . . . . . . . . . . . . . . .  88
-     10.1.  Removal of the OAuth 2.0 Implicit Grant  . . . . . . . .  89
-     10.2.  Redirect URI Parameter in Token Request  . . . . . . . .  89
-   11. IANA Considerations . . . . . . . . . . . . . . . . . . . . .  90
-   12. References  . . . . . . . . . . . . . . . . . . . . . . . . .  90
-     12.1.  Normative References . . . . . . . . . . . . . . . . . .  90
-     12.2.  Informative References . . . . . . . . . . . . . . . . .  93
-   Appendix A.  Augmented Backus-Naur Form (ABNF) Syntax . . . . . .  96
-     A.1.  "client_id" Syntax  . . . . . . . . . . . . . . . . . . .  97
-     A.2.  "client_secret" Syntax  . . . . . . . . . . . . . . . . .  97
-     A.3.  "response_type" Syntax  . . . . . . . . . . . . . . . . .  97
-     A.4.  "scope" Syntax  . . . . . . . . . . . . . . . . . . . . .  97
-     A.5.  "state" Syntax  . . . . . . . . . . . . . . . . . . . . .  97
-     A.6.  "redirect_uri" Syntax . . . . . . . . . . . . . . . . . .  97
-     A.7.  "error" Syntax  . . . . . . . . . . . . . . . . . . . . .  98
-     A.8.  "error_description" Syntax  . . . . . . . . . . . . . . .  98
-     A.9.  "error_uri" Syntax  . . . . . . . . . . . . . . . . . . .  98
-     A.10. "grant_type" Syntax . . . . . . . . . . . . . . . . . . .  98
-     A.11. "code" Syntax . . . . . . . . . . . . . . . . . . . . . .  98
-     A.12. "access_token" Syntax . . . . . . . . . . . . . . . . . .  98
-     A.13. "token_type" Syntax . . . . . . . . . . . . . . . . . . .  98
-     A.14. "expires_in" Syntax . . . . . . . . . . . . . . . . . . .  99
-     A.15. "refresh_token" Syntax  . . . . . . . . . . . . . . . . .  99
-     A.16. Endpoint Parameter Syntax . . . . . . . . . . . . . . . .  99
-     A.17. "code_verifier" Syntax  . . . . . . . . . . . . . . . . .  99
-     A.18. "code_challenge" Syntax . . . . . . . . . . . . . . . . .  99
+               Applications  . . . . . . . . . . . . . . . . . . . .  88
+   10. Differences from OAuth 2.0  . . . . . . . . . . . . . . . . .  89
+     10.1.  Removal of the OAuth 2.0 Implicit Grant  . . . . . . . .  90
+     10.2.  Redirect URI Parameter in Token Request  . . . . . . . .  90
+   11. IANA Considerations . . . . . . . . . . . . . . . . . . . . .  91
+   12. References  . . . . . . . . . . . . . . . . . . . . . . . . .  91
+     12.1.  Normative References . . . . . . . . . . . . . . . . . .  91
+     12.2.  Informative References . . . . . . . . . . . . . . . . .  94
+   Appendix A.  Augmented Backus-Naur Form (ABNF) Syntax . . . . . .  98
+     A.1.  "client_id" Syntax  . . . . . . . . . . . . . . . . . . .  98
+     A.2.  "client_secret" Syntax  . . . . . . . . . . . . . . . . .  98
+     A.3.  "response_type" Syntax  . . . . . . . . . . . . . . . . .  98
+     A.4.  "scope" Syntax  . . . . . . . . . . . . . . . . . . . . .  98
+     A.5.  "state" Syntax  . . . . . . . . . . . . . . . . . . . . .  99
+     A.6.  "redirect_uri" Syntax . . . . . . . . . . . . . . . . . .  99
+     A.7.  "error" Syntax  . . . . . . . . . . . . . . . . . . . . .  99
+     A.8.  "error_description" Syntax  . . . . . . . . . . . . . . .  99
+     A.9.  "error_uri" Syntax  . . . . . . . . . . . . . . . . . . .  99
+     A.10. "grant_type" Syntax . . . . . . . . . . . . . . . . . . .  99
+     A.11. "code" Syntax . . . . . . . . . . . . . . . . . . . . . .  99
+     A.12. "access_token" Syntax . . . . . . . . . . . . . . . . . . 100
+     A.13. "token_type" Syntax . . . . . . . . . . . . . . . . . . . 100
+     A.14. "expires_in" Syntax . . . . . . . . . . . . . . . . . . . 100
+     A.15. "refresh_token" Syntax  . . . . . . . . . . . . . . . . . 100
+     A.16. Endpoint Parameter Syntax . . . . . . . . . . . . . . . . 100
+     A.17. "code_verifier" Syntax  . . . . . . . . . . . . . . . . . 100
+     A.18. "code_challenge" Syntax . . . . . . . . . . . . . . . . . 100
    Appendix B.  Use of application/x-www-form-urlencoded Media
-           Type  . . . . . . . . . . . . . . . . . . . . . . . . . .  99
-   Appendix C.  Serializations . . . . . . . . . . . . . . . . . . . 100
-     C.1.  Query String Serialization  . . . . . . . . . . . . . . . 100
-     C.2.  Form-Encoded Serialization  . . . . . . . . . . . . . . . 100
-     C.3.  JSON Serialization  . . . . . . . . . . . . . . . . . . . 101
-   Appendix D.  Extensions . . . . . . . . . . . . . . . . . . . . . 101
-   Appendix E.  Acknowledgements . . . . . . . . . . . . . . . . . . 103
-   Appendix F.  Document History . . . . . . . . . . . . . . . . . . 103
-   Authors' Addresses  . . . . . . . . . . . . . . . . . . . . . . . 111
+           Type  . . . . . . . . . . . . . . . . . . . . . . . . . . 101
+   Appendix C.  Serializations . . . . . . . . . . . . . . . . . . . 101
+     C.1.  Query String Serialization  . . . . . . . . . . . . . . . 101
+     C.2.  Form-Encoded Serialization  . . . . . . . . . . . . . . . 102
+     C.3.  JSON Serialization  . . . . . . . . . . . . . . . . . . . 102
+   Appendix D.  Extensions . . . . . . . . . . . . . . . . . . . . . 102
+   Appendix E.  Acknowledgements . . . . . . . . . . . . . . . . . . 105
+   Appendix F.  Document History . . . . . . . . . . . . . . . . . . 105
+   Authors' Addresses  . . . . . . . . . . . . . . . . . . . . . . . 113
 
 
 
@@ -277,9 +277,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                   [Page 5]
+Parecki, et al.           Expires 14 June 2027                  [Page 5]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
 1.  Introduction
@@ -333,9 +333,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                   [Page 6]
+Parecki, et al.           Expires 14 June 2027                  [Page 6]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
    with their financial institution's server (authorization server),
@@ -389,9 +389,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                   [Page 7]
+Parecki, et al.           Expires 14 June 2027                  [Page 7]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
    Since the publication of the OAuth 2.0 Authorization Framework
@@ -445,9 +445,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                   [Page 8]
+Parecki, et al.           Expires 14 June 2027                  [Page 8]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
    The interaction between the resource owner and authorization server
@@ -501,9 +501,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                   [Page 9]
+Parecki, et al.           Expires 14 June 2027                  [Page 9]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
    3.  The client receives an authorization grant, which is a credential
@@ -557,9 +557,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 10]
+Parecki, et al.           Expires 14 June 2027                 [Page 10]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
    Before directing the resource owner back to the client with the
@@ -613,9 +613,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 11]
+Parecki, et al.           Expires 14 June 2027                 [Page 11]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
   +--------+                                           +---------------+
@@ -669,9 +669,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 12]
+Parecki, et al.           Expires 14 June 2027                 [Page 12]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
    7.  The client requests a new access token by presenting the refresh
@@ -697,13 +697,12 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
    The client credentials or other forms of client authentication (e.g.,
    a private key used to sign a JWT, as described in [RFC7523] and its
-   update [I-D.ietf-oauth-rfc7523bis]) can be used as an authorization
-   grant when the authorization scope is limited to the protected
-   resources under the control of the client, or to protected resources
-   previously arranged with the authorization server.  Client
-   credentials are used when the client is requesting access to
-   protected resources based on an authorization previously arranged
-   with the authorization server.
+   update [RFC10070]) can be used as an authorization grant when the
+   authorization scope is limited to the protected resources under the
+   control of the client, or to protected resources previously arranged
+   with the authorization server.  Client credentials are used when the
+   client is requesting access to protected resources based on an
+   authorization previously arranged with the authorization server.
 
 1.4.  Access Token
 
@@ -717,18 +716,34 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    consistent access token encoding or format other than what is
    expected by the resource server.
 
+
+
+
+
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 13]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
+   The access token string MUST conform to the token68 syntax defined in
+   Section 11.2 of [HTTP], so that it can be carried in an HTTP
+   authentication scheme such as Bearer (Section 5.1.1) or DPoP
+   ([RFC9449]).  This syntax restricts the characters used in the token
+   but does not require any particular encoding; it accommodates
+   encodings such as base64, base64url, base32, and base16 (hex).  For
+   example, a JWT [RFC7519], such as one following [RFC9068], conforms
+   to this syntax.
+
    The access granted by the resource owner to the client is represented
    by the access token created by the authorization server.  Access
    tokens are short-lived to limit the impact of a leaked access token.
    The expiration of the access token is set by the authorization
    server.
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 13]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
    Depending on the authorization server implementation, the token
    string may be used by the resource server to retrieve the
@@ -760,6 +775,17 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    methods used to access protected resources may be extended beyond
    what is described in this specification.
 
+
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 14]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    Access tokens (as well as any confidential access token attributes)
    MUST be kept confidential in transit and storage, and only shared
    among the authorization server, the resource servers for which the
@@ -777,14 +803,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    known as a limited "scope" access token.  The authorization server
    and resource server can use this scope mechanism to limit what types
    of resources or level of access a particular client can have.
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 14]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
    For example, a client may only need "read" access to a user's
    resources, but doesn't need to update resources, so the client can
@@ -816,6 +834,14 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    strings, their order does not matter, and each string adds an
    additional access range to the requested scope.
 
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 15]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
        scope       = scope-token *( SP scope-token )
        scope-token = 1*( %x21 / %x23-5B / %x5D-7E )
 
@@ -832,15 +858,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    request using a predefined default value or fail the request
    indicating an invalid scope.  The authorization server SHOULD
    document its scope requirements and default value (if defined).
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 15]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
    Whether the scope of a grant is limited to what the resource owner
    approved in the corresponding authorization request, or also includes
@@ -874,6 +891,13 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    mechanism for access tokens is described in the JSON Web Token
    Profile for Access Tokens [RFC9068].
 
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 16]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
 1.4.3.  Sender-Constrained Access Tokens
 
    A sender-constrained access token binds the use of an access token to
@@ -886,17 +910,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    Possession (DPoP) [RFC9449] or Mutual TLS for OAuth 2.0 [RFC8705].
    See Section 4.10.1 of [RFC9700] for guidance on preventing misuse of
    stolen and leaked access tokens.
-
-
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 16]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
    It is RECOMMENDED to use end-to-end TLS between the client and the
    resource server.  If TLS traffic needs to be terminated at an
@@ -912,11 +925,12 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    eavesdropping, which enables replay (e.g., see Section 2.4.1,
    Section 7.5.1, Section 3.2, and Section 1.4.2).
 
-   All OAuth protocol URLs (URLs exposed by the AS, RS, and client) MUST
-   use the https scheme except for loopback interface redirect URIs,
-   which MAY use the http scheme.  When using https, TLS certificates
-   MUST be checked according to Section 4.3.4 of [HTTP].  At the time of
-   this writing, TLS version 1.3 [TLS] is the most recent version.
+   OAuth protocol URLs (URLs exposed by the AS, RS, and client) MUST NOT
+   use the http scheme, except for loopback interface redirect URIs of
+   native apps as described in Section 8.4.2.  When using https, TLS
+   certificates MUST be checked according to Section 4.3.4 of [HTTP].
+   At the time of this writing, TLS version 1.3 [TLS] is the most recent
+   version.
 
    Implementations MAY also support additional transport-layer security
    mechanisms that meet their security requirements.
@@ -926,6 +940,19 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    recommendations on transport layer security, and to the relevant
    specifications for certificate validation and other security
    considerations.
+
+
+
+
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 17]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
 1.6.  HTTP Redirections
 
@@ -943,17 +970,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    OAuth 2.1 provides a rich authorization framework with well-defined
    security properties.
 
-
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 17]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    This specification leaves a few required components partially or
    fully undefined (e.g., client registration, authorization server
    capabilities, endpoint discovery).  Some of these behaviors are
@@ -962,7 +978,15 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
    *  [RFC8414]: Authorization Server Metadata, defining an endpoint
       clients can use to look up the information needed to interact with
-      a particular OAuth server
+      a particular authorization server
+
+   *  [RFC9728]: Protected Resource Metadata, defining an endpoint
+      clients can use to look up information needed to interact with a
+      particular resource server
+
+   *  [I-D.ietf-oauth-client-id-metadata-document]: Client ID Metadata
+      Document, defining an endpoint clients can use to identify
+      themselves to an authorization server without prior registration
 
    *  [RFC7591]: Dynamic Client Registration, providing a mechanism for
       programmatically registering clients with an authorization server
@@ -975,6 +999,16 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
    Please refer to Appendix D for a list of extensions known at the time
    of publication.
+
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 18]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
 1.7.1.  Value Sizes
 
@@ -1000,16 +1034,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    access tokens, as tokens in a structured format, such as those
    defined by [RFC9068], routinely exceed one kilobyte.
 
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 18]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
 1.8.  Compatibility with OAuth 2.0
 
    OAuth 2.1 is compatible with OAuth 2.0 with the extensions and
@@ -1031,6 +1055,16 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    authorization server to signal which version it implements.
 
    See Section 10 for more details on the differences from OAuth 2.0.
+
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 19]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
 1.9.  Notational Conventions
 
@@ -1057,15 +1091,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    The term "user agent" is to be interpreted as described in
    Section 3.5 of [HTTP].
 
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 19]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    Unless otherwise noted, all the protocol parameter names and values
    are case sensitive.
 
@@ -1089,6 +1114,13 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    accomplished using a self-issued or third-party-issued assertion, or
    by the authorization server performing client discovery using a
    trusted channel.
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 20]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    Client registration MUST include:
 
@@ -1115,13 +1147,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
    "public":  Clients without credentials are called "public clients".
 
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 20]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    Any client with credentials MUST take precautions to prevent leakage
    and abuse of its credentials.
 
@@ -1146,6 +1171,13 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
    *  skipping the user consent prompt on subsequent authorizations.
 
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 21]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    There is no requirement that an authorization server support a
    particular client type.
 
@@ -1163,21 +1195,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
       not exposed to or accessible by the resource owner.
 
    "browser-based application":  A browser-based application is a client
-
-
-
-
-
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 21]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
       in which the client code is downloaded from a web server and
       executes within a user agent (e.g., a web browser) on the device
       used by the resource owner.  Protocol data and credentials are
@@ -1209,6 +1226,14 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    it may also serve clients whose client identifier was created by a
    party other than the authorization server.  The client identifier is
    not a secret; it is exposed to the resource owner and MUST NOT be
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 22]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    used alone for client authentication.  The client identifier is
    unique in the context of an authorization server.
 
@@ -1226,13 +1251,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    endpoint") is the URI of the client that the authorization server
    redirects the user agent back to after completing its interaction
    with the resource owner.
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 22]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
    The authorization server redirects the user agent to one of the
    client's redirection endpoints previously established with the
@@ -1262,6 +1280,16 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    may happen at runtime, such as in the initial POST in Pushed
    Authorization Requests [RFC9126].
 
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 23]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    For private-use URI scheme-based redirect URIs, authorization servers
    SHOULD enforce the requirement in Section 8.4.3 that clients use
    schemes that are based on reverse domain names.  At a minimum, any
@@ -1280,15 +1308,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    arbitrary URIs obtained from a query parameter ("open redirector"),
    as described in Section 7.13.  Open redirectors can enable
    exfiltration of authorization codes and access tokens.
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 23]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
    The client MAY use the state request parameter to achieve per-request
    customization if needed rather than varying the redirect URI per
@@ -1319,6 +1338,14 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    tokens carried in the state parameter that are securely bound to the
    user agent MUST be used for CSRF protection (see Section 7.10).
 
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 24]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
 2.3.4.  Preventing Mix-Up Attacks
 
    When an OAuth client can only interact with one authorization server,
@@ -1338,13 +1365,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    invalid, or mismatching redirect URI, the authorization server SHOULD
    inform the resource owner of the error and MUST NOT automatically
    redirect the user agent to the invalid redirect URI.
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 24]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
 2.3.6.  Endpoint Content
 
@@ -1373,6 +1393,15 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    the process of issuance/registration and distribution of the
    underlying credentials ensures their confidentiality.
 
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 25]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    For confidential clients, the authorization server MAY accept any
    form of client authentication meeting its security requirements
    (e.g., client secret, public/private key pair).
@@ -1380,28 +1409,20 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    It is RECOMMENDED to use asymmetric (public-key-based) methods for
    client authentication, such as mTLS [RFC8705] or signed JWTs
    ("Private Key JWT") in accordance with [RFC7521], [RFC7523], and
-   their update [I-D.ietf-oauth-rfc7523bis] (defined in [OpenID.Connect]
-   as the client authentication method private_key_jwt).  When such
-   methods for client authentication are used, authorization servers do
-   not need to store sensitive symmetric keys, which makes these methods
-   more robust against a number of attacks and enables clients to manage
-   their own keys and key rotation.
+   their update [RFC10070] (defined in [OpenID.Connect] as the client
+   authentication method private_key_jwt).  When such methods for client
+   authentication are used, authorization servers do not need to store
+   sensitive symmetric keys, which makes these methods more robust
+   against a number of attacks and enables clients to manage their own
+   keys and key rotation.
 
    When using JWT-based client authentication, clients and authorization
    servers MUST follow the updated guidance around aud values in
-   [I-D.ietf-oauth-rfc7523bis].
+   [RFC10070].
 
    When client authentication is not possible, the authorization server
    SHOULD employ other means to validate the client's identity -- for
    example, by requiring the registration of the client redirect URI or
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 25]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    enlisting the resource owner to confirm identity.  A valid redirect
    URI is not sufficient to verify the client's identity when asking for
    resource owner authorization but can be used to prevent delivering
@@ -1429,6 +1450,14 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    credentials in the request content using the following parameters:
 
    "client_id":  REQUIRED.  The client identifier issued to the client
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 26]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
       during the registration process described in Section 2.2.
 
    "client_secret":  REQUIRED.  The client secret.
@@ -1451,18 +1480,11 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    grant_type=refresh_token&refresh_token=tGzv3JOkF0XG5Qx2TlKWIA\
    &client_id=s6BhdRkqt3&client_secret=7Fjfp0ZBr1KtDRbnfVdmIw
 
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 26]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    The authorization server MAY support the HTTP Basic authentication
    scheme for authenticating clients that were issued a client secret.
 
    When using the HTTP Basic authentication scheme as defined in
-   Section 11 of [HTTP] to authenticate with the authorization server,
+   Section 2 of [RFC7617] to authenticate with the authorization server,
    the client identifier is encoded using the application/x-www-form-
    urlencoded encoding algorithm per Appendix B, and the encoded value
    is used as the username; the client secret is encoded using the same
@@ -1484,6 +1506,14 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    Note: This method of initially form-encoding the client identifier
    and secret, and then using the encoded values as the HTTP Basic
    authentication username and password, has led to many
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 27]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    interoperability problems in the past.  Some implementations have
    missed the encoding step, or decided to only encode certain
    characters, or ignored the encoding requirement when validating the
@@ -1504,19 +1534,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    mapping between the client identifier (registration record) and the
    authentication scheme.
 
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 27]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    Some additional authentication methods such as mTLS [RFC8705] and
-   Private Key JWT ([RFC7523], [I-D.ietf-oauth-rfc7523bis]) are defined
-   in the "OAuth Token Endpoint Authentication Methods
+   Private Key JWT ([RFC7523], [RFC10070]) are defined in the "OAuth
+   Token Endpoint Authentication Methods
    (https://www.iana.org/assignments/oauth-parameters/oauth-
    parameters.xhtml#token-endpoint-auth-method)" registry, and may be
    useful as generic client authentication methods beyond the specific
@@ -1542,6 +1562,14 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
    As well as one client endpoint:
 
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 28]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    *  Redirection endpoint - used by the authorization server to return
       responses containing authorization credentials to the client via
       the resource owner's user agent.
@@ -1562,13 +1590,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    authorization endpoint are beyond the scope of this specification,
    but the URL is typically provided in the service documentation, or in
    the authorization server's metadata document [RFC8414].
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 28]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
    The authorization endpoint URL MUST NOT include a fragment component,
    and MAY include a query string component (Appendix C.1), which MUST
@@ -1596,6 +1617,15 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    containing user credentials MUST avoid forwarding these user
    credentials accidentally (see Section 7.5.4 for details).
 
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 29]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    Cross-Origin Resource Sharing [WHATWG.CORS] MUST NOT be supported at
    the authorization endpoint, as the client does not access this
    endpoint directly; instead, the client redirects the user agent to
@@ -1618,13 +1648,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    typically provided in the service documentation and configured during
    development of the client, or provided in the authorization server's
    metadata document [RFC8414] and fetched programmatically at runtime.
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 29]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
    The token endpoint URL MUST NOT include a fragment component, and MAY
    include a query string component (Appendix C.1).
@@ -1651,6 +1674,14 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    revocation, introspection, discovery, or user info endpoints, these
    endpoints may also be accessed by the browser-based application and
    MUST also send the CORS header fields to allow access.  Note that
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 30]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    CORS header fields are not needed in the case where the browser-based
    application shares an origin with the authorization server.  See
    Section 9 and [RFC10017] for further details.
@@ -1673,14 +1704,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
       stolen refresh tokens.  Changing a single set of client
       credentials is significantly faster than revoking an entire set of
       refresh tokens.
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 30]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
    *  Implementing authentication management best practices, which
       require periodic credential rotation.  Rotation of an entire set
@@ -1708,6 +1731,13 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    Confidential clients MUST authenticate with the authorization server
    as described in Section 3.2.1.
 
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 31]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    For example, the client makes the following HTTPS request:
 
    # NOTE: '\' line wrapping per RFC 8792
@@ -1719,7 +1749,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
    grant_type=authorization_code\
    &code=SplxlOBeZQQYbYS6WxSbIA\
-   &redirect_uri=https%3A%2F%2Fclient%2Eexample%2Ecom%2Fcb\
    &code_verifier=\
    3641a2d12d66101249cdf7a79c000c1f8c05d2aafcf14bf146497bed
 
@@ -1729,14 +1758,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
       with other authentication requirements), and
 
    *  authenticate the client if client authentication is included.
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 31]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
    Further grant-type-specific processing rules apply and are specified
    with the respective grant type.
@@ -1756,12 +1777,23 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    the following parameters and a 200 (OK) status code:
 
    "access_token":  REQUIRED.  The access token issued by the
-      authorization server.
+      authorization server, conforming to the syntax described in
+      Section 1.4.
 
    "token_type":  REQUIRED.  The type of the access token issued as
       described in Section 1.4.  The value is case insensitive.
 
    "expires_in":  RECOMMENDED.  A JSON number that represents the
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 32]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
       lifetime in seconds of the access token.  For example, the value
       3600 denotes that the access token will expire one hour from the
       time the response was generated.  If omitted, the authorization
@@ -1778,22 +1810,14 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
       obtain new access tokens based on the grant passed in the
       corresponding token request.
 
-   Authorization servers SHOULD determine, based on a risk assessment
-   and their own policies, whether to issue refresh tokens to a certain
+   Authorization servers MUST determine, based on a risk assessment and
+   their own policies, whether to issue refresh tokens to a certain
    client.  For example, an authorization server might issue refresh
    tokens only to clients that are registered to receive them, only when
    the client requests a particular scope (such as the offline_access
    scope defined in [OpenID.Connect]), or depending on whether the
    client is confidential or public, and might tie the lifetime of the
    refresh token to the resource owner's session at the authorization
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 32]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    server, as recommended for browser-based applications in
    Section 9.3.2.  If the authorization server decides not to issue
    refresh tokens, the client MAY obtain new access tokens by starting
@@ -1815,6 +1839,16 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    information.
 
    For example:
+
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 33]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    HTTP/1.1 200 OK
    Content-Type: application/json
@@ -1842,14 +1876,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
       following:
 
       "invalid_request":  The request is missing a required parameter,
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 33]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
          includes an unsupported parameter value (other than grant
          type), repeats a parameter, includes multiple credentials,
          utilizes more than one mechanism for authenticating the client,
@@ -1870,8 +1896,16 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
          authentication scheme have no corresponding challenge in the
          WWW-Authenticate header field.
 
-      "invalid_grant":  The provided authorization grant (e.g.,
-         authorization code, resource owner credentials) or refresh
+      "invalid_grant":  The provided authorization grant or refresh
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 34]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
          token is invalid, expired, revoked, does not match the redirect
          URI used in the authorization request, or was issued to another
          client.
@@ -1895,17 +1929,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
       outside the set %x20-21 / %x23-5B / %x5D-7E.
 
    "error_uri":  OPTIONAL.  A URI identifying a human-readable web page
-
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 34]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
       with information about the error, used to provide the client
       developer with additional information about the error.  Values for
       the error_uri parameter MUST conform to the URI-reference syntax
@@ -1931,6 +1954,14 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    resource owner.  This specification defines the following
    authorization grant types:
 
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 35]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    *  authorization code
 
    *  client credentials
@@ -1954,14 +1985,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    web browser) and capable of receiving incoming requests (via
    redirection) from the authorization server.
 
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 35]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
     +----------+
     | Resource |
     |   Owner  |
@@ -1983,10 +2006,17 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
       ^    v                                         |      |
     +---------+                                      |      |
     |         |>---(4)-- Authorization Code ---------'      |
-    |  Client |          & Redirect URI                     |
+    |  Client |          & Code Verifier                    |
     |         |                                             |
     |         |<---(5)----- Access Token -------------------'
     +---------+       (w/ Optional Refresh Token)
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 36]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
                      Figure 3: Authorization Code Flow
 
@@ -2009,28 +2039,16 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    The redirect URI includes an authorization code and any local state
    provided by the client earlier.
 
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 36]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    (4) The client requests an access token from the authorization
    server's token endpoint by including the authorization code received
    in the previous step, and including its code verifier.  When making
    the request, the client authenticates with the authorization server
-   if it can.  The client includes the redirect URI used to obtain the
-   authorization code for verification.
+   if it can.
 
    (5) The authorization server authenticates the client when possible,
-   validates the authorization code, validates the code verifier, and
-   ensures that the redirect URI received matches the URI used to
-   redirect the user agent to the client in step (3).  If valid, the
-   authorization server responds with an access token and, optionally, a
-   refresh token.
+   validates the authorization code, and validates the code verifier.
+   If valid, the authorization server responds with an access token and,
+   optionally, a refresh token.
 
 4.1.1.  Authorization Request
 
@@ -2046,6 +2064,15 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    The client uses the code verifier when exchanging the authorization
    code at the token endpoint to prove that the client using the
    authorization code is the same client that requested it.
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 37]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    The client constructs the request URL by adding the following
    parameters to the query component of the authorization endpoint URL
@@ -2064,15 +2091,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    types is defined by their respective specifications.
 
    Some extension response types are defined by [OpenID.Connect].
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 37]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
    If an authorization request is missing the response_type parameter,
    or if the response type is not understood, the authorization server
@@ -2105,6 +2123,13 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
       header field lengths accepted by the authorization server, the
       user agent, and the client; see Section 1.7.1.
 
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 38]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    The code_verifier is a unique, high-entropy, cryptographically random
    string generated for each authorization request, using the unreserved
    characters [A-Z] / [a-z] / [0-9] / "-" / "." / "_" / "~", with a
@@ -2120,15 +2145,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    unreserved = ALPHA / DIGIT / "-" / "." / "_" / "~"
    ALPHA = %x41-5A / %x61-7A
    DIGIT = %x30-39
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 38]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
    Clients MUST use code challenge methods that do not expose the
    code_verifier in the authorization request.  Otherwise, attackers
@@ -2162,6 +2178,14 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    The properties code_challenge and code_verifier are adopted from the
    OAuth 2.0 extension known as "Proof Key for Code Exchange", or PKCE
    [RFC7636], where this technique was originally developed.  The plain
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 39]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    transformation method defined in [RFC7636] is removed and explicitly
    prohibited in this specification.  See Section 7.5.2 for additional
    details.
@@ -2178,13 +2202,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    The state and scope parameters SHOULD NOT include sensitive client or
    resource owner information in cleartext, as they can be transmitted
    over insecure channels or stored insecurely.
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 39]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
    The client directs the resource owner to the constructed URI using an
    HTTP redirection, or by other means available to it via the user
@@ -2216,6 +2233,15 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    server MUST allow variable port numbers as described in
    Section 8.4.2.
 
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 40]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    If the request is valid, the authorization server authenticates the
    resource owner and obtains an authorization decision (by asking the
    resource owner or by establishing approval via other means).
@@ -2234,14 +2260,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    Appendix C.1, unless specified otherwise by an extension:
 
    "code":  REQUIRED.  The authorization code is generated by the
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 40]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
       authorization server and opaque to the client.  The authorization
       code MUST expire shortly after it is issued to mitigate the risk
       of leaks.  A maximum authorization code lifetime of 10 minutes is
@@ -2270,6 +2288,16 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    of the authorization code string is left undefined by this
    specification, as described in Section 1.7.1.
 
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 41]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    The authorization server MUST associate the code_challenge and
    code_challenge_method values with the issued authorization code so
    the code challenge can be verified later.
@@ -2287,16 +2315,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    code_verifier prevents injection of authorization codes since the
    authorization server will reject a token request with a mismatched
    code_verifier.  See Section 7.5.1 for more details.
-
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 41]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
 4.1.2.1.  Authorization Error Response
 
@@ -2329,6 +2347,13 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    error_uri SHOULD explain the nature of the error (e.g., that the
    transform algorithm is not supported).
 
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 42]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    If the resource owner denies the access request or if the request
    fails after the client identifier and redirect URI have been
    validated, the authorization server informs the client by redirecting
@@ -2346,13 +2371,10 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
       "unauthorized_client":  The client is not authorized to request an
          authorization code using this method.
 
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 42]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
+      "invalid_client":  The authorization server is unable to process
+         requests from the client identified in the request due to some
+         reason other than an invalid redirect URI.  (An invalid
+         redirect URI would be rejected earlier as described above.)
 
       "access_denied":  The resource owner or authorization server
          denied the request.
@@ -2379,6 +2401,15 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
       the set %x20-21 / %x23-5B / %x5D-7E.
 
    "error_description":  OPTIONAL.  Human-readable ASCII [USASCII] text
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 43]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
       providing additional information, used to assist the client
       developer in understanding the error that occurred.  Values for
       the error_description parameter MUST NOT include characters
@@ -2401,15 +2432,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    denied by redirecting the user agent with the following HTTP
    response:
 
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 43]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    # NOTE: '\' line wrapping per RFC 8792
 
    HTTP/1.1 302 Found
@@ -2427,15 +2449,22 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    "code":  REQUIRED.  The authorization code received from the
       authorization server.
 
-   "code_verifier":  REQUIRED, if the code_challenge parameter was
-      included in the authorization request.  MUST NOT be used
-      otherwise.  The original code verifier string.
+   "code_verifier":  REQUIRED if the code_challenge parameter was
+      included in the authorization request.  The original code verifier
+      string.
 
    "client_id":  REQUIRED, if the client is not authenticating with the
       authorization server as described in Section 3.2.1.
 
    The authorization server MUST return an access token only once for a
    given authorization code.
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 44]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    If a second valid token request is made with the same authorization
    code as a previously successful token request, the authorization
@@ -2457,15 +2486,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    &code_verifier=\
    3641a2d12d66101249cdf7a79c000c1f8c05d2aafcf14bf146497bed
 
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 44]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    In addition to the processing rules in Section 3.2.2, the
    authorization server MUST:
 
@@ -2477,20 +2497,30 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
    *  verify that the code_verifier parameter is present if and only if
       a code_challenge parameter was present in the authorization
-      request,
+      request, and
 
    *  if a code_verifier is present, verify the code_verifier by
       calculating the code challenge from the received code_verifier and
       comparing it with the previously associated code_challenge, after
       first transforming it according to the code_challenge_method
-      method specified by the client, and
-
-   *  reject the token request if there was no code_challenge in the
-      authorization request associated with the authorization code in
-      the token request.
+      method specified by the client.
 
    See Section 10.2 for details on backward compatibility with OAuth 2.0
    clients regarding the redirect_uri parameter in the token request.
+
+
+
+
+
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 45]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
 4.2.  Client Credentials Grant
 
@@ -2514,14 +2544,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
                      Figure 4: Client Credentials Grant
 
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 45]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    The use of the client credentials grant illustrated in Figure 4
    includes the following steps:
 
@@ -2544,6 +2566,17 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
    For example, the client makes the following HTTP request using
    transport-layer security:
+
+
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 46]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    POST /token HTTP/1.1
    Host: server.example.com
@@ -2570,14 +2603,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    maintain the binding between a refresh token and the client to which
    it was issued.
 
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 46]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    The authorization server MUST verify the binding between the refresh
    token and the client identity whenever the client identity can be
    authenticated.  When client authentication is not possible, the
@@ -2599,6 +2624,16 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    "refresh_token":  REQUIRED.  The refresh token issued to the client.
 
    "scope":  OPTIONAL.  The scope of the access request as described by
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 47]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
       Section 1.4.1.  The requested scope MUST NOT include any scope not
       originally granted by the resource owner and, if omitted, is
       treated as equal to the scope originally granted by the resource
@@ -2623,17 +2658,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    In addition to the processing rules in Section 3.2.2, the
    authorization server MUST:
 
-
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 47]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    *  if client authentication is included in the request, ensure that
       the refresh token was issued to the authenticated client or, if a
       client_id is included in the request, ensure that the refresh
@@ -2657,6 +2681,15 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
       cryptographically binds the refresh token to a certain client
       instance, e.g., by utilizing DPoP [RFC9449] or mTLS [RFC8705].
 
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 48]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    *  _Refresh token rotation:_ the authorization server issues a new
       refresh token with every access token refresh response.  The
       previous refresh token is invalidated, but information about the
@@ -2678,17 +2711,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    to be revoked.  Authorization servers MUST ensure the integrity of
    the refresh token value in this case, for example, by using
    signatures.
-
-
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 48]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
 4.3.2.  Refresh Token Response
 
@@ -2714,6 +2736,16 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
    *  logout at the authorization server
 
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 49]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    Refresh tokens SHOULD expire if the client has been inactive for some
    time, i.e., the refresh token has not been used to obtain new access
    tokens for some time.  The expiration time is at the discretion of
@@ -2735,17 +2767,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    value of the grant_type parameter of the token endpoint, and by
    adding any additional parameters necessary.
 
-
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 49]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    For example, to request an access token using the Device
    Authorization Grant as defined by [RFC8628] after the user has
    authorized the client on a separate device, the client makes the
@@ -2766,6 +2787,20 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    refresh token as described in Section 3.2.3.  If the request failed
    client authentication or is invalid, the authorization server returns
    an error response as described in Section 3.2.4.
+
+
+
+
+
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 50]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
 5.  Resource Requests
 
@@ -2793,15 +2828,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    parameter, and resource servers MUST ignore access tokens in a URI
    query parameter.
 
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 50]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
 5.1.1.  Authorization Request Header Field
 
    When sending the access token in the Authorization request header
@@ -2821,6 +2847,16 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    existing deployments; this syntax is compatible with the general
    authentication framework in Section 11 of [HTTP].  The syntax for
    Bearer credentials is as follows:
+
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 51]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    token68    = 1*( ALPHA / DIGIT /
                     "-" / "." / "_" / "~" / "+" / "/" ) *"="
@@ -2849,15 +2885,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    parameter.  The client MUST NOT use this method unless all of the
    following conditions are met:
 
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 51]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    *  The HTTP request includes the Content-Type header field
       (Section 8.3 of [HTTP]) set to application/x-www-form-urlencoded.
 
@@ -2877,6 +2904,15 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    The content MAY include other request-specific parameters, in which
    case the access_token parameter MUST be properly separated from the
    request-specific parameters using & character(s) (ASCII code 38).
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 52]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    For example, the client makes the following HTTP request using
    transport-layer security:
@@ -2907,13 +2943,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    an encrypted and/or signed string that can be extracted by the
    resource server.
 
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 52]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    A standardized method to query the authorization server to check the
    validity of an access token is defined in Token Introspection
    [RFC7662].
@@ -2930,6 +2959,16 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    the client of the error.  The details of the error response are
    determined by the particular token type, such as the description of
    bearer tokens in Section 5.3.2.
+
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 53]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
 5.3.1.  The WWW-Authenticate Response Header Field
 
@@ -2963,13 +3002,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
       The scope value is intended for programmatic use and is not meant
       to be displayed to end-users.
 
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 53]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
       Two example scope values follow; these are taken from the OpenID
       Connect [OpenID.Connect] and the Open Authentication Technology
       Committee (OATC) Online Multimedia Authorization Protocol [OMAP]
@@ -2985,6 +3017,15 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
       Section 5.3.2.
 
    "error_description":  The resource server MAY include the
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 54]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
       error_description attribute to provide developers with a human-
       readable explanation that is not meant to be displayed to end-
       users.
@@ -3018,14 +3059,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
       token, or is otherwise malformed.  The resource server SHOULD
       respond with the 400 (Bad Request) status code.
 
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 54]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    "invalid_token":  The access token provided is expired, revoked,
       malformed, or invalid for other reasons.  The resource server
       SHOULD respond with the 401 (Unauthorized) status code.  The
@@ -3041,6 +3074,13 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
    Extensions may define additional error codes or specify additional
    circumstances in which the above error codes are returned.
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 55]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    If the request lacks any authentication information (e.g., the client
    was unaware that authentication is necessary or attempted using an
@@ -3071,16 +3111,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 6.1.1.  Registered Access Token Types
 
-   [RFC6750] establishes a common registry, the "OAuth Extensions Error
-   Registry" (Section 11.4 of [RFC6749]), for error values to be shared
-   among OAuth token authentication schemes.
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 55]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
+   Section 11.4 of [RFC6749] establishes a common registry, the "OAuth
+   Extensions Error Registry", for error values to be shared among OAuth
+   token authentication schemes.
 
    New authentication schemes designed primarily for OAuth token
    authentication SHOULD define a mechanism for providing an error
@@ -3094,6 +3127,16 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    Other schemes capable of being used for OAuth token authentication,
    but not primarily designed for that purpose, MAY bind their error
    values to the registry in the same manner.
+
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 56]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    New authentication schemes MAY choose to also specify the use of the
    error_description and error_uri parameters to return error
@@ -3129,15 +3172,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    value syntax MUST be well-defined (e.g., using ABNF or a reference to
    the syntax of an existing parameter).
 
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 56]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    param-name  = 1*name-char
    name-char   = "-" / "." / "_" / DIGIT / ALPHA
 
@@ -3146,6 +3180,19 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    details of the authorization server where they are used SHOULD
    utilize a vendor-specific prefix that is not likely to conflict with
    other registered values (e.g., begin with companyname_).
+
+
+
+
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 57]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
 6.3.  Defining New Authorization Grant Types
 
@@ -3185,15 +3232,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    or the resource access error response (Section 5.3), such error codes
    MAY be defined.
 
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 57]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    Extension error codes MUST be registered (following the procedures in
    Section 11.4 of [RFC6749]) if the extension with which they are used
    is a registered access token type, a registered endpoint parameter,
@@ -3204,6 +3242,13 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    an identifying name when possible.  For example, an error identifying
    an invalid value of the extension parameter example SHOULD be named
    example_invalid.
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 58]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    error      = 1*error-char
    error-char = %x20-21 / %x23-5B / %x5D-7E
@@ -3219,6 +3264,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    A comprehensive OAuth security model and analysis, as well as
    background for the protocol design, is provided by [RFC6819] and
    [RFC9700].
+
+   Security of cross-device flows, such as the Device Authorization
+   Grant [RFC8628], is addressed in [RFC10027].
 
 7.1.  Access Token Security Considerations
 
@@ -3239,17 +3287,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    assertion to gain access to information that they should not be able
    to view.
 
-
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 58]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
 7.1.1.2.  Access Token Information Disclosure
 
    Access tokens may contain authentication and attribute statements
@@ -3257,6 +3294,17 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
    If the client should be prevented from observing the contents of the
    access token, content encryption MUST be applied.
+
+
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 59]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    Since cookies are by default transmitted in cleartext, any
    information contained in them is at risk of disclosure: Bearer tokens
@@ -3297,20 +3345,22 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    mechanism for access tokens is described in the JSON Web Token
    Profile for Access Tokens [RFC9068].
 
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 59]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    To deal with access token redirects, it is important for the
    authorization server to include the identity of the intended
    recipients (the audience), typically a single resource server (or a
    list of resource servers), in the token.  Restricting the use of the
    token to a specific scope is also RECOMMENDED.
+
+
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 60]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    Section 1.5 provides information on protecting against access token
    disclosure and on providing confidentiality and integrity for the
@@ -3355,18 +3405,18 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    Using short-lived bearer tokens can reduce the impact of their
    leakage.
 
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 60]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
 7.1.3.6.  Issue Scoped Bearer Tokens
 
    Authorization servers SHOULD issue bearer tokens that contain an
    audience restriction, scoping their use to the intended resource
    server or set of resource servers.
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 61]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
 7.1.3.7.  Don't Pass Bearer Tokens in Page URLs
 
@@ -3410,19 +3460,19 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    effect, the authorization server associates the access token with the
    respective resource and actions, and every resource server is obliged
    to verify, for every request, whether the access token sent with that
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 61]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    request was meant to be used for that particular action on the
    particular resource.  If not, the resource server MUST refuse to
    serve the respective request.  Clients and authorization servers MAY
    utilize the parameters scope and authorization_details as specified
    in [RFC9396] to determine those resources and/or actions.
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 62]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    The privileges associated with an access token represent the
    authorization granted to the client, and are not necessarily the only
@@ -3466,19 +3516,19 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    to the resource owner to review the information in the context of the
    current client and to authorize or deny the request.
 
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 62]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    The authorization server SHOULD NOT process repeated authorization
    requests automatically (without active resource owner interaction)
    without authenticating the client or relying on other measures to
    ensure that the repeated request comes from the original client and
    not an impersonator.
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 63]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
 7.3.1.  Impersonation of Native Apps
 
@@ -3522,17 +3572,19 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    own client_id during registration with the authorization server, a
    malicious client may set it to a value identifying an end-user (e.g.,
    a sub value if OpenID Connect is used).  If the resource server
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 63]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    cannot properly distinguish between access tokens issued to clients
    and access tokens issued to end-users, the client may then be able to
    access resources of the end-user.
+
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 64]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    If the authorization server has a common namespace for client IDs and
    user identifiers, causing the resource server to be unable to
@@ -3578,18 +3630,18 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    the transaction was started.  If a transaction leads to an error,
    fresh values for code_challenge or nonce MUST be chosen.
 
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 64]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    Relying on the client to validate the OpenID Connect nonce parameter
    means the authorization server has no way to confirm that the client
    has actually protected itself against authorization code injection
    attacks.  If an attacker is able to inject an authorization code into
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 65]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    a client, the client would still exchange the injected authorization
    code and obtain tokens, and would only later reject the ID token
    after validating the nonce and seeing that it doesn't match.  In
@@ -3616,9 +3668,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    verifier is transmitted in plaintext in the authorization request.
 
    Historical arguments for supporting the plain method (devices lacking
-   cryptographic hashing capabilities) are obsoleted by OAuth 2.1's
-   requirement for TLS 1.2+, which mandates SHA-256 support for
-   certificate validation.  Any device capable of implementing OAuth 2.1
+   cryptographic hashing capabilities) no longer apply: OAuth 2.1
+   requires TLS (Section 1.5), and current versions of TLS require
+   SHA-256 support.  Any device capable of implementing OAuth 2.1
    necessarily supports SHA-256.
 
    Authorization servers that support the plain code challenge method
@@ -3631,21 +3683,20 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    for legacy authorization methods, as the refresh token grant
    (Section 4.3) does not require PKCE.
 
-
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 65]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
 7.5.3.  Reuse of Authorization Codes
 
    Several types of attacks are possible if authorization codes can be
    used more than once.
+
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 66]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    As described in Section 4.1.3, the authorization server must reject a
    token request and revoke any issued tokens when receiving a second
@@ -3689,19 +3740,19 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    client is malicious, it can use the credentials to impersonate the
    user at the AS.
 
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 66]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    The behavior might be unexpected for developers, but is defined in
    Section 15.4.8 of [HTTP].  This status code does not require the user
    agent to rewrite the POST request to a GET request and thereby drop
    the form data in the POST request content.
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 67]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    In HTTP [HTTP], only the 303 status code unambiguously enforces
    rewriting the HTTP POST request to an HTTP GET request.  For all
@@ -3746,18 +3797,18 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    using phishing-resistant authenticators, as phishing-resistant
    authenticators will offer a credential to log in to a certain site to
    the user only if the platform has successfully verified the site's
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 67]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    origin.  Client developers should consider the security implications
    of how they interact with the user agent (e.g., external, embedded),
    and the ability of the end-user to verify the authenticity of the
    authorization server.
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 68]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    See Section 1.5 for further details on mitigating the risk of
    phishing attacks.
@@ -3802,19 +3853,24 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    servers SHOULD take additional measures to verify that the user
    understands the client they are authorizing.
 
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 68]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    Authorization servers SHOULD allow administrators and resource owners
    to view the set of clients that have been granted access to their
    resources and to revoke those grants (see [RFC7009]), thereby
    limiting the window of exposure if a resource owner is deceived into
    approving a malicious authorization request.
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 69]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
+   Cross-device flows, such as the Device Authorization Grant [RFC8628],
+   are particularly susceptible to consent phishing, since an attacker
+   can initiate the flow on their own device and induce the resource
+   owner to complete authorization on another device.  See [RFC10027]
+   for threats and mitigations specific to cross-device flows.
 
 7.10.  Cross-Site Request Forgery
 
@@ -3861,9 +3917,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 69]
+Parecki, et al.           Expires 14 June 2027                 [Page 70]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
    authorization endpoint might inadvertently type a password into an
@@ -3917,9 +3973,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 70]
+Parecki, et al.           Expires 14 June 2027                 [Page 71]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
 7.12.  Injection and Input Validation
@@ -3932,8 +3988,8 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
    The authorization server and client MUST treat parameters received as
    potentially malicious external input and apply appropriate
-   protections, in particular, the access token, and values of the the
-   state and redirect_uri parameters.
+   protections, in particular, the access token, and values of the state
+   and redirect_uri parameters.
 
 7.13.  Open Redirection
 
@@ -3973,9 +4029,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 71]
+Parecki, et al.           Expires 14 June 2027                 [Page 72]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
    Section 4.1.2.1 already prevents open redirects by stating that the
@@ -4029,9 +4085,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 72]
+Parecki, et al.           Expires 14 June 2027                 [Page 73]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
 7.14.  Transport Security
@@ -4085,9 +4141,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 73]
+Parecki, et al.           Expires 14 June 2027                 [Page 74]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
    See Section 4.4 of [RFC9700] for a detailed description of several
@@ -4126,9 +4182,8 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    Furthermore, an attacker might be able to circumvent the protection
    offered by this defense by registering a new client with the "honest"
    AS using the redirect URI that the client assigned to the attacker's
-   AS.  The attacker could then run the attack as described above,
-   replacing the client ID with the client ID of their newly created
-   client.
+   AS.  The attacker could then replace the client ID in a request with
+   the client ID of their newly created client.
 
    This defense SHOULD therefore only be used if other options are not
    available.
@@ -4141,9 +4196,10 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 74]
+
+Parecki, et al.           Expires 14 June 2027                 [Page 75]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
 8.  Native Applications
@@ -4197,9 +4253,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 75]
+Parecki, et al.           Expires 14 June 2027                 [Page 76]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
    Supporting authorization flows between a native app and the browser
@@ -4253,9 +4309,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 76]
+Parecki, et al.           Expires 14 June 2027                 [Page 77]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
 8.2.  Using Inter-App URI Communication for OAuth in Native Apps
@@ -4268,7 +4324,7 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
    By adopting the same methods used on the web for OAuth, benefits seen
    in the web context, such as the usability of a single sign-on session
-   and the security of a separate authentication context are likewise
+   and the security of a separate authentication context, are likewise
    gained in the native app context.  Reusing the same approach also
    reduces the implementation complexity and increases interoperability
    by relying on standards-based web flows that are not specific to a
@@ -4309,9 +4365,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 77]
+Parecki, et al.           Expires 14 June 2027                 [Page 78]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
    authorization requests and responses like a browser MAY also be used.
@@ -4365,9 +4421,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 78]
+Parecki, et al.           Expires 14 June 2027                 [Page 79]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
 8.4.2.  Loopback Interface Redirection
@@ -4421,9 +4477,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 79]
+Parecki, et al.           Expires 14 June 2027                 [Page 80]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
 8.4.3.  Private-Use URI Scheme Redirection
@@ -4477,9 +4533,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 80]
+Parecki, et al.           Expires 14 June 2027                 [Page 81]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
    When the authorization server completes the request, it redirects to
@@ -4533,9 +4589,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 81]
+Parecki, et al.           Expires 14 June 2027                 [Page 82]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
 8.5.2.  Fake External User Agents in Native Apps
@@ -4589,9 +4645,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 82]
+Parecki, et al.           Expires 14 June 2027                 [Page 83]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
    Clients SHOULD open the network port only when starting the
@@ -4645,9 +4701,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 83]
+Parecki, et al.           Expires 14 June 2027                 [Page 84]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
 9.1.  Backend for Frontend
@@ -4701,21 +4757,21 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 84]
+Parecki, et al.           Expires 14 June 2027                 [Page 85]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
 9.3.1.  Client Authentication of Browser-Based Applications
 
    Because a browser-based application's source code is delivered to the
-   end user's browser, it cannot contain provisioned secrets.  Secrets
+   end-user's browser, it cannot contain provisioned secrets.  Secrets
    that are statically included as part of an application distributed to
    multiple users are not confidential secrets, as one user may inspect
    their copy and learn the shared secret.  For this reason,
    authorization servers MUST NOT require client authentication of
    browser-based applications using a shared secret, as this serves no
-   value beyond client identification which is already provided by the
+   value beyond client identification, which is already provided by the
    client_id request parameter.
 
    Authorization servers that still require a statically included shared
@@ -4757,9 +4813,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 85]
+Parecki, et al.           Expires 14 June 2027                 [Page 86]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
    invalid.  Authorization servers MAY set different policies for
@@ -4813,9 +4869,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 86]
+Parecki, et al.           Expires 14 June 2027                 [Page 87]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
    to the server hosting the app on subsequent requests, exposing the
@@ -4854,7 +4910,7 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    Many of the web's security mechanisms, including the browser's
    isolation of browsing contexts and the CORS restrictions described in
    Section 3.2, rely on origins, defined as the triple of scheme,
-   hostname and port.  Deploying more than one application in a single
+   hostname, and port.  Deploying more than one application in a single
    origin prevents an application from taking advantage of these
    restrictions, and makes security measures such as CORS harder to
    configure correctly.  It is therefore a best practice to deploy no
@@ -4869,22 +4925,22 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 87]
+Parecki, et al.           Expires 14 June 2027                 [Page 88]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
 10.  Differences from OAuth 2.0
 
-   This draft consolidates the functionality in OAuth 2.0 [RFC6749],
-   OAuth 2.0 for Native Apps [RFC8252], Proof Key for Code Exchange
-   [RFC7636], OAuth 2.0 for Browser-Based Applications [RFC10017], OAuth
-   Security Best Current Practice [RFC9700], and Bearer Token Usage
-   [RFC6750].
+   This specification consolidates the functionality in OAuth 2.0
+   [RFC6749], OAuth 2.0 for Native Apps [RFC8252], Proof Key for Code
+   Exchange [RFC7636], OAuth 2.0 for Browser-Based Applications
+   [RFC10017], OAuth Security Best Current Practice [RFC9700], and
+   Bearer Token Usage [RFC6750].
 
    Where a later specification updates or obsoletes functionality found
-   in the original [RFC6749], that functionality in this draft is
-   updated with the normative changes described in that later
+   in the original [RFC6749], that functionality in this specification
+   is updated with the normative changes described in that later
    specification, or removed entirely.
 
    The following is a non-normative list of changes from OAuth 2.0:
@@ -4899,6 +4955,10 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
    *  The Implicit grant (response_type=token) is omitted from this
       specification as per Section 2.1.2 of [RFC9700]
+
+   *  Access token values are restricted to the token68 syntax, rather
+      than any visible ASCII character, so that they can always be used
+      with HTTP authentication schemes such as Bearer and DPoP
 
    *  The Resource Owner Password Credentials grant is omitted from this
       specification as per Section 2.4 of [RFC9700]
@@ -4919,16 +4979,14 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    *  Authorization servers must support client credentials in the
       request content
 
-   *  The PKCE plain method is removed
 
 
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 88]
+Parecki, et al.           Expires 14 June 2027                 [Page 89]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
+
+   *  The PKCE plain method is removed
 
    An OAuth 2.0 client that does not use PKCE, relies on redirect URI
    pattern matching, or uses the Implicit or Resource Owner Password
@@ -4972,24 +5030,18 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    redirect_uri parameter in the token request serves no purpose.  As
    such, it has been removed.
 
-
-
-
-
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 89]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    To provide backward compatibility, an authorization server that
    supports both OAuth 2.0 and OAuth 2.1 clients MUST allow clients to
    send the redirect_uri parameter in the token request (Section 4.1.3),
    and MUST enforce the parameter as described in [RFC6749].  The
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 90]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    authorization server can use the client_id in the request to
    determine whether to enforce this behavior for the specific client
    that it knows will be using the older OAuth 2.0 behavior (see
@@ -5026,6 +5078,10 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
               (DTLS)", BCP 195, RFC 9325, DOI 10.17487/RFC9325, November
               2022, <https://www.rfc-editor.org/info/rfc9325>.
 
+              Salz, R. and N. Aviram, "New Protocols Using TLS Must
+              Require TLS 1.3", BCP 195, RFC 9852, DOI 10.17487/RFC9852,
+              July 2026, <https://www.rfc-editor.org/info/rfc9852>.
+
    [HTTP]     Fielding, R., Ed., Nottingham, M., Ed., and J. Reschke,
               Ed., "HTTP Semantics", STD 97, RFC 9110,
               DOI 10.17487/RFC9110, June 2022,
@@ -5037,9 +5093,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 90]
+Parecki, et al.           Expires 14 June 2027                 [Page 91]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
    [HTTP-CACHING]
@@ -5093,9 +5149,9 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 91]
+Parecki, et al.           Expires 14 June 2027                 [Page 92]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
    [RFC7595]  Thaler, D., Ed., Hansen, T., and T. Hardie, "Guidelines
@@ -5130,6 +5186,12 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
               RFC 9700, DOI 10.17487/RFC9700, January 2025,
               <https://www.rfc-editor.org/rfc/rfc9700>.
 
+   [RFC10070] Jones, M.B., Campbell, B., Mortimore, C., and F. Skokan,
+              "Updates to OAuth 2.0 JSON Web Token (JWT) Client
+              Authentication and Assertion-Based Authorization Grants",
+              RFC 10070, DOI 10.17487/RFC10070, November 2026,
+              <https://www.rfc-editor.org/rfc/rfc10070>.
+
    [TLS]      Rescorla, E., "The Transport Layer Security (TLS) Protocol
               Version 1.3", RFC 9846, DOI 10.17487/RFC9846, July 2026,
               <https://www.rfc-editor.org/rfc/rfc9846>.
@@ -5138,21 +5200,21 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
               American Standard Code for Information Interchange, ANSI
               X3.4", 1986.
 
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 93]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    [W3C.REC-xml-20081126]
               Bray, T., Paoli, J., Sperberg-McQueen, C. M., Maler, E.,
               and F. Yergeau, "Extensible Markup Language", November
               2008,
               <https://www.w3.org/TR/REC-xml/REC-xml-20081126.xml>.
-
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 92]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
    [WHATWG.CORS]
               WHATWG, "Fetch Standard: CORS protocol", June 2023,
@@ -5193,26 +5255,16 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    [I-D.ietf-oauth-client-id-metadata-document]
               Parecki, A. and E. Smith, "OAuth Client ID Metadata
               Document", Work in Progress, Internet-Draft, draft-ietf-
-              oauth-client-id-metadata-document-02, 6 July 2026,
+              oauth-client-id-metadata-document-03, 2 November 2026,
               <https://datatracker.ietf.org/doc/html/draft-ietf-oauth-
-              client-id-metadata-document-02>.
-
-   [I-D.ietf-oauth-rfc7523bis]
-              Jones, M. B., Campbell, B., Mortimore, C., and F. Skokan,
-              "Updates to OAuth 2.0 JSON Web Token (JWT) Client
-              Authentication and Assertion-Based Authorization Grants",
-              Work in Progress, Internet-Draft, draft-ietf-oauth-
+              client-id-metadata-document-03>.
 
 
 
-Hardt, et al.              Expires 4 May 2027                  [Page 93]
+Parecki, et al.           Expires 14 June 2027                 [Page 94]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
-
-              rfc7523bis-11, 28 April 2026,
-              <https://datatracker.ietf.org/doc/html/draft-ietf-oauth-
-              rfc7523bis-11>.
 
    [NIST800-63]
               Burr, W., Dodson, D., Newton, E., Perlner, R., Polk, T.,
@@ -5259,16 +5311,16 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
               Options", RFC 7034, DOI 10.17487/RFC7034, October 2013,
               <https://www.rfc-editor.org/rfc/rfc7034>.
 
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 94]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    [RFC7519]  Jones, M., Bradley, J., and N. Sakimura, "JSON Web Token
               (JWT)", RFC 7519, DOI 10.17487/RFC7519, May 2015,
               <https://www.rfc-editor.org/rfc/rfc7519>.
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 95]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    [RFC7591]  Richer, J., Ed., Jones, M., Bradley, J., Machulak, M., and
               P. Hunt, "OAuth 2.0 Dynamic Client Registration Protocol",
@@ -5299,6 +5351,11 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
               DOI 10.17487/RFC8628, August 2019,
               <https://www.rfc-editor.org/rfc/rfc8628>.
 
+   [RFC8693]  Jones, M., Nadalin, A., Campbell, B., Ed., Bradley, J.,
+              and C. Mortimore, "OAuth 2.0 Token Exchange", RFC 8693,
+              DOI 10.17487/RFC8693, January 2020,
+              <https://www.rfc-editor.org/rfc/rfc8693>.
+
    [RFC8705]  Campbell, B., Bradley, J., Sakimura, N., and T.
               Lodderstedt, "OAuth 2.0 Mutual-TLS Client Authentication
               and Certificate-Bound Access Tokens", RFC 8705,
@@ -5316,11 +5373,15 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 
 
-
-Hardt, et al.              Expires 4 May 2027                  [Page 95]
+Parecki, et al.           Expires 14 June 2027                 [Page 96]
 
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
+
+   [RFC9101]  Sakimura, N., Bradley, J., and M. Jones, "The OAuth 2.0
+              Authorization Framework: JWT-Secured Authorization Request
+              (JAR)", RFC 9101, DOI 10.17487/RFC9101, August 2021,
+              <https://www.rfc-editor.org/rfc/rfc9101>.
 
    [RFC9126]  Lodderstedt, T., Campbell, B., Sakimura, N., Tonge, D.,
               and F. Skokan, "OAuth 2.0 Pushed Authorization Requests",
@@ -5342,10 +5403,20 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
               DOI 10.17487/RFC9470, September 2023,
               <https://www.rfc-editor.org/rfc/rfc9470>.
 
+   [RFC9728]  Jones, M.B., Hunt, P., and A. Parecki, "OAuth 2.0
+              Protected Resource Metadata", RFC 9728,
+              DOI 10.17487/RFC9728, April 2025,
+              <https://www.rfc-editor.org/rfc/rfc9728>.
+
    [RFC10017] Parecki, A., De Ryck, P., and D. Waite, "OAuth 2.0 for
               Browser-Based Applications", BCP 212, RFC 10017,
               DOI 10.17487/RFC10017, August 2026,
               <https://www.rfc-editor.org/rfc/rfc10017>.
+
+   [RFC10027] Kasselman, P., Fett, D., and F. Skokan, "Best Current
+              Practice for Security of Cross-Device Flows", BCP 247,
+              RFC 10027, DOI 10.17487/RFC10027, August 2026,
+              <https://www.rfc-editor.org/rfc/rfc10027>.
 
    [W3C.service-workers]
               "Service Workers", W3C CR service-workers, W3C service-
@@ -5355,6 +5426,13 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
               WHATWG, "HTML Living Standard: Cross-document messaging",
               2026, <https://html.spec.whatwg.org/multipage/web-
               messaging.html>.
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 97]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
 Appendix A.  Augmented Backus-Naur Form (ABNF) Syntax
 
@@ -5369,18 +5447,11 @@ Appendix A.  Augmented Backus-Naur Form (ABNF) Syntax
 
    Some of the definitions that follow use these common definitions:
 
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 96]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    VSCHAR     = %x20-7E
    NQCHAR     = %x21 / %x23-5B / %x5D-7E
    NQSCHAR    = %x20-21 / %x23-5B / %x5D-7E
+   token68    = 1*( ALPHA / DIGIT /
+                    "-" / "." / "_" / "~" / "+" / "/" ) *"="
 
 A.1.  "client_id" Syntax
 
@@ -5410,6 +5481,15 @@ A.4.  "scope" Syntax
     scope       = scope-token *( SP scope-token )
     scope-token = 1*NQCHAR
 
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 98]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
 A.5.  "state" Syntax
 
    The state element is defined in Section 4.1.1, Section 4.1.2, and
@@ -5423,16 +5503,6 @@ A.6.  "redirect_uri" Syntax
    Section 4.1.3:
 
     redirect-uri      = URI-reference
-
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 97]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
 A.7.  "error" Syntax
 
@@ -5469,11 +5539,18 @@ A.11.  "code" Syntax
 
     code       = 1*VSCHAR
 
+
+
+Parecki, et al.           Expires 14 June 2027                 [Page 99]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
 A.12.  "access_token" Syntax
 
-   The access_token element is defined in Section 3.2.3:
+   The access_token element is defined in Section 3.2.3 and Section 1.4:
 
-    access-token = 1*VSCHAR
+    access-token = token68
 
 A.13.  "token_type" Syntax
 
@@ -5482,13 +5559,6 @@ A.13.  "token_type" Syntax
     token-type = type-name / URI-reference
     type-name  = 1*name-char
     name-char  = "-" / "." / "_" / DIGIT / ALPHA
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 98]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
 A.14.  "expires_in" Syntax
 
@@ -5523,6 +5593,15 @@ A.18.  "code_challenge" Syntax
 
    The ABNF for code_challenge is as follows.
 
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                [Page 100]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    code-challenge = 43*128unreserved
    unreserved = ALPHA / DIGIT / "-" / "." / "_" / "~"
    ALPHA = %x41-5A / %x61-7A
@@ -5538,13 +5617,6 @@ Appendix B.  Use of application/x-www-form-urlencoded Media Type
    be encoded using the UTF-8 character encoding scheme [RFC3629] first;
    the resulting octet sequence is then percent-encoded as defined by
    the application/x-www-form-urlencoded serializer in [WHATWG.URL].
-
-
-
-Hardt, et al.              Expires 4 May 2027                  [Page 99]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
    When parsing data from content using this media type, the names and
    values resulting from reversing the name/value encoding consequently
@@ -5579,6 +5651,13 @@ C.1.  Query String Serialization
    application/x-www-form-urlencoded format as defined by [WHATWG.URL].
    Query String Serialization is typically used in HTTP GET requests.
 
+
+
+Parecki, et al.           Expires 14 June 2027                [Page 101]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
 C.2.  Form-Encoded Serialization
 
    Parameters and their values are form-serialized by adding the
@@ -5586,21 +5665,6 @@ C.2.  Form-Encoded Serialization
    the application/x-www-form-urlencoded format as defined in
    Appendix B.  Form-Encoded Serialization is typically used in HTTP
    POST requests.
-
-
-
-
-
-
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                 [Page 100]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
 C.3.  JSON Serialization
 
@@ -5625,6 +5689,13 @@ Appendix D.  Extensions
          to indicate to the authorization server that an access token is
          no longer needed.
 
+   *  [RFC7523]: JSON Web Token (JWT) Profile for OAuth 2.0 Client
+      Authentication and Authorization Grants
+
+      -  This specification defines the use of a JSON Web Token (JWT)
+         Bearer Token as a means for requesting an OAuth 2.0 access
+         token as well as for client authentication.
+
    *  [RFC7591]: Dynamic Client Registration
 
       -  Dynamic Client Registration provides a mechanism for
@@ -5636,34 +5707,36 @@ Appendix D.  Extensions
       -  The Token Introspection extension defines a mechanism for
          resource servers to obtain information about access tokens.
 
+
+
+Parecki, et al.           Expires 14 June 2027                [Page 102]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    *  [RFC8414]: Authorization Server Metadata
 
       -  Authorization Server Metadata (also known as OAuth Discovery)
          defines an endpoint clients can use to look up the information
-         needed to interact with a particular OAuth server, such as the
-         location of the authorization and token endpoints and the
-         supported grant types.
+         needed to interact with a particular authorization server, such
+         as the location of the authorization and token endpoints and
+         the supported grant types.
 
    *  [RFC8628]: OAuth 2.0 Device Authorization Grant
-
-
-
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                 [Page 101]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
       -  The Device Authorization Grant (formerly known as the Device
          Flow) is an extension that enables devices with no browser or
          limited input capability to obtain an access token.  This is
          commonly used by smart TV apps or devices such as hardware
          video encoders that can stream video to a streaming video
-         service.
+         service.  Security considerations for this and other cross-
+         device flows are described in [RFC10027].
+
+   *  [RFC8693]: OAuth 2.0 Token Exchange
+
+      -  This specification defines a token endpoint extension to obtain
+         tokens from an authorization server given tokens of a different
+         type.
 
    *  [RFC8705]: Mutual TLS
 
@@ -5683,18 +5756,26 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
       -  This specification defines a profile for issuing OAuth access
          tokens in JSON Web Token (JWT) format.
 
+   *  [RFC9101]: JWT-Secured Authorization Request (JAR)
+
+      -  This document introduces the ability to send authorization
+         request parameters in a JSON Web Token (JWT), which allows the
+         request to be signed with JSON Web Signature (JWS) and
+         encrypted with JSON Web Encryption (JWE).
+
+
+
+Parecki, et al.           Expires 14 June 2027                [Page 103]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    *  [RFC9126]: Pushed Authorization Requests
 
       -  The Pushed Authorization Requests extension describes a
          technique of initiating an OAuth flow from the back channel,
          providing better security and more flexibility for building
          complex authorization requests.
-
-   *  [RFC9207]: Authorization Server Issuer Identification
-
-      -  The iss parameter in the authorization response indicates the
-         identity of the authorization server to prevent mix-up attacks
-         in the client.
 
    *  [RFC9396]: Rich Authorization Requests
 
@@ -5703,16 +5784,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
          authorization data in the OAuth authorization request.
 
    *  [RFC9449]: Demonstrating Proof of Possession (DPoP)
-
-
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                 [Page 102]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
       -  DPoP describes a mechanism for sender-constraining OAuth 2.0
          tokens via a proof-of-possession mechanism at the application
@@ -5725,25 +5796,56 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
          associated with the access token of the current request does
          not meet its authentication requirements.
 
+   *  [RFC9728]: Protected Resource Metadata
+
+      -  Protected Resource Metadata defines a metadata format that an
+         OAuth 2.0 client or authorization server can use to obtain the
+         information needed to interact with an OAuth 2.0 protected
+         resource.
+
+   *  [RFC10070]: Updates to OAuth 2.0 JSON Web Token (JWT) Client
+      Authentication and Assertion-Based Authorization Grants
+
+      -  This document updates RFCs 7521, 7522, 7523, and 9126 with
+         respect to the treatment of audience values in OAuth 2.0 Client
+         Assertion Authentication and Assertion-based Authorization
+         Grants to address a security vulnerability identified in the
+         previous requirements for those audience values in multiple
+         OAuth 2.0 specifications.
+
+
+
+
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                [Page 104]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
 Appendix E.  Acknowledgements
 
    This specification is the work of the OAuth Working Group, and its
    starting point was based on the contents of the following
    specifications: OAuth 2.0 Authorization Framework (RFC 6749), OAuth
-   2.0 for Native Apps (RFC 8252), OAuth Security Best Current Practice,
-   and OAuth 2.0 for Browser-Based Applications.  The editors would like
-   to thank everyone involved in the creation of those specifications
-   upon which this is built.
+   2.0 for Native Apps (RFC 8252), OAuth Security Best Current Practice
+   (RFC 9700), and OAuth 2.0 for Browser-Based Applications (RFC 10017).
+   The editors would like to thank everyone involved in the creation of
+   those specifications upon which this is built.
 
    The editors would also like to thank the following individuals for
    their ideas, feedback, corrections, and wording that helped shape
    this version of the specification: Andrii Deinega, Bob Hamburg, Brian
-   Campbell, Brian Pontarelli, Brock Allen, Daniel Fett, Deng Chao,
-   Emelia Smith, Falko, Filip Skokan, Frederik Krogsdal Jacobsen, George
-   Fletcher, Goutam Adwant, Jeremy Tennant, Johannes Koch, Joseph
-   Heenan, Justin Richer, Karsten Meyer zu Selhausen, Lauritz Holtmann,
-   Max Gerber, Michael Jones, Michael Peck, Nick Watson, Roberto Polli,
-   Shon T.  Urbas, Tim Würtele, and Vittorio Bertocci.
+   Campbell, Brian Pontarelli, Brock Allen, Christian Bartz, Daniel
+   Fett, Deng Chao, Emelia Smith, Falko, Filip Skokan, Frederik Krogsdal
+   Jacobsen, George Fletcher, Goutam Adwant, Jeremy Tennant, Johannes
+   Koch, Joseph Heenan, Justin Richer, Karsten Meyer zu Selhausen,
+   Lauritz Holtmann, Max Gerber, Michael Jones, Michael Peck, Nick
+   Watson, Pieter Kasselman, Rifat Jumagulov, Roberto Polli, Shon T.
+   Urbas, Tim Würtele, and Vittorio Bertocci.
 
    Discussions around this specification have also occurred at the OAuth
    Security Workshop in 2021 and 2022.  The authors thank the organizers
@@ -5755,20 +5857,54 @@ Appendix F.  Document History
 
    This section is to be removed before publishing as an RFC.
 
+   -18
+
+   *  Added a reference to RFC 10027 in the context of consent phishing
+      (see https://github.com/oauth-wg/oauth-v2-1/issues/285)
+
+   *  Restricted access token values to the token68 syntax so they can
+      always be used with HTTP authentication schemes
+
+   *  Updated list of extensions
+
+   *  Added invalid_client as an authorization endpoint error code
+
+   *  Reworded the URL scheme requirement for OAuth protocol URLs to
+      prohibit http except for loopback interface redirect URIs
+
+   *  Clarified code_verifier handling in the token request with respect
+      to the PKCE downgrade attack
+
+
+
+Parecki, et al.           Expires 14 June 2027                [Page 105]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
+   *  Changed the requirement for authorization servers to determine
+      whether to issue refresh tokens from SHOULD to MUST, matching RFC
+      9700
+
+   *  Cited RFC 7617 for the Basic authentication scheme
+
+   *  Fixed the reference for the "OAuth Extensions Error Registry" and
+      removed redirect_uri from the token request example
+
+   *  Updated references from the RFC7523bis draft to the published RFC
+      10070
+
+   *  Removed the redirect URI from the token request step of the
+      authorization code flow diagram and description
+
+   *  Editorial cleanups
+
    -17
 
    *  Added obsoletes: 6749, 6750 to the document metadata
 
    *  Added access_token to the parameters called out in Injection and
       Input Validation
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                 [Page 103]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
    *  Changed "MAY" to "may" in the client impersonation subsections,
       since they describe inputs to a decision made only by the
@@ -5794,6 +5930,14 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
       and OAuth 2.1 clients determines which rules apply to each client
       through its configuration for that client
 
+
+
+
+Parecki, et al.           Expires 14 June 2027                [Page 106]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    *  Removed duplicate "Access Token Privilege Restriction" section
 
    *  Clarified that redirect URI comparison is case-sensitive and
@@ -5817,14 +5961,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
    *  Filled in the Browser-Based Applications section with the
       normative requirements from RFC 10017
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                 [Page 104]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
    *  Updated references to OAuth 2.0 for Browser-Based Applications to
       the published RFC 10017
@@ -5851,6 +5987,13 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    *  Added a reference to RFC 10017 for considerations on choosing a
       CORS policy
 
+
+
+Parecki, et al.           Expires 14 June 2027                [Page 107]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    *  Simplified mix-up defense via issuer identification to rely on the
       required iss response parameter
 
@@ -5875,13 +6018,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    *  Consolidated text about lengths of values into a new "Value Sizes"
       section
 
-
-
-Hardt, et al.              Expires 4 May 2027                 [Page 105]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    *  Clarified authorization endpoint error response behavior
 
    -15
@@ -5905,6 +6041,14 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    *  Editorial clarifications
 
    *  Corrected an instance of "relying party" vs "resource server"
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                [Page 108]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    *  Add references to client_secret_post and client_secret_basic terms
       from RFC7591
@@ -5931,13 +6075,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
       alternative registration methods such as those in use by OpenID
       Federation and open ecosystems
 
-
-
-Hardt, et al.              Expires 4 May 2027                 [Page 106]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    *  Added DPoP and Step-Up Auth to appendix of extensions
 
    *  Updated reference for case insensitivity of auth scheme to HTTP
@@ -5960,6 +6097,14 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    *  Change client credentials to be required to be supported in the
       request body to avoid HTTP Basic authentication encoding interop
       issues
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                [Page 109]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    -10
 
@@ -5986,14 +6131,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    *  Changed "permissions" to "privileges" in refresh token section for
       consistency
 
-
-
-
-Hardt, et al.              Expires 4 May 2027                 [Page 107]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    *  Consolidated authorization code flow security considerations
 
    *  Clarified authorization code reuse - an authorization code can
@@ -6017,6 +6154,13 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
    *  sync refresh rotation section from security BCP
 
    *  sync redirect URI matching text from security BCP
+
+
+
+Parecki, et al.           Expires 14 June 2027                [Page 110]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    *  updated references to RAR (RFC9396)
 
@@ -6042,14 +6186,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
    *  Added appendix to hold application/x-www-form-urlencoded examples
 
-
-
-
-Hardt, et al.              Expires 4 May 2027                 [Page 108]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    *  Fixed references to entries in appendix
 
    *  Incorporated new "Phishing via AS" section from Security BCP
@@ -6072,8 +6208,15 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
    *  Removed "third party" from abstract
 
-   *  Added MFA and passwordless as additional motiviations in
+   *  Added MFA and passwordless as additional motivations in
       introduction
+
+
+
+Parecki, et al.           Expires 14 June 2027                [Page 111]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
 
    *  Mention PAR as one way redirect URI registration can happen
 
@@ -6097,14 +6240,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
       redirect methods for native apps
 
    *  Fixes for some references
-
-
-
-
-Hardt, et al.              Expires 4 May 2027                 [Page 109]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
 
    *  Updates HTTP references to RFC 9110
 
@@ -6131,6 +6266,14 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
    *  Updated refresh token guidance to match security BCP
 
+
+
+
+Parecki, et al.           Expires 14 June 2027                [Page 112]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
+
+
    -04
 
    *  Added explicit mention of not sending access tokens in URI query
@@ -6155,13 +6298,6 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
    *  Incorporated many of the published errata on RFC6749
 
-
-
-Hardt, et al.              Expires 4 May 2027                 [Page 110]
-
-Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
-
-
    *  Updated references to various RFCs
 
    *  Editorial clarifications throughout the document
@@ -6176,15 +6312,22 @@ Internet-Draft    The OAuth 2.1 Authorization Framework     October 2026
 
 Authors' Addresses
 
+   Aaron Parecki (editor)
+   Okta
+   Email: aaron@parecki.com
+   URI:   https://aaronparecki.com
+
+
    Dick Hardt
    Hellō
    Email: dick.hardt@gmail.com
 
 
-   Aaron Parecki (editor)
-   Okta
-   Email: aaron@parecki.com
-   URI:   https://aaronparecki.com
+
+
+Parecki, et al.           Expires 14 June 2027                [Page 113]
+
+Internet-Draft    The OAuth 2.1 Authorization Framework    December 2026
 
 
    Torsten Lodderstedt
@@ -6213,4 +6356,29 @@ Authors' Addresses
 
 
 
-Hardt, et al.              Expires 4 May 2027                 [Page 111]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Parecki, et al.           Expires 14 June 2027                [Page 114]

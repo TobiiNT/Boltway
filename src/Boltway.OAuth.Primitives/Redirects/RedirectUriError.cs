@@ -41,7 +41,7 @@ public enum RedirectUriError
 
     /// <summary>
     /// The query names a parameter the authorization response uses: <c>code</c>, <c>state</c>,
-    /// <c>iss</c>, <c>error</c>, <c>error_description</c> or <c>error_uri</c>. OAuth 2.1 -17 §2.3:
+    /// <c>iss</c>, <c>error</c>, <c>error_description</c> or <c>error_uri</c>. OAuth 2.1 -18 §2.3:
     /// the redirect URI's query "MUST NOT include any parameters defined for use in the
     /// authorization response". Checked at registration only; a response appended to such a URI
     /// would carry the parameter twice, and which copy a client reads is its library's choice.

@@ -120,7 +120,7 @@ public static class OAuthErrors
             // real code that belongs somewhere else, and Resolve throwing is what keeps them there.
             [(OAuthSurface.Token, OAuthErrorCode.InvalidRequest)] =
                 new("invalid_request", 400, ErrorDelivery.Json, "X-17"),
-            // 400 by default, NOT a blanket 401. OAuth 2.1 §3.2.4: the token endpoint "responds
+            // 400 by default, NOT a blanket 401. RFC 6749 §5.2: the token endpoint "responds
             // with an HTTP 400 (Bad Request) status code (unless specified otherwise)", and for
             // this code specifically "MAY return an HTTP 401 … If the client attempted to
             // authenticate via the Authorization request header field, the authorization server
@@ -259,7 +259,7 @@ public static class OAuthErrors
     /// the endpoint. Not inferable from the error code, which is why this is a separate call.
     /// </param>
     /// <remarks>
-    /// RFC 6749 §5.2, quoted below, and OAuth 2.1 -17 §3.2.4, which says the same in its own words: the token endpoint answers 400 in general, and for
+    /// RFC 6749 §5.2, quoted below, and OAuth 2.1 -18 §3.2.4, which says the same in its own words: the token endpoint answers 400 in general, and for
     /// <c>invalid_client</c> "MAY return an HTTP 401 … If the client attempted to authenticate via
     /// the Authorization request header field, the authorization server MUST respond with an HTTP
     /// 401 … and include the 'WWW-Authenticate' response header field matching the authentication

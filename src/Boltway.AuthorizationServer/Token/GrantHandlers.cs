@@ -262,19 +262,17 @@ public sealed class AuthorizationCodeGrant(
     /// </summary>
     /// <remarks>
     /// <para>
-    /// §4.1.3: "verify that the <c>code_verifier</c> parameter is present if and only if a
-    /// <c>code_challenge</c> parameter was present in the authorization request", and "If there was
-    /// no <c>code_challenge</c> in the authorization request associated with the authorization code
-    /// in the token request, the authorization server MUST reject the token request."
+    /// OAuth 2.1 -18 §4.1.3: "verify that the <c>code_verifier</c> parameter is present if and only
+    /// if a <c>code_challenge</c> parameter was present in the authorization request". The sentence
+    /// names no error code.
     /// </para>
     /// <para>
-    /// <b>All three failures return <c>invalid_grant</c>, including the "verifier with no stored
-    /// challenge" case that §3.2.4's general enumeration assigns to <c>invalid_request</c>.</b> Two
-    /// reasons. RFC 7636 §4.6 names <c>invalid_grant</c> for the mismatch, and §4.1.3 - the
-    /// grant-specific section - says only "MUST reject" without naming a code, so the general
-    /// enumeration does not override it. And returning a <i>different</i> code for "no challenge was
-    /// stored" than for "wrong verifier" is a distinguishing oracle for exactly the downgrade
-    /// attacker PKCE exists to stop.
+    /// <b>All three failures return <c>invalid_grant</c>, including a verifier with no stored
+    /// challenge, although §3.2.4 names that case under <c>invalid_request</c>.</b> Two reasons.
+    /// RFC 7636 §4.6 names <c>invalid_grant</c> for the mismatch, and returning a <i>different</i>
+    /// code for "no challenge was stored" than for "wrong verifier" is a distinguishing oracle for
+    /// exactly the downgrade attacker PKCE exists to stop. No code this server issues can reach the
+    /// case, since every authorization request must carry a challenge (N-02).
     /// </para>
     /// </remarks>
     private static GrantOutcome.Failed? VerifyPkce(AuthorizationCodeRecord record, string? rawVerifier)
@@ -533,7 +531,7 @@ public sealed class RefreshTokenGrant(
         // invalid_grant to a client that was doing nothing wrong.
         var successor = _deriver.Derive(record.FamilyId, record.Generation + 1);
 
-        // OAuth 2.1 -17 §9.3.2 for a client marked as a browser-based application: the successor
+        // OAuth 2.1 -18 §9.3.2 for a client marked as a browser-based application: the successor
         // never outlives the token it replaces, so the family never outlives the first one.
         var successorExpiry = now + _options.RefreshTokenLifetime;
 

@@ -590,7 +590,7 @@ public sealed class AuthorizationCodeFlowTests
     /// expiry of the one it replaced; for any other, rotation starts a fresh lifetime.
     /// </summary>
     /// <remarks>
-    /// OAuth 2.1 -17 §9.3.2: the server "MUST NOT, when issuing a rotated refresh token, extend the
+    /// OAuth 2.1 -18 §9.3.2: the server "MUST NOT, when issuing a rotated refresh token, extend the
     /// lifetime of the new refresh token beyond the lifetime of the initial refresh token". Every
     /// rotation used to start a fresh <c>RefreshTokenLifetime</c>, so a family used once a day never
     /// expired. The unmarked row is the control: sliding expiry is still what a native client gets.
@@ -1045,8 +1045,9 @@ public sealed class AuthorizationCodeFlowTests
     /// The authorization endpoint has no CORS headers.
     /// </summary>
     /// <remarks>
-    /// OAuth 2.1 §3.1: "CORS MUST NOT be supported at the Authorization Endpoint as the client does
-    /// not access this endpoint directly, instead the client redirects the user agent to it."
+    /// OAuth 2.1 §3.1: "Cross-Origin Resource Sharing MUST NOT be supported at the authorization
+    /// endpoint, as the client does not access this endpoint directly; instead, the client redirects
+    /// the user agent to it."
     /// </remarks>
     [Fact]
     public async Task The_authorization_endpoint_has_no_cors()

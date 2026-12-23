@@ -288,7 +288,7 @@ public sealed partial class UserInfoSurfaceTests
     /// answered.
     /// </summary>
     /// <remarks>
-    /// OAuth 2.1 -17 §3.2 made it a MUST: endpoints a browser-based application may call "MUST
+    /// OAuth 2.1 -18 §3.2 made it a MUST: endpoints a browser-based application may call "MUST
     /// also send the CORS header fields to allow access". <c>/token</c> and discovery did and this
     /// endpoint did not, so a single-page client got its user's claims back from the server and
     /// the browser withheld them. The refusal matters as much as the success: without the header

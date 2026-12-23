@@ -200,14 +200,14 @@ public sealed record ClientRecord
     /// either - which is the same line the consent page draws for its device warning.
     /// </para>
     /// <para>
-    /// <b>OAuth 2.1 -17 says it for browser applications directly.</b> §7.3.2: "When a client uses
+    /// <b>OAuth 2.1 -18 says it for browser applications directly.</b> §7.3.2: "When a client uses
     /// an absolute https URI as a redirect URI, an exact match may be accepted by authorization
     /// servers as proof of identity of a browser-based application for the purpose of deciding
     /// whether to process an authorization request automatically when a previous request for the
-    /// same client_id has already been approved." That is this flag's whole reach. -17 §7.3.1 adds
+    /// same client_id has already been approved." That is this flag's whole reach. -18 §7.3.1 adds
     /// what it is not: such measures "do not authenticate the client, and do not make the client a
     /// confidential client" - and nothing reads this flag at <c>/token</c>, where the client stays
-    /// public. Re-read 2026-11-03, when the pinned draft moved from -15 to -17.
+    /// public. Re-read 2026-12-23, when the pinned draft moved to -18.
     /// </para>
     /// <para>
     /// <b>Only an operator's registration may set it.</b> A client that describes itself - a CIMD
@@ -230,7 +230,7 @@ public sealed record ClientRecord
     /// </summary>
     /// <remarks>
     /// <para>
-    /// OAuth 2.1 -17 §9.3.2, for browser-based applications: the server "MUST NOT, when issuing a
+    /// OAuth 2.1 -18 §9.3.2, for browser-based applications: the server "MUST NOT, when issuing a
     /// rotated refresh token, extend the lifetime of the new refresh token beyond the lifetime of
     /// the initial refresh token". Set, each successor expires at the earlier of its own lifetime
     /// and its predecessor's expiry, so a family never outlives the token that started it, and a

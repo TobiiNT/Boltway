@@ -137,11 +137,11 @@ public sealed class ClientAssertionAuthenticationTests
         Assert.False(string.IsNullOrEmpty(response.Body.GetProperty("access_token").GetString()));
     }
 
-    /// <summary>The issuer identifier is accepted as the audience too. OIDC Core §9.</summary>
+    /// <summary>The issuer identifier is accepted as the audience. RFC 10070 §4.</summary>
     /// <remarks>
-    /// Both spellings are accepted because real clients send one or the other and no assertion from
-    /// either vendor has been captured to say which. Asserted rather than assumed, so a change that
-    /// narrows it fails here rather than at somebody's connector.
+    /// RFC 10070 makes the issuer identifier the only correct value. The server also accepts the
+    /// token endpoint URL, which is open (U-08), and a change that narrows what is accepted must
+    /// still pass this one.
     /// </remarks>
     [Fact]
     public async Task The_issuer_is_accepted_as_an_audience_beside_the_token_endpoint()

@@ -3134,7 +3134,7 @@ internal sealed class ClientEntry
 
     /// <summary>
     /// A browser application whose rotated refresh tokens keep the first one's expiry, as OAuth
-    /// 2.1 -17 §9.3.2 requires of one. <c>ClientRecord.RefreshTokenExpiryIsFixed</c> carries the
+    /// 2.1 -18 §9.3.2 requires of one. <c>ClientRecord.RefreshTokenExpiryIsFixed</c> carries the
     /// argument.
     /// </summary>
     public bool RefreshTokenExpiryIsFixed { get; set; }

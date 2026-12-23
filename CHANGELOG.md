@@ -243,6 +243,12 @@ Changed.
   Not changed: nothing sweeps old grants out of the store, so the table still grows with every
   sign-in; this is a view over it.
 
+- **The pinned OAuth 2.1 draft moved from -17 to -18.** Citations change number and comments that
+  gave an outdated reason are rewritten; no server answer changes. `code_verifier` without a
+  `code_challenge` is still `invalid_grant`, and both client assertion audiences are still accepted,
+  although RFC 10070 allows only the issuer identifier.
+  `docs/decisions/pinned-drafts-rediff-2026-12.md` has the re-diff and what stays open.
+
 ### Security
 
 - **Breaking, for a consumer that pins `Microsoft.Bcl.Cryptography` below 10.0.16: fifteen packages
