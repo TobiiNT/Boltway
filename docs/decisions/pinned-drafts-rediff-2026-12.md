@@ -62,14 +62,14 @@ Recorded so the next re-diff does not repeat the reading.
   authorization grant (`S-41`, `D-06`)
 
 ## 4. Not acted on, and open
-
 1. **The `aud` of a client assertion (`U-08`).** RFC 10070 §4, which -18 §2.4 now cites, requires
    the issuer identifier as the sole value and says the token endpoint URL MUST NOT be used. This
-   server accepts the issuer identifier and also the token endpoint URL. -15 and -17 already
-   required following the draft that became RFC 10070, and the November record did not list it.
-   Refusing the second spelling would stop a client that sends it from authenticating, so it is the
-   owner's decision. `protocol-surface-gaps-2026-08.md` and
-   `federated-client-credentials-2026-11.md` describe accepting both and are left as written.
+   server accepts the issuer identifier and also the token endpoint URL. The full scope of this
+   item is tracked separately. -15 and -17 already required following the draft that became RFC
+   10070, and the November record did not list it. Refusing the second spelling would stop a client
+   that sends it from authenticating, so it is the owner's decision.
+   `protocol-surface-gaps-2026-08.md` and `federated-client-credentials-2026-11.md` describe
+   accepting both and are left as written.
 
 Nothing in -18 was found to need a capability this server does not have. Nothing was sent to the
 draft's issue tracker.

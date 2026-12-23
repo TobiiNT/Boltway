@@ -62,8 +62,8 @@ public sealed class ClientAssertionOptions
 /// issuer identifier as its sole value, says the token endpoint URL MUST NOT be used, and has the
 /// server reject an assertion without the issuer as its sole audience. This server also accepts the
 /// token endpoint URL, which RFC 7523 allowed. Whether to stop accepting it is open (U-08): a client
-/// that sends it would be refused. <b>Which spelling ChatGPT actually sends has not been
-/// measured</b>; no assertion from it has been captured.
+/// that sends it would be refused. The full scope of U-08 is tracked separately. <b>Which spelling
+/// ChatGPT actually sends has not been measured</b>; no assertion from it has been captured.
 /// </para>
 /// <para>
 /// <b>A <c>jti</c> is required, which is stricter than the RFC.</b> §3 makes it optional and the
