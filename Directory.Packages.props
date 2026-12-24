@@ -101,7 +101,7 @@
       here (measured 2026-11-03). With NuGet audit on, a build of this repository restored with
       no report against 5.1.0 (measured 2026-12-15, in the pull request that took it, #123).
     -->
-    <PackageVersion Include="MailKit" Version="5.1.0" />
+    <PackageVersion Include="MailKit" Version="5.1.1" />
   </ItemGroup>
 
   <ItemGroup Label="Hosting and federation">
