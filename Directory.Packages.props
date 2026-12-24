@@ -111,10 +111,16 @@
   </ItemGroup>
 
   <ItemGroup Label="Diagnostics — the field report says undiagnosable failure is what kills deployments">
+    <!--
+      Extensions.Hosting brings the SDK, and the exporter reads fields internal to the SDK, so these
+      two move together. Restore does not say so: the exporter asks for a minimum SDK and no maximum,
+      and SDK 1.21.0 beside exporter 1.19.1 restored, built, and then dropped every batch of metrics
+      that held a histogram (measured 2026-12-24). HostTelemetryTests is what says so now.
+    -->
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.19.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.21.0" />
-    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.19.1" />
+    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
   </ItemGroup>
 
   <ItemGroup Label="MCP — transport and server plumbing, layered over rather than reimplemented">

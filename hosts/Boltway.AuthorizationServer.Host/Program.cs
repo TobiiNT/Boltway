@@ -2424,7 +2424,7 @@ if (args is [var attempted, ..] && subcommands.Contains(attempted, StringCompare
 // `KnownIPNetworks = { }` and `KnownProxies = { }` -- collection initializers, meaning "call Add
 // zero times", clearing nothing. The defaults survived, the proxy check stayed on, Caddy's bridge
 // address failed it, and every forwarded header was dropped. Nothing caught it because no test
-// project references this host: the only thing that ever compiled this file was the Docker build,
+// project referenced this host then: the only thing that compiled this file was the Docker build,
 // and compiling a no-op tells you nothing.
 //
 // The rest of what was written here is now on the function, where a test can hold it.
@@ -2578,8 +2578,8 @@ app.MapGet("/health", () =>
 // sign-in fails, which is the shape of monitoring that is worse than none.
 //
 // One line here on purpose: everything it does is in StoreReadiness, in the library, under twelve
-// tests. Nothing in this file is reachable from a test project - the Docker build is the only thing
-// that compiles it - so logic that lands here is logic nobody can check.
+// tests. The one test that runs this file, HostTelemetryTests, asks about telemetry and nothing
+// else, so logic that lands here is logic no test holds.
 app.MapStoreReadiness();
 
 // Not a refusal, because the whole point of this path is a developer running the host with no

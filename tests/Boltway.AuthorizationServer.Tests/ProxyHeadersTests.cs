@@ -17,8 +17,8 @@ namespace Boltway.AuthorizationServer.Tests;
 /// limit counted the proxy instead of people.
 /// </para>
 /// <para>
-/// Nothing could catch it. The host is not referenced by any test project, so the only thing that
-/// ever compiled that file was the Docker build, and compiling a no-op tells you nothing. Moving
+/// Nothing could catch it. The host was not referenced by any test project, so the only thing that
+/// compiled that file was the Docker build, and compiling a no-op tells you nothing. Moving
 /// the four lines into a library is what makes the difference between the two spellings something
 /// a test can see.
 /// </para>

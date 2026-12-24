@@ -16,11 +16,10 @@ namespace Boltway.AuthorizationServer.Tests;
 /// already strict, for the reason its own comment gives.
 /// </para>
 /// <para>
-/// <b>Read off disk, like <see cref="HostConfigurationDocumentationTests"/></b>, because no test
-/// project references the host and that test's remarks say why none should. The rule is stated over
-/// the file's own declarations, so a new <c>*Entry</c> type is held to it without this test being
-/// edited: each one must be read through <c>ReadStrict</c>, and nothing may hand one to
-/// <c>JsonSerializer.Deserialize</c> directly.
+/// <b>Read off disk, like <see cref="HostConfigurationDocumentationTests"/></b>, and for the reason
+/// that test's remarks give. The rule is stated over the file's own declarations, so a new
+/// <c>*Entry</c> type is held to it without this test being edited: each one must be read through
+/// <c>ReadStrict</c>, and nothing may hand one to <c>JsonSerializer.Deserialize</c> directly.
 /// </para>
 /// </remarks>
 public sealed partial class HostStrictConfigurationTests
