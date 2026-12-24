@@ -32,9 +32,7 @@ namespace Boltway.AuthorizationServer.Tests;
 /// nothing but a person's memory was keeping it so.
 /// </para>
 /// <para>
-/// <b>It reads the two files off disk rather than reflecting over a loaded host.</b> No test project
-/// references either host - the only thing that has ever compiled <c>Program.cs</c> is the Docker
-/// build, which is its own defect and is written up on <c>ProxyHeaders</c> - and referencing one to
+/// <b>It reads the two files off disk rather than reflecting over a loaded host.</b> Loading one to
 /// get at its configuration would give this test a way to fail that has nothing to do with what it
 /// measures. The repository root is found by shape, the same walk
 /// <c>StructuralRuleTests.RepositoryRoot</c> makes, because a relative path with a fixed number of

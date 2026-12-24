@@ -18,7 +18,7 @@ namespace Boltway.AuthorizationServer.Tests;
 /// </summary>
 /// <remarks>
 /// This lives in the library and therefore in a test project, which is the entire reason the type
-/// is not three lines in the host. The host is referenced by nothing that compiles in CI except the
+/// is not three lines in the host. The host was then referenced by nothing that compiles in CI but the
 /// Docker build, and a Docker build cannot tell a working probe from one that always answers yes -
 /// the lesson <c>ProxyHeadersTests</c> is named after.
 /// </remarks>

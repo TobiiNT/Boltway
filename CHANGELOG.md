@@ -193,10 +193,10 @@ Changed.
   consumer that pins any of these below the new floor should expect a downgrade error; that is
   assumed from NuGet's documented behaviour and was not measured against a consumer project.
 - Not packed, and not breaking: the hosts take `Microsoft.AspNetCore.Authentication.OpenIdConnect`
-  10.0.16, `OpenTelemetry.Extensions.Hosting` and `OpenTelemetry.Instrumentation.Runtime` 1.21.0
-  (`Instrumentation.AspNetCore` stays at 1.19.0 and `Exporter.OpenTelemetryProtocol` at 1.19.1), and
-  the tests `coverlet.collector` 10.1.1. Not taken: `Npgsql` 11.0.0, a major version; the EF Core
-  provider pinned here is 10.0.x and pairing it with Npgsql 11 was not tried.
+  10.0.16, `OpenTelemetry.Extensions.Hosting`, `OpenTelemetry.Instrumentation.Runtime` and
+  `OpenTelemetry.Exporter.OpenTelemetryProtocol` 1.21.0 (`Instrumentation.AspNetCore` stays at
+  1.19.0), and the tests `coverlet.collector` 10.1.1. Not taken: `Npgsql` 11.0.0, a major version;
+  the EF Core provider pinned here is 10.0.x and pairing it with Npgsql 11 was not tried.
 
 - **`/me/sessions` draws a session only while it can still produce a token, and draws grants written
   seconds apart that read the same as one row.**
@@ -248,6 +248,16 @@ Changed.
   `code_challenge` is still `invalid_grant`, and both client assertion audiences are still accepted,
   although RFC 10070 allows only the issuer identifier.
   `docs/decisions/pinned-drafts-rediff-2026-12.md` has the re-diff and what stays open.
+
+### Fixed
+
+- **The authorization server's image exports metrics again.** An image built from `main` from
+  2026-12-15 on (tag `b108`, `"number":108` in `/health`) and before this entry sends logs and traces
+  to `OTEL_EXPORTER_OTLP_ENDPOINT` and no metrics, and logs nothing about it. The OpenTelemetry SDK
+  went to 1.21.0 there and the OTLP exporter stayed at 1.19.1, which looks for a field that SDK no
+  longer has, so every batch that held a histogram was dropped. The exporter is 1.21.0 now, and a
+  test starts the host against a collector and asks for all three signals. The versions 0.8.0 pins
+  are not affected.
 
 ### Security
 

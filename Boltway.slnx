@@ -36,6 +36,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Boltway.AdminBff.Tests/Boltway.AdminBff.Tests.csproj" />
     <Project Path="tests/Boltway.Architecture.Tests/Boltway.Architecture.Tests.csproj" />
+    <Project Path="tests/Boltway.AuthorizationServer.Host.Tests/Boltway.AuthorizationServer.Host.Tests.csproj" />
     <Project Path="tests/Boltway.AuthorizationServer.Mcp.Tests/Boltway.AuthorizationServer.Mcp.Tests.csproj" />
     <Project Path="tests/Boltway.AuthorizationServer.Tests/Boltway.AuthorizationServer.Tests.csproj" />
     <Project Path="tests/Boltway.Broker.Tests/Boltway.Broker.Tests.csproj" />

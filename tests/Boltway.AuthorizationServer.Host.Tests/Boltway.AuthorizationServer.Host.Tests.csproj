@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The authorization server's host, started as it ships.
+
+    It references the host rather than listing the packages the host uses, so what runs here is
+    Program.cs itself, on the versions the image resolves. A list kept here would be a second copy,
+    and it would resolve a graph of its own.
+
+    A project of its own, because the host's telemetry listens to the whole process: in
+    Boltway.AuthorizationServer.Tests it would trace the requests of every test running beside it.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\hosts\Boltway.AuthorizationServer.Host\Boltway.AuthorizationServer.Host.csproj" />
+  </ItemGroup>
+
+</Project>
