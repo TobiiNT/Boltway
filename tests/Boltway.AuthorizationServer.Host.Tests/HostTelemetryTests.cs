@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -42,12 +43,25 @@ public sealed class HostTelemetryTests
     {
         await using var collector = await Collector.StartAsync();
         await using var host = new AuthorizationServerHost(collector.Address);
-
         using var client = host.CreateClient();
+
+        // A request is measured when it ends, and it ends after its response has gone out. Its trace is
+        // written last, and this listener hears of it after the host's, which was added first. It samples
+        // for itself, so a host that no longer traces fails below instead of hanging here.
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Microsoft.AspNetCore",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = _ => ended.TrySetResult(),
+        };
+        ActivitySource.AddActivityListener(listener);
+
         using var response = await client.GetAsync("/.well-known/openid-configuration");
         response.EnsureSuccessStatusCode();
+        await ended.Task;
 
-        // Each returns once the collector has answered, so there is no interval to guess at.
+        // Each returns once the collector has answered.
         host.Services.GetRequiredService<LoggerProvider>().ForceFlush();
         host.Services.GetRequiredService<MeterProvider>().ForceFlush();
         host.Services.GetRequiredService<TracerProvider>().ForceFlush();
