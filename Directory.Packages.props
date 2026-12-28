@@ -38,7 +38,7 @@
       rather than in the EF provider above. Same version as the EF provider resolves transitively, so
       pinning it changes nothing today and makes the next bump one decision instead of two.
     -->
-    <PackageVersion Include="Npgsql" Version="10.0.4" />
+    <PackageVersion Include="Npgsql" Version="11.0.0" />
 
     <!--
       Transitive pin, not a direct dependency.
